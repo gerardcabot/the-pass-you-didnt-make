@@ -1,0 +1,47 @@
+name,tag,value,why
+STEP5_VARIANTS,REGLA,"(('ii2', 'V_success_ii2', 'V_loss_ii2', 1.0), ('iii', 'V_success_iii', 'V_loss_iii', 1.0), ('i2', 'V_success_i2', 'V_loss_i2', 1.0), ('zone', 'Zsmooth_succ_v2', 'Zsmooth_loss_v2', -1.0))","(name, V_success col, V_loss col, sign of loss col) from step4_option_values; ii2 = main (step 4 v2 refit of the accepted constant-velocity variant); zone = Zsmooth at the iii destination (loss column stored unsigned, so -1)"
+STEP5_MAIN,REGLA,'ii2',"main variant (step 4 pre-registered rule accepted (ii), (iii) not accepted)"
+STEP5_P_COL,REGLA,'p',step3v7 C7 out-of-fold calibrated P(success)
+STEP5_EV,REGLA,'EV = p V_success + (1 - p) V_loss',plan step 5 (model form)
+STEP5_REAL_VALUE,REGLA,"'successful: OOF V at the step 2c reception state (step 4 link: match, rec_frame, receiver); otherwise: next player_possession (step3v5_next_possession n1), +V if same team, -V if opponent'",real outcome on the same V and sign convention as step 4 (loss = -V of the opponent)
+STEP5_KERNEL,REGLA,'gaussian in |dist_j - dist_chosen| (passer-option distance)',"continuous distance-similarity weighting, no bands (plan section 2.2, revised 09-10)"
+STEP5_H_GRID,REGLA,"(0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 18.0, 27.0, 40.0, inf)","wide kernel-width grid in m (inf = unweighted percentile); h* LEARNED, written to step5_constants.csv"
+STEP5_H_RULE,REGLA,"'argmax over the grid of the split-half (Spearman-Brown) reliability of the player decision score, main split and main n_min, per variant'",pre-registered learning rule for h
+STEP5_FLAT_RULE,REGLA,'profile called flat if the CI of rel(h*) - rel(inf) includes 0',pre-registered
+STEP5_TIE_CREDIT,REGLA,0.5,mid-rank credit for EV ties in the percentile
+STEP5_SPLIT_MAIN,REGLA,'period 1 vs period 2 (passes of each player)',split-half design (CV design)
+STEP5_SPLIT_SENS,REGLA,'odd vs even match of the player (by match_id order; not necessarily chronological)',sensitivity split
+STEP5_NMIN_QS,REGLA,"(0.25, 0.5, 0.75)","n_min = quantile of per-player-half counts among players in both halves; main = 0.5, sensitivity 0.25 / 0.75; the values are LEARNED (step5_constants.csv)"
+STEP5_SUPPORT_Q,REGLA,"(0.05, 0.1, 0.2)",verdict 'no good option': max EV below the q-th OOF conditional quantile of max EV; main 0.10
+STEP5_SUPPORT_Q_MAIN,REGLA,0.1,confidence-type level for the main verdict
+STEP5_CONTEXT,REGLA,"('ball_x', 'ball_absy')",comparability context: ball zone at the pass (phase-free)
+STEP5_QREG,REGLA,"{'max_leaf_nodes': 15, 'min_samples_leaf': 100, 'learning_rate': 0.1, 'max_iter': 200}",HGB quantile regression of the conditional references (fitted out of fold by the step 3 match folds)
+STEP5_VIABLE_Q,REGLA,0.5,viable line: p >= OOF conditional q-quantile of the p of chosen options (median)
+STEP5_AHOGADO_Q,REGLA,0.5,ahogado: n viable lines < OOF conditional median of n viable; else yermo
+STEP5_AVAIL_RULE,REGLA,'p_avail_oof multiplies the kernel weights as a sensitivity; adopted only if the reliability gain has a CI excluding 0',data decides whether executability enters the weighting
+STEP5_SC_AGGS,REGLA,"('pass_epv_total', 'xpass', 'succ_minus_xpass', 'possession_epv_for_start')",SkillCorner player aggregates (means over the player's passes) for G1/G3
+STEP5_G1_CV,REGLA,5,KFold over players for the out-of-fold R2 of the decision score from SC aggregates
+STEP5_BOOT_B,NUMERIC,1000,match-bootstrap resamples
+STEP5_CI_LEVEL,REGLA,0.95,confidence level of every CI
+STEP5_SEED,NUMERIC,20261019,"seed of bootstrap, KFold, case sampling"
+STEP5_CASES_PER_STRATUM,TABLE_ONLY,8,cases listed per stratum for video review (G4)
+STEP5_LEARNED_NMIN_passer_period_q0.25,LEARNED,11.0,"quantile 0.25 of per-player min(half count), 211 players in both halves"
+STEP5_LEARNED_NMIN_passer_period_q0.5,LEARNED,21.0,"quantile 0.5 of per-player min(half count), 211 players in both halves"
+STEP5_LEARNED_NMIN_passer_period_q0.75,LEARNED,39.0,"quantile 0.75 of per-player min(half count), 211 players in both halves"
+STEP5_LEARNED_NMIN_offball_period_q0.25,LEARNED,154.0,"quantile 0.25 of per-player min(half count), 211 players in both halves"
+STEP5_LEARNED_NMIN_offball_period_q0.5,LEARNED,256.0,"quantile 0.5 of per-player min(half count), 211 players in both halves"
+STEP5_LEARNED_NMIN_offball_period_q0.75,LEARNED,395.0,"quantile 0.75 of per-player min(half count), 211 players in both halves"
+STEP5_LEARNED_NMIN_passer_oddeven_q0.25,LEARNED,9.0,"quantile 0.25 of per-player min(half count), 167 players in both halves"
+STEP5_LEARNED_NMIN_passer_oddeven_q0.5,LEARNED,25.0,"quantile 0.5 of per-player min(half count), 167 players in both halves"
+STEP5_LEARNED_NMIN_passer_oddeven_q0.75,LEARNED,44.0,"quantile 0.75 of per-player min(half count), 167 players in both halves"
+STEP5_LEARNED_NMIN_offball_oddeven_q0.25,LEARNED,125.0,"quantile 0.25 of per-player min(half count), 170 players in both halves"
+STEP5_LEARNED_NMIN_offball_oddeven_q0.5,LEARNED,295.0,"quantile 0.5 of per-player min(half count), 170 players in both halves"
+STEP5_LEARNED_NMIN_offball_oddeven_q0.75,LEARNED,407.0,"quantile 0.75 of per-player min(half count), 170 players in both halves"
+STEP5_LEARNED_H_ii2,LEARNED,inf,argmax reliability; rel(h*)-rel(inf) = 0.0000 [0.0000; 0.0000]; flat=True
+STEP5_LEARNED_AVAIL_ADOPTED_ii2,LEARNED,False,rel(avail-weighted) - rel(main) = -0.2838 [-0.5760; -0.1628]
+STEP5_LEARNED_H_iii,LEARNED,inf,argmax reliability; rel(h*)-rel(inf) = 0.0000 [0.0000; 0.0000]; flat=True
+STEP5_LEARNED_AVAIL_ADOPTED_iii,LEARNED,False,rel(avail-weighted) - rel(main) = -0.2693 [-0.5976; -0.1456]
+STEP5_LEARNED_H_i2,LEARNED,inf,argmax reliability; rel(h*)-rel(inf) = 0.0000 [0.0000; 0.0000]; flat=True
+STEP5_LEARNED_AVAIL_ADOPTED_i2,LEARNED,False,rel(avail-weighted) - rel(main) = -0.2362 [-0.5191; -0.1245]
+STEP5_LEARNED_H_zone,LEARNED,inf,argmax reliability; rel(h*)-rel(inf) = 0.0000 [0.0000; 0.0000]; flat=True
+STEP5_LEARNED_AVAIL_ADOPTED_zone,LEARNED,False,rel(avail-weighted) - rel(main) = -0.1804 [-0.4490; -0.1069]

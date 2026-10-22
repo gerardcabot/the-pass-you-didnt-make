@@ -1,0 +1,5 @@
+                                           stat    value       lo      hi pass
+paired V1b bias D - D_loss (worst case), median 0.127421 0.046014 0.25784 True
+                         P(bias_Dloss < bias_D) 0.997000      NaN     NaN  NaN
+V1a and V4 (paired D_loss - D): read step5_v10_summary.csv and step5_v10_v4v5.csv
+[    0.1s] done

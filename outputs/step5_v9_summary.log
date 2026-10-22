@@ -1,0 +1,51 @@
+[    0.1s] criterion 3 (a, b raw):
+                                                        0                      1
+world                                                main                   sens
+pair                          D-Dturn (turn score: Dturn)  Dv5-D (turn score: D)
+median                                           0.001587                0.06426
+lo                                              -0.079992               0.015608
+hi                                                 0.0835               0.153186
+P(turn bias < other)                               0.5265                  0.995
+crit3a_pass                                         False                   True
+V1a D main dskill_lo lo                          0.003351               0.003536
+V1a D main dskill_med lo                         0.002953               0.003085
+V1a D main dskill_hi lo                          0.002583               0.002712
+V1a D main kendall lo                            0.681527               0.707265
+V1a Dturn main dskill_lo lo                      0.003354                    NaN
+V1a Dturn main dskill_med lo                     0.002972                    NaN
+V1a Dturn main dskill_hi lo                      0.002609                    NaN
+V1a Dturn main kendall lo                         0.67421                    NaN
+V1a D zone dskill_lo lo                          0.002546               0.002715
+V1a D zone dskill_med lo                         0.002288               0.002405
+V1a D zone dskill_hi lo                          0.002059               0.002143
+V1a D zone kendall lo                            0.606629               0.632843
+V1a Dturn zone dskill_lo lo                       0.00255                    NaN
+V1a Dturn zone dskill_med lo                     0.002306                    NaN
+V1a Dturn zone dskill_hi lo                      0.002083                    NaN
+V1a Dturn zone kendall lo                        0.601555                    NaN
+V1a D alt dskill_lo lo                           0.001585               0.001787
+V1a D alt dskill_med lo                          0.001385               0.001586
+V1a D alt dskill_hi lo                           0.001246               0.001413
+V1a D alt kendall lo                             0.397595               0.438211
+V1a Dturn alt dskill_lo lo                       0.001614                    NaN
+V1a Dturn alt dskill_med lo                      0.001417                    NaN
+V1a Dturn alt dskill_hi lo                       0.001271                    NaN
+V1a Dturn alt kendall lo                         0.396201                    NaN
+V1a Dv5 main dskill_lo lo                             NaN               0.003435
+V1a Dv5 main dskill_med lo                            NaN               0.002997
+V1a Dv5 main dskill_hi lo                             NaN               0.002615
+V1a Dv5 main kendall lo                               NaN                0.70138
+V1a Dv5 zone dskill_lo lo                             NaN               0.002611
+V1a Dv5 zone dskill_med lo                            NaN               0.002307
+V1a Dv5 zone dskill_hi lo                             NaN               0.002045
+V1a Dv5 zone kendall lo                               NaN               0.625072
+V1a Dv5 alt dskill_lo lo                              NaN               0.001715
+V1a Dv5 alt dskill_med lo                             NaN                0.00151
+V1a Dv5 alt dskill_hi lo                              NaN               0.001352
+V1a Dv5 alt kendall lo                                NaN               0.427014
+[    0.1s] criterion 3c (paired V4, turn score minus the other):
+  world    split  turn_minus_other        lo        hi  crit3c_ok
+0  main   period         -0.027170 -0.079404  0.010610       True
+1  main  oddeven         -0.027178 -0.115500  0.029744       True
+2  sens   period         -0.027170 -0.079404  0.010610       True
+3  sens  oddeven         -0.027178 -0.115500  0.029744       True

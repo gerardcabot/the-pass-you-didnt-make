@@ -1,0 +1,2 @@
+n_options,med_abs_est_minus_pose,p90_abs_est_minus_pose,med_abs_turn_effect_pose,p90_abs_turn_effect_pose,diff_medians,lo,hi,spearman_effects,share_argmax_differs,orientation_dominates
+16580,0.012788995322995517,0.06745171093675605,0.024682907902289386,0.11052618508754414,-0.01189391257929387,-0.012651302726218403,-0.011157228372078424,0.7668470627533392,0.11275964391691394,False

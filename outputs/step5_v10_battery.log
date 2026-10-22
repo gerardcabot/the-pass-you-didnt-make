@@ -1,0 +1,252 @@
+[    0.4s] passes 15572, K 10, options in set 150628, xPass NaN in set 109504, xPass NaN at the real choice 842
+[    0.5s] v10: max |EV_ev rebuilt - battery main truth| = 0.00e+00
+[    0.5s] player set: 111 passers with >= 21 passes in both periods; passes 12140
+[    0.5s] score D: max |table at real choice - v5 cache| = 4.16e-17
+[    0.5s] score Dpct: max |table at real choice - v5 cache| = 6.66e-16
+[    0.5s] scores: [('D', 'O0', 'rank'), ('Dpct', '', 'info'), ('D_loss', '', 'info')]; references: ['pi']
+[    0.5s] LEARNED STEP5_V7_LEARNED_SD_logitP = 1.7941629586142156
+[    0.5s] LEARNED STEP5_V7_LEARNED_SD_EV_main = 0.014312647447820322
+[    0.5s] LEARNED STEP5_V7_LEARNED_SD_EV_zone = 0.012119317749643886
+[    0.5s] LEARNED STEP5_V7_LEARNED_SD_EV_alt = 0.010311487808246131
+[    0.5s] LEARNED STEP5_V7_LEARNED_EXCESS_RISK_tau2 = 0.03156388360870362
+[    0.5s] LEARNED STEP5_V7_LEARNED_EXCESS_RISK_target_lo = 0.06799653261438693
+[    0.5s] LEARNED STEP5_V7_LEARNED_EXCESS_RISK_target_med = 0.4592583135133167
+[    0.5s] LEARNED STEP5_V7_LEARNED_EXCESS_RISK_target_hi = 0.7744221007252169
+[    0.6s] LEARNED STEP5_V7_LEARNED_gamma_lo = -0.06214398980306688
+[    0.6s] LEARNED STEP5_V7_LEARNED_gamma_med = -0.4704540329872814
+[    0.6s] LEARNED STEP5_V7_LEARNED_gamma_hi = -0.9069848240019146
+[    0.9s] LEARNED STEP5_V7_LEARNED_beta0_main = 0.5913776756871372
+[    0.9s] LEARNED STEP5_V7_LEARNED_beta0_main_folds = (np.float64(0.5953), np.float64(0.5959), np.float64(0.5979), np.float64(0.6093), np.float64(0.5819))
+[    0.9s] LEARNED STEP5_V7_DIAG_beta0_main_fold_Q = (0.22681218358421257, 4, 0.9940356341746388)
+[    1.0s] LEARNED STEP5_V7_LEARNED_beta_passer_main_tau2 = 0.05285612432745579
+[    1.0s] LEARNED STEP5_V7_LEARNED_beta_passer_main_min_max = (0.3373610197081511, 1.0423317376012955)
+[    1.2s] LEARNED STEP5_V7_LEARNED_beta0_zone = 0.505708200007593
+[    1.2s] LEARNED STEP5_V7_LEARNED_beta0_zone_folds = (np.float64(0.5992), np.float64(0.5511), np.float64(0.4825), np.float64(0.398), np.float64(0.5159))
+[    1.2s] LEARNED STEP5_V7_DIAG_beta0_zone_fold_Q = (15.31781320149195, 4, 0.004085471460521697)
+[    1.3s] LEARNED STEP5_V7_LEARNED_beta_passer_zone_tau2 = 0.0479312113466948
+[    1.3s] LEARNED STEP5_V7_LEARNED_beta_passer_zone_min_max = (0.24414870364140273, 0.8922155541596188)
+[    1.5s] LEARNED STEP5_V7_LEARNED_beta0_alt = 0.34308670725608875
+[    1.5s] LEARNED STEP5_V7_LEARNED_beta0_alt_folds = (np.float64(0.3476), np.float64(0.3953), np.float64(0.3834), np.float64(0.3241), np.float64(0.3077))
+[    1.5s] LEARNED STEP5_V7_DIAG_beta0_alt_fold_Q = (3.9825214742333435, 4, 0.40837647900891316)
+[    1.6s] LEARNED STEP5_V7_LEARNED_beta_passer_alt_tau2 = 0.03707771352458713
+[    1.6s] LEARNED STEP5_V7_LEARNED_beta_passer_alt_min_max = (0.12075978743791177, 0.7002908081178967)
+[    1.7s] agents per replicate: 22 fixed + 9 beta0 + 3 null m2 + a2 + 0 other-reference placebo draws
+[    2.8s] replicate 1 done in 1.1 s
+[ 2392.7s] 2000 replicates in 2391.0 s (1.20 s each)
+[ 2392.7s] LEARNED STEP5_V7_LEARNED_beta0_main_CI = (np.float64(0.5491502760856017), np.float64(0.6376171497119778))
+[ 2392.7s] LEARNED STEP5_V7_LEARNED_beta0_zone_CI = (np.float64(0.4633722469723171), np.float64(0.5558683615877539))
+[ 2392.7s] LEARNED STEP5_V7_LEARNED_beta0_alt_CI = (np.float64(0.30131453933013774), np.float64(0.38928001131904283))
+[ 2392.7s] usable truths (O0 passes V1a): ['main', 'zone', 'alt']; not usable: []
+[ 2395.1s] V4/V5 BCa in 2.4 s
+[ 2400.5s] ranking pool ['D']; leader D; tied set ['D']; O0 in tied set or leader: True -> no new score selected (STEP5_V7_O0_COMPARATOR)
+--- summary
+                      stat        median            lo            hi  q_upper_onesided      mcse_lo      mcse_hi  mc_ok
+                beta0_main  5.920028e-01  5.491503e-01  6.376171e-01      6.314996e-01 1.257482e-03 1.367607e-03   True
+                beta0_zone  5.057757e-01  4.633722e-01  5.558684e-01      5.466688e-01 1.107686e-03 1.877078e-03   True
+                 beta0_alt  3.428524e-01  3.013145e-01  3.892800e-01      3.819851e-01 1.187100e-03 1.406080e-03   True
+          D|main|dskill_lo  3.700626e-03  3.350706e-03  4.113196e-03      4.034579e-03 1.209145e-05 1.251492e-05   True
+         D|main|dskill_med  3.287939e-03  2.953198e-03  3.663889e-03      3.594438e-03 1.240913e-05 1.465055e-05   True
+          D|main|dskill_hi  2.900566e-03  2.582676e-03  3.254731e-03      3.196528e-03 7.055149e-06 1.017119e-05   True
+            D|main|kendall  7.321255e-01  6.815273e-01  7.778037e-01      7.725881e-01 1.592579e-03 1.114417e-03   True
+     D|main|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+                 D|main|r0  2.339098e-01  5.204315e-02  4.183855e-01      3.883303e-01 6.290367e-03 5.223685e-03   True
+                 D|main|r1  4.936362e-01  3.358900e-01  6.852708e-01      6.448703e-01 5.581397e-03 7.832152e-03   True
+                 D|main|n0  5.909389e-02  3.312099e-03  2.083438e-01      1.824028e-01 3.477153e-04 5.585763e-03   True
+                 D|main|n1  4.826626e-02  2.619822e-03  1.613112e-01      1.412853e-01 3.774827e-04 4.667971e-03   True
+          D|zone|dskill_lo  2.886579e-03  2.546229e-03  3.242843e-03      3.173819e-03 1.547888e-05 1.709760e-05   True
+         D|zone|dskill_med  2.596297e-03  2.287642e-03  2.944957e-03      2.884090e-03 9.824828e-06 8.210647e-06   True
+          D|zone|dskill_hi  2.338553e-03  2.058592e-03  2.666270e-03      2.603226e-03 8.872545e-06 1.366660e-05   True
+            D|zone|kendall  6.654494e-01  6.066288e-01  7.160494e-01      7.088477e-01 2.366408e-03 1.552311e-03   True
+     D|zone|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+                 D|zone|r0  2.909840e-01  6.123675e-02  5.280639e-01      4.861529e-01 8.198344e-03 7.078571e-03   True
+                 D|zone|r1  5.217915e-01  3.170295e-01  7.583889e-01      7.120185e-01 4.693856e-03 8.856103e-03   True
+                 D|zone|n0  7.365639e-02  3.990969e-03  2.580026e-01      2.257516e-01 4.494478e-04 5.906805e-03   True
+                 D|zone|n1  5.890204e-02  2.581921e-03  2.079557e-01      1.785591e-01 2.836670e-04 5.852761e-03   True
+           D|alt|dskill_lo  1.911413e-03  1.584861e-03  2.312782e-03      2.244063e-03 9.418475e-06 1.199738e-05   True
+          D|alt|dskill_med  1.726615e-03  1.385206e-03  2.074872e-03      2.010636e-03 8.518057e-06 1.262463e-05   True
+           D|alt|dskill_hi  1.546576e-03  1.246059e-03  1.901127e-03      1.833437e-03 8.998655e-06 1.088527e-05   True
+             D|alt|kendall  4.595469e-01  3.975947e-01  5.164907e-01      5.077778e-01 1.725427e-03 1.422973e-03   True
+      D|alt|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+                  D|alt|r0  4.938513e-01  1.067972e-01  9.806419e-01      8.848675e-01 1.232396e-02 1.492770e-02   True
+                  D|alt|r1  7.332745e-01  3.770781e-01  1.264491e+00      1.173557e+00 1.205471e-02 3.456752e-02   True
+                  D|alt|n0  1.265120e-01  6.464486e-03  4.541325e-01      4.040231e-01 6.154257e-04 1.269868e-02   True
+                  D|alt|n1  1.025187e-01  4.065524e-03  3.776318e-01      3.068401e-01 5.723901e-04 1.347382e-02   True
+                 D|V2_mean  6.947341e-07 -2.551964e-04  2.537444e-04      2.192088e-04 1.102460e-05 6.674562e-06   True
+     D|V2_mean_over_sdtrue  2.137623e-03 -3.740851e-01  3.873690e-01      2.946281e-01 1.386533e-02 2.122640e-02   True
+          D|V2_relvar_real  6.670847e-07 -1.115747e-08  1.349672e-06      1.219746e-06 1.767451e-08 2.382741e-08   True
+       D|V2_relvar_placebo  5.609346e-09 -1.029439e-06  1.057903e-06      8.148739e-07 4.346238e-08 5.247349e-08   True
+                   D|V2_dA -6.547568e-07 -1.928034e-06  5.499393e-07      3.078660e-07 5.696477e-08 4.688330e-08   True
+                D|rel_real  3.765476e-01 -7.414449e-03  5.967490e-01      5.731814e-01 1.165195e-02 3.912352e-03   True
+                 D|V3_relS  3.936723e-01  1.818364e-01  5.480128e-01      5.269467e-01 8.658858e-03 4.991408e-03   True
+            D|V3_xPass_rho -5.438597e-01 -6.411584e-01 -4.366483e-01     -4.554711e-01 2.806715e-03 3.600454e-03   True
+           D|V3_xPass_relX  7.798306e-01  6.910267e-01  8.410707e-01      8.318874e-01 3.170031e-03 1.427674e-03   True
+           D|V3_xPass_null -1.632925e-02 -2.154686e-01  1.899306e-01      1.560133e-01 6.773485e-03 5.427461e-03   True
+       D|V3_xPass_coupling -7.121903e-02 -2.697345e-01  1.307628e-01      1.009098e-01 5.417911e-03 4.053243e-03   True
+                D|V3_P_rho -5.420655e-01 -6.442627e-01 -4.151660e-01     -4.355407e-01 3.084254e-03 5.347155e-03   True
+               D|V3_P_relX  6.589894e-01  5.403230e-01  7.405197e-01      7.309032e-01 4.746813e-03 1.749788e-03   True
+               D|V3_P_null -1.492600e-02 -2.208393e-01  1.841582e-01      1.543899e-01 5.897959e-03 5.900887e-03   True
+           D|V3_P_coupling -3.290382e-02 -2.323509e-01  1.688245e-01      1.439833e-01 7.056342e-03 5.683575e-03   True
+           D|V3_excess_rho -4.638930e-01 -5.718071e-01 -3.412392e-01     -3.607895e-01 2.676371e-03 3.651658e-03   True
+          D|V3_excess_relX  4.084287e-01  1.410416e-01  5.689572e-01      5.480703e-01 1.013677e-02 4.364860e-03   True
+          D|V3_excess_null -1.325451e-03 -1.962678e-01  1.928038e-01      1.634156e-01 5.181537e-03 5.261478e-03   True
+      D|V3_excess_coupling -7.677079e-02 -2.681077e-01  1.333106e-01      9.597626e-02 4.703335e-03 6.584456e-03   True
+       Dpct|main|dskill_lo  9.344592e-02  8.330145e-02  1.041286e-01      1.022790e-01 3.177420e-04 2.595767e-04   True
+      Dpct|main|dskill_med  8.347110e-02  7.382258e-02  9.370117e-02      9.194923e-02 3.328372e-04 4.470115e-04   True
+       Dpct|main|dskill_hi  7.410194e-02  6.532275e-02  8.349036e-02      8.239649e-02 2.226911e-04 1.550734e-04   True
+         Dpct|main|kendall  6.251298e-01  5.695649e-01  6.790158e-01      6.711560e-01 2.113092e-03 1.828257e-03   True
+  Dpct|main|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+              Dpct|main|r0  6.290133e-01  3.725075e-01  9.237931e-01      8.685774e-01 1.013876e-02 1.138407e-02   True
+              Dpct|main|r1  8.711071e-01  6.072749e-01  1.202005e+00      1.131388e+00 8.299109e-03 1.043684e-02   True
+              Dpct|main|n0  7.403054e-02  3.534720e-03  2.575814e-01      2.224823e-01 5.106617e-04 6.071101e-03   True
+              Dpct|main|n1  6.551227e-02  2.880837e-03  2.382562e-01      2.026644e-01 4.967227e-04 8.791242e-03   True
+       Dpct|zone|dskill_lo  7.746321e-02  6.723117e-02  8.748904e-02      8.577918e-02 2.914924e-04 3.418576e-04   True
+      Dpct|zone|dskill_med  7.159823e-02  6.221255e-02  8.116716e-02      7.966913e-02 2.453582e-04 3.421274e-04   True
+       Dpct|zone|dskill_hi  6.584412e-02  5.689641e-02  7.509845e-02      7.328895e-02 2.438448e-04 3.214419e-04   True
+         Dpct|zone|kendall  5.827544e-01  5.236188e-01  6.362760e-01      6.292420e-01 1.874206e-03 1.854145e-03   True
+  Dpct|zone|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+              Dpct|zone|r0  7.259992e-01  4.315190e-01  1.085082e+00      1.006737e+00 8.740233e-03 1.466767e-02   True
+              Dpct|zone|r1  8.943420e-01  6.128742e-01  1.300191e+00      1.209631e+00 6.783611e-03 1.607553e-02   True
+              Dpct|zone|n0  8.433960e-02  4.195798e-03  2.969485e-01      2.617194e-01 6.151467e-04 8.508230e-03   True
+              Dpct|zone|n1  7.624165e-02  3.982530e-03  2.782529e-01      2.395288e-01 3.992217e-04 7.926014e-03   True
+        Dpct|alt|dskill_lo  3.727671e-02  2.749509e-02  4.818167e-02      4.634811e-02 3.197075e-04 4.210638e-04   True
+       Dpct|alt|dskill_med  3.349372e-02  2.379819e-02  4.378356e-02      4.187747e-02 2.661332e-04 3.285904e-04   True
+        Dpct|alt|dskill_hi  3.000692e-02  2.086275e-02  4.003040e-02      3.836949e-02 2.043778e-04 3.052077e-04   True
+          Dpct|alt|kendall  3.017437e-01  2.446528e-01  3.571447e-01      3.473461e-01 1.319969e-03 1.452566e-03   True
+   Dpct|alt|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+               Dpct|alt|r0  1.730100e+00  9.264821e-01  4.121743e+00      3.459534e+00 1.738446e-02 1.739900e-01  False
+               Dpct|alt|r1  1.965340e+00  1.087169e+00  4.640400e+00      3.800420e+00 1.838967e-02 1.622224e-01   True
+               Dpct|alt|n0  2.009288e-01  1.029134e-02  9.238176e-01      7.594791e-01 1.178916e-03 3.246361e-02   True
+               Dpct|alt|n1  1.856206e-01  9.156704e-03  8.716228e-01      6.685958e-01 1.057593e-03 6.024041e-02  False
+              Dpct|V2_mean  1.014729e-04 -7.213313e-03  7.357528e-03      6.147853e-03 2.607081e-04 2.203148e-04   True
+  Dpct|V2_mean_over_sdtrue  2.881175e-03 -2.337502e-01  2.447986e-01      1.970266e-01 7.476984e-03 6.799911e-03   True
+       Dpct|V2_relvar_real  1.050042e-03  5.061660e-04  1.742469e-03      1.643736e-03 1.526232e-05 2.048358e-05   True
+    Dpct|V2_relvar_placebo  5.274051e-07 -5.843575e-04  5.837065e-04      4.879673e-04 1.699692e-05 1.900192e-05   True
+                Dpct|V2_dA -1.056600e-03 -1.978452e-03 -2.466890e-04     -3.886895e-04 3.262120e-05 1.709563e-05   True
+             Dpct|rel_real  4.610485e-01  2.508646e-01  6.308051e-01      6.075718e-01 6.634951e-03 4.282496e-03   True
+              Dpct|V3_relS  4.668335e-01  2.423979e-01  6.290449e-01      6.089323e-01 8.953253e-03 4.542259e-03   True
+         Dpct|V3_xPass_rho -3.327147e-01 -4.566299e-01 -2.261510e-01     -2.437026e-01 4.536367e-03 3.268374e-03   True
+        Dpct|V3_xPass_relX  7.798306e-01  6.910267e-01  8.410707e-01      8.318874e-01 3.170031e-03 1.427674e-03   True
+        Dpct|V3_xPass_null -3.275508e-03 -1.957260e-01  2.069188e-01      1.735723e-01 6.203416e-03 6.365100e-03   True
+    Dpct|V3_xPass_coupling -5.290912e-02 -2.446381e-01  1.494857e-01      1.203818e-01 4.375031e-03 6.942607e-03   True
+             Dpct|V3_P_rho -3.414588e-01 -4.678814e-01 -2.142393e-01     -2.371298e-01 3.186950e-03 6.269581e-03   True
+            Dpct|V3_P_relX  6.589894e-01  5.403230e-01  7.405197e-01      7.309032e-01 4.746813e-03 1.749788e-03   True
+            Dpct|V3_P_null -4.665482e-03 -1.949464e-01  2.044207e-01      1.724039e-01 7.018359e-03 5.812304e-03   True
+        Dpct|V3_P_coupling -2.629214e-02 -2.206445e-01  1.751500e-01      1.486309e-01 5.336842e-03 7.710275e-03   True
+        Dpct|V3_excess_rho -5.223799e-01 -6.272964e-01 -4.113144e-01     -4.279303e-01 2.618917e-03 2.580214e-03   True
+       Dpct|V3_excess_relX  4.084287e-01  1.410416e-01  5.689572e-01      5.480703e-01 1.013677e-02 4.364860e-03   True
+       Dpct|V3_excess_null -6.128288e-04 -1.919406e-01  1.954986e-01      1.606512e-01 4.166938e-03 4.457424e-03   True
+   Dpct|V3_excess_coupling -1.449785e-01 -3.319250e-01  5.789363e-02      2.464594e-02 4.828544e-03 5.734211e-03   True
+     D_loss|main|dskill_lo  3.390376e-03  3.060431e-03  3.768690e-03      3.692620e-03 9.071165e-06 1.009146e-05   True
+    D_loss|main|dskill_med  3.015228e-03  2.707419e-03  3.359353e-03      3.301270e-03 1.037343e-05 1.000699e-05   True
+     D_loss|main|dskill_hi  2.662180e-03  2.366692e-03  2.980219e-03      2.932596e-03 5.086020e-06 8.869071e-06   True
+       D_loss|main|kendall  7.243187e-01  6.730754e-01  7.718131e-01      7.642799e-01 1.244901e-03 1.437753e-03   True
+D_loss|main|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+            D_loss|main|r0  1.610802e-01 -1.329564e-02  3.419382e-01      3.072333e-01 6.568046e-03 5.669264e-03   True
+            D_loss|main|r1  4.184725e-01  2.539868e-01  6.078383e-01      5.691880e-01 3.942116e-03 5.880173e-03   True
+            D_loss|main|n0  6.108796e-02  2.667741e-03  2.086140e-01      1.800696e-01 4.566213e-04 4.238068e-03   True
+            D_loss|main|n1  5.041278e-02  2.838904e-03  1.674473e-01      1.469230e-01 4.393873e-04 4.041945e-03   True
+     D_loss|zone|dskill_lo  2.666776e-03  2.357111e-03  2.978234e-03      2.930659e-03 1.131002e-05 1.228024e-05   True
+    D_loss|zone|dskill_med  2.387778e-03  2.107953e-03  2.716846e-03      2.661202e-03 8.775026e-06 9.654927e-06   True
+     D_loss|zone|dskill_hi  2.150170e-03  1.883913e-03  2.451690e-03      2.394608e-03 8.720534e-06 8.962765e-06   True
+       D_loss|zone|kendall  6.614746e-01  6.059543e-01  7.128736e-01      7.057674e-01 1.644933e-03 1.461712e-03   True
+D_loss|zone|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+            D_loss|zone|r0  1.994053e-01 -1.648732e-02  4.292083e-01      3.809915e-01 8.265213e-03 7.200043e-03   True
+            D_loss|zone|r1  4.341265e-01  2.297166e-01  6.598328e-01      6.193835e-01 4.303544e-03 7.435034e-03   True
+            D_loss|zone|n0  7.503594e-02  3.582057e-03  2.645106e-01      2.248933e-01 5.789203e-04 6.627417e-03   True
+            D_loss|zone|n1  6.286647e-02  2.797232e-03  2.144274e-01      1.836785e-01 4.272756e-04 5.787074e-03   True
+      D_loss|alt|dskill_lo  1.699327e-03  1.400524e-03  2.049824e-03      1.998333e-03 5.978854e-06 1.178489e-05   True
+     D_loss|alt|dskill_med  1.534427e-03  1.221587e-03  1.854583e-03      1.804424e-03 7.183641e-06 9.541794e-06   True
+      D_loss|alt|dskill_hi  1.380140e-03  1.094493e-03  1.694689e-03      1.643942e-03 7.592286e-06 9.525323e-06   True
+        D_loss|alt|kendall  4.424333e-01  3.814570e-01  5.005733e-01      4.927559e-01 1.579997e-03 9.749962e-04   True
+ D_loss|alt|level_order_ok  1.000000e+00  1.000000e+00  1.000000e+00      1.000000e+00 0.000000e+00 0.000000e+00  False
+             D_loss|alt|r0  3.457436e-01 -3.038090e-02  8.175237e-01      7.226909e-01 1.335624e-02 1.774762e-02   True
+             D_loss|alt|r1  5.877964e-01  2.302094e-01  1.132814e+00      1.028740e+00 1.355184e-02 1.981706e-02   True
+             D_loss|alt|n0  1.318127e-01  5.819016e-03  4.900993e-01      4.142761e-01 9.261305e-04 1.313398e-02   True
+             D_loss|alt|n1  1.086040e-01  4.192940e-03  3.973998e-01      3.349072e-01 5.034756e-04 1.104706e-02   True
+            D_loss|V2_mean  3.756653e-06 -2.267787e-04  2.294204e-04      1.902491e-04 4.883734e-06 7.187419e-06   True
+D_loss|V2_mean_over_sdtrue  6.262764e-03 -3.899121e-01  4.318008e-01      3.197293e-01 2.006539e-02 3.102729e-02   True
+     D_loss|V2_relvar_real  4.997070e-07 -1.485247e-07  1.172411e-06      1.049249e-06 1.611397e-08 2.984841e-08   True
+  D_loss|V2_relvar_placebo  1.068235e-09 -8.130319e-07  8.675427e-07      6.558257e-07 3.042569e-08 4.118979e-08   True
+              D_loss|V2_dA -5.005780e-07 -1.543124e-06  5.775571e-07      3.506776e-07 5.058993e-08 4.804634e-08   True
+           D_loss|rel_real  3.481853e-01 -1.146491e-01  6.097273e-01      5.800371e-01 1.411769e-02 3.754028e-03   True
+            D_loss|V3_relS  3.932429e-01  1.530280e-01  5.577216e-01      5.393416e-01 1.212628e-02 3.496289e-03   True
+       D_loss|V3_xPass_rho -4.543445e-01 -5.652909e-01 -3.274937e-01     -3.542919e-01 2.861913e-03 4.787957e-03   True
+      D_loss|V3_xPass_relX  7.798306e-01  6.910267e-01  8.410707e-01      8.318874e-01 3.170031e-03 1.427674e-03   True
+      D_loss|V3_xPass_null -1.126631e-02 -2.069624e-01  1.972550e-01      1.704849e-01 9.491203e-03 4.602085e-03   True
+  D_loss|V3_xPass_coupling -5.877120e-02 -2.555507e-01  1.484343e-01      1.176996e-01 4.402018e-03 5.766237e-03   True
+           D_loss|V3_P_rho -4.297121e-01 -5.566497e-01 -2.879452e-01     -3.087067e-01 4.208189e-03 3.731233e-03   True
+          D_loss|V3_P_relX  6.589894e-01  5.403230e-01  7.405197e-01      7.309032e-01 4.746813e-03 1.749788e-03   True
+          D_loss|V3_P_null -8.735282e-03 -2.168325e-01  1.954118e-01      1.681936e-01 6.495700e-03 4.393663e-03   True
+      D_loss|V3_P_coupling -3.111539e-03 -2.087701e-01  1.997913e-01      1.757151e-01 6.373086e-03 5.726663e-03   True
+      D_loss|V3_excess_rho -3.881937e-01 -5.062114e-01 -2.549792e-01     -2.754754e-01 3.659471e-03 4.033030e-03   True
+     D_loss|V3_excess_relX  4.084287e-01  1.410416e-01  5.689572e-01      5.480703e-01 1.013677e-02 4.364860e-03   True
+     D_loss|V3_excess_null -4.179523e-03 -2.001963e-01  2.011434e-01      1.618375e-01 6.726703e-03 6.361818e-03   True
+ D_loss|V3_excess_coupling -2.398050e-02 -2.206498e-01  1.826477e-01      1.505042e-01 3.491701e-03 6.758954e-03   True
+                    D|bias  7.481344e-01  4.883533e-01  1.286655e+00      1.176808e+00 6.018324e-03 3.549115e-02   True
+               D|null_bias  1.847248e-01  6.288103e-02  4.833872e-01      4.266468e-01 2.749355e-03 1.461037e-02   True
+                 Dpct|bias  2.036114e+00  1.161616e+00  4.839453e+00      3.843169e+00 1.513996e-02 1.751756e-01   True
+            Dpct|null_bias  3.081644e-01  9.201647e-02  1.051774e+00      8.639919e-01 5.644725e-03 3.541869e-02   True
+               D_loss|bias  6.173400e-01  3.816349e-01  1.149208e+00      1.040268e+00 5.609341e-03 1.978907e-02   True
+          D_loss|null_bias  1.934878e-01  6.274668e-02  5.121367e-01      4.513697e-01 2.870686e-03 1.286052e-02   True
+--- null
+ score                                 stat  obs_median   null_q  percentile  beyond_chance
+     D V1b bias (worst case, usable truths)    0.748134 0.426647      0.9970           True
+     D                            |r0| main    0.233910 0.182403      0.9875           True
+     D                            |r1| main    0.493636 0.141285      1.0000           True
+     D                            |r0| zone    0.290984 0.225752      0.9855           True
+     D                            |r1| zone    0.521791 0.178559      1.0000           True
+     D                             |r0| alt    0.493851 0.404023      0.9830           True
+     D                             |r1| alt    0.733275 0.306840      0.9990           True
+     D                       |rho| vs xPass    0.543860 0.200617      1.0000           True
+     D                           |rho| vs P    0.542065 0.204158      1.0000           True
+     D                      |rho| vs excess    0.463893 0.195079      1.0000           True
+  Dpct V1b bias (worst case, usable truths)    2.036114 0.863992      0.9935           True
+  Dpct                            |r0| main    0.629013 0.222482      1.0000           True
+  Dpct                            |r1| main    0.871107 0.202664      1.0000           True
+  Dpct                            |r0| zone    0.725999 0.261719      1.0000           True
+  Dpct                            |r1| zone    0.894342 0.239529      1.0000           True
+  Dpct                             |r0| alt    1.730100 0.759479      0.9960           True
+  Dpct                             |r1| alt    1.965340 0.668596      0.9940           True
+  Dpct                       |rho| vs xPass    0.332715 0.201486      1.0000           True
+  Dpct                           |rho| vs P    0.341459 0.200714      0.9995           True
+  Dpct                      |rho| vs excess    0.522380 0.194587      1.0000           True
+D_loss V1b bias (worst case, usable truths)    0.617340 0.451370      0.9895           True
+D_loss                            |r0| main    0.161366 0.180070      0.9230          False
+D_loss                            |r1| main    0.418472 0.146923      1.0000           True
+D_loss                            |r0| zone    0.199530 0.224893      0.9265          False
+D_loss                            |r1| zone    0.434127 0.183678      1.0000           True
+D_loss                             |r0| alt    0.345791 0.414276      0.9105          False
+D_loss                             |r1| alt    0.587796 0.334907      0.9955           True
+D_loss                       |rho| vs xPass    0.454344 0.201226      1.0000           True
+D_loss                           |rho| vs P    0.429712 0.207142      1.0000           True
+D_loss                      |rho| vs excess    0.388194 0.200477      1.0000           True
+--- v4v5
+      score                                    test     value        lo       hi
+          D                           V4 rel period  0.550769  0.449333 0.701362
+          D                          V4 rel oddeven  0.528681  0.237121 0.776251
+          D                       V5 b (diagnostic) -0.002833 -0.137322 0.060568
+          D V5 rel of Y_B residualised (diagnostic)  0.101377 -0.274886 0.462943
+       Dpct                           V4 rel period  0.556180  0.397352 0.744184
+       Dpct                          V4 rel oddeven  0.507172  0.278909 0.775083
+       Dpct                       V5 b (diagnostic)  0.018545 -0.084954 0.075610
+       Dpct V5 rel of Y_B residualised (diagnostic)  0.101377 -0.274886 0.462943
+     D_loss                           V4 rel period  0.525141  0.387832 0.715609
+     D_loss                          V4 rel oddeven  0.562907  0.311883 0.781799
+     D_loss                       V5 b (diagnostic)  0.026461 -0.099545 0.098865
+     D_loss V5 rel of Y_B residualised (diagnostic)  0.101377 -0.274886 0.462943
+     D-Dpct         V4 rel period paired difference -0.005411 -0.208977 0.307998
+     D-Dpct        V4 rel oddeven paired difference  0.021509 -0.224055 0.321215
+   D-D_loss         V4 rel period paired difference  0.025628 -0.030679 0.136929
+   D-D_loss        V4 rel oddeven paired difference -0.034226 -0.176979 0.015047
+Dpct-D_loss         V4 rel period paired difference  0.031039 -0.287068 0.296168
+Dpct-D_loss        V4 rel oddeven paired difference -0.055736 -0.493914 0.152368
+--- eligibility
+ score option role  V1a_main  V1a_zone  V1a_alt  V1a_usable  V2i  V2ii_dA_upper  V2ii  V2ii_share_of_medians   V4  eligible  bias_median
+     D     O0 rank      True      True     True        True True   3.078660e-07 False               0.008409 True     False     0.748134
+  Dpct        info      True      True     True        True True  -3.886895e-04  True               0.000502 True      True     2.036114
+D_loss        info      True      True     True        True True   3.506776e-07 False               0.002138 True     False     0.617340
+--- ranking
+score  P_win
+    D    1.0
+[ 2400.9s] done, total 2400.9 s
+[ 2400.9s] done

@@ -1,0 +1,44 @@
+[    0.2s] passes 15572, K 10, options in set 150628, xPass NaN in set 109504, xPass NaN at the real choice 842
+[    0.8s] pi' OOF mean log-lik -1.43229952 vs v7.4 -1.43229952: |diff| 0.00e+00
+[    0.9s] check: next possession found: 0.9995
+[    0.9s] check: next state joined to a step 4 real state with SC EPV: 0.9759
+[    0.9s] check: y_30 available at next state: 0.9995
+[    0.9s] check: placebo state found (pass event in step 4 real states): 0.9711
+[    0.9s] check: placebo state frame == pass frame_start: 1.0000
+[    1.0s] [main] T=1 share 0.305; e valid 15572/15572; alpha 0.1053; kept 14532
+[    1.6s] [prop_pi] T=1 share 0.305; e valid 15572/15572; alpha 0.1192; kept 14824
+[    1.9s] [treat_pi1mean] T=1 share 0.377; e valid 15572/15572; alpha 0.1151; kept 14635
+[    2.1s] check: next possession found: 0.999
+[    2.1s] check: next state joined to a step 4 real state with SC EPV: 0.976
+[    2.1s] check: y_30 available at next state: 0.999
+[    2.1s] check: placebo state found (pass event in step 4 real states): 0.971
+[    2.1s] check: placebo state frame == pass frame_start: 1
+[    2.1s] check: plumbing: |delta| with Y = EV_c, full + max over replicates: 0
+[    2.1s] check: plumbing: delta with Y = EV_c + k sd(EV_c) r_std, k = -1.0 (must be < 0): -0.0301
+[    2.3s] wrote outputs/step5_v11_*.csv; B = 1000, matches = 20
+[    2.4s] verdict:
+       config weights   outcome                     verdict  placebo_excludes_0  powered    MDE80  tau_model     delta  delta_lo  delta_hi  tau_real  tau_real_lo  tau_real_hi
+         main    none      main                inconclusive                True    False 0.001212   0.000602 -0.000585 -0.001420  0.000305  0.000016    -0.000884     0.000901
+         main    none     sens2                inconclusive                True    False 0.004656  -0.001273  0.002505 -0.000572  0.006068  0.001232    -0.001738     0.004636
+         main    none     sens3                inconclusive                True    False 0.002475   0.000802  0.000721 -0.000698  0.002840  0.001523     0.000022     0.003712
+         main overlap      main                inconclusive                True    False 0.001097   0.000775 -0.000534 -0.001229  0.000254  0.000240    -0.000511     0.000986
+         main overlap     sens2                inconclusive                True    False 0.003731  -0.001102  0.001339 -0.000972  0.003977  0.000236    -0.001998     0.002820
+         main overlap     sens3                inconclusive                True    False 0.001546   0.000972  0.000728 -0.000365  0.001864  0.001699     0.000561     0.002879
+         main    trim      main                inconclusive                True    False 0.001256   0.000694 -0.000393 -0.001194  0.000520  0.000300    -0.000485     0.001127
+         main    trim mech_loss H_inflat (real but smaller)                True     True 0.023055   0.235381 -0.017292 -0.032675 -0.001170  0.218089     0.204385     0.232312
+         main    trim     sens1                     H_extra                True    False 0.001019   0.000680  0.001246  0.000570  0.001961  0.001925     0.001251     0.002580
+         main    trim     sens2                inconclusive                True    False 0.003520  -0.001156  0.001137 -0.001090  0.003609 -0.000018    -0.002173     0.002409
+         main    trim     sens3                inconclusive                True    False 0.001505   0.000891  0.000628 -0.000494  0.001705  0.001519     0.000401     0.002624
+      prop_pi    trim      main                inconclusive                True    False 0.001227   0.000582 -0.000482 -0.001267  0.000405  0.000100    -0.000746     0.000940
+      prop_pi    trim     sens2                inconclusive                True    False 0.003960  -0.001314  0.000736 -0.001850  0.003527 -0.000577    -0.003044     0.002040
+      prop_pi    trim     sens3                inconclusive                True    False 0.001389   0.000909  0.000505 -0.000433  0.001534  0.001413     0.000443     0.002422
+treat_pi1mean    trim      main                inconclusive                True     True 0.000962   0.001002 -0.000368 -0.001008  0.000310  0.000635    -0.000084     0.001299
+treat_pi1mean    trim     sens2                inconclusive                True    False 0.003490  -0.000830  0.000403 -0.001807  0.002906 -0.000427    -0.002486     0.001898
+treat_pi1mean    trim     sens3                inconclusive                True    False 0.001425   0.000943  0.000540 -0.000449  0.001527  0.001483     0.000498     0.002526
+[    2.4s] combined verdict (v11.1):
+       config weights      verdict                                                                                                                                                  reason
+         main    none NO_CONCLOENT shots do not reject but tau_real CI includes 0 or unpowered (sens2: MDE80 0.00466 vs |tau_model| 0.00127; sens3: MDE80 0.00248 vs |tau_model| 0.000802)
+         main overlap NO_CONCLOENT  shots do not reject but tau_real CI includes 0 or unpowered (sens2: MDE80 0.00373 vs |tau_model| 0.0011; sens3: MDE80 0.00155 vs |tau_model| 0.000972)
+         main    trim NO_CONCLOENT  shots do not reject but tau_real CI includes 0 or unpowered (sens2: MDE80 0.00352 vs |tau_model| 0.00116; sens3: MDE80 0.0015 vs |tau_model| 0.000891)
+      prop_pi    trim NO_CONCLOENT                                                                   placebo excludes 0 and method B does not confirm (EPV CONFOUNDED, shots UNDETERMINED)
+treat_pi1mean    trim NO_CONCLOENT shots do not reject but tau_real CI includes 0 or unpowered (sens2: MDE80 0.00349 vs |tau_model| 0.00083; sens3: MDE80 0.00142 vs |tau_model| 0.000943)
