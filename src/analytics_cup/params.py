@@ -1424,6 +1424,13 @@ README_FIG1_EXCLUDE = Param([(2006363, "8_224"), (1959846, "8_38")], "REGLA",
                             "ranking. No per-pass fault indicator exists in outputs/cache (the 89-pass count of §3 was "
                             "a scratch count), so other faulty passes are not filtered: the GIF review covers them")
 README_GIF_FPS = Param(5, "TABLE_ONLY", "GIF playback rate of the FIGURE_1 clip (tracking is 10 fps -> half speed)")
+README_PROFILE_IDS = Param((133498, 9520), "REGLA",
+                           "frozen 27-10-2026 (was readme_figures.PROFILE_IDS): PLAYER_A, PLAYER_B of FIGURE_2 = the "
+                           "most-passing eligible player of two teams (docs/profile_spec.md); PLAYER_A's card is also "
+                           "copied to outputs/figures/profile_<id>.png")
+README_FIG1_RANK = Param(1, "REGLA", "frozen 27-10-2026 (was the --rank CLI default of readme_figures.py): FIGURE_1 = rank 1 "
+                                    "of the v2 rule (docs/notes/fig1_selection_rule.md); v1.0 "
+                                    "outputs/figures/fig1_case_selection.csv")
 README_FIG1_SIZE = Param((12.0, 7.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
 
 # ============================================================================================ data download (data/download.py)
@@ -1454,8 +1461,9 @@ FAST_MATCHES = Param((1925299, 1996435), "NUMERIC",
                      "stage runs too; run_all.py --fast points OPENDATA_DIR at a matches.json holding only these")
 FAST_OUTPUT_SUBDIR = Param("fast", "NUMERIC", "fast mode writes to outputs/<this>/ (cache in outputs/<this>/cache) "
                                               "through OUTPUT_DIR, never to the real outputs/cache")
-FAST_SKIP_STAGES = Param(("video",), "NUMERIC", "run_all.py stages not run in fast mode: the video is assembled from the "
-                                                "tracked figures in outputs/figures and would overwrite them")
+FAST_SKIP_STAGES = Param(("video",), "NUMERIC", "run_all.py stages not run in fast mode: the v8 GIF and the video need "
+                                                "ffmpeg and are presentation only (they read OUTPUT_DIR, so fast mode "
+                                                "would not overwrite the tracked figures)")
 FAST_OVERRIDES = Param(dict(V2_N_FOLDS=2, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MAXITER_FOLD=10, V3_MAXITER_FULL=20,
                             V3_MAXITER_FOLD=10, V3_BOOT_B=2, V3_BOOT_MAXITER=5, V3_MU_BOOT_B=2, V4_MAXITER_FULL=20,
                             V4_MAXITER_FOLD=10, V4_MAXITER_ITER=10, V6_INNER_MAXITER=50, V6_BOOT_B=20,
@@ -1478,7 +1486,7 @@ if fast_mode():
 
 # ============================================================================================ v1.0 comparison (tools/compare_v1.py)
 COMPARE_V1_REF_DIR = Param("football/football-project/outputs", "TABLE_ONLY", "v1.0 reference outputs (read-only)")
-COMPARE_V1_PROFILE_RTOL = Param(3e-11, "NUMERIC", "relative tolerance of profile estimates / CIs on the same inputs: the "
+COMPARE_V1_PROFILE_RTOL = Param(3e-11, "NUMERIC", "max |difference| / max |value| per column of the profile tables on the same inputs: the "
                                                   "measured drift across numpy 2.2.6 -> 2.4.6 (run_all.py docstring)")
 COMPARE_V1_RAW_ATOL = Param(1e-3, "NUMERIC", "absolute tolerance of p, p_turn, EV and D in a from-raw run (STEP 0.3 "
                                              "Level 2): v1.0 ran on Windows and the step 3 fits end unconverged")

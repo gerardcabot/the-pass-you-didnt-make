@@ -1347,6 +1347,12 @@ def stage_v2cases():
 
 
 # ============================================================================================ v3 (pre-registered 19-10)
+def stage_v3final():
+    """final chain: the v3 main build (step5v3_pass / option_outputs, read by step4_value --stage v3report) without the
+    v1 reference columns."""
+    stage_v2build(V3_PASS, V3_OPT, fmode="norm", drop_offside=True, v1_ref=False)
+
+
 def stage_v3build():
     if not ONLY:
         stage_v2build(V3_PASS, V3_OPT, fmode="norm", drop_offside=True)
@@ -2642,7 +2648,7 @@ def spearman_(a_, b_):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", choices=("final", "build", "report", "all", "diag", "v2build", "v2report", "v2cases", "v2all",
+    ap.add_argument("--stage", choices=("final", "v3final", "build", "report", "all", "diag", "v2build", "v2report", "v2cases", "v2all",
                                         "v3build", "v3report", "v3cases", "v3all", "v4build", "v4report", "v4cases", "v4all",
                                         "v5build", "v5report", "v5cases", "v5all", "v6build", "v6report", "v6all"),
                     default="all")
@@ -2655,6 +2661,8 @@ if __name__ == "__main__":
         stage_v6report()
     if a.stage == "final":
         stage_final()
+    if a.stage == "v3final":
+        stage_v3final()
     if a.stage in ("v5build", "v5all"):
         stage_v5build()
     if a.stage in ("v5report", "v5all"):

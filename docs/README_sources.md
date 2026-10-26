@@ -7,7 +7,7 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
 
 ```
   20 matches, 15 572 open-play passes .............. outputs/step5_gate.md v11.0 §1, v5 caches
-  P(success) AUC 0.905 (= SkillCorner xPass) ...... outputs/step3v7_READY.md (C7)
+  P(success) AUC 0.905 (= SkillCorner xPass) ...... outputs/step3v7_auc.csv (pipeline/step3v7_auc.py; v1.0: step3v7_run.log, same_passes_as_skillcorner 0.9053 / 0.9049)
   D split-half reliability 0.55 [0.45; 0.70] ....... outputs/step5_v5_reliability.csv (ev, D, period, q0.5, 111 passers)
   blind review 11 vs 6, p = 0.166, power 0.23 ...... outputs/step5_gate.md v7.7
   perception subset 1 433 passes, 93.9 % / 72.4 % . outputs/step5_gate.md v8.1

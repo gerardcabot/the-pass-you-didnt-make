@@ -19,6 +19,7 @@ Reads only cached outputs (no model is fitted); reuses the tracking loader, pass
 """
 import _paths  # noqa: F401
 import argparse
+import shutil
 
 import numpy as np
 import pandas as pd
@@ -30,7 +31,7 @@ from analytics_cup.tracking import tracking_arrays
 CACHE, OUT, KEYS = A.CACHE, A.OUT, A.KEYS
 FDIR = OUT / "figures"
 SEL = FDIR / "fig1_case_selection.csv"
-PROFILE_IDS = (133498, 9520)  # PLAYER_A, PLAYER_B: rule in docs/profile_spec.md (most-passing eligible of two teams)
+PROFILE_IDS = tuple(P.README_PROFILE_IDS.value)
 
 
 def ev(f, p):
@@ -360,12 +361,14 @@ def stage_fig2(_a):
     fig.subplots_adjust(left=0, right=1, top=1, bottom=0, wspace=0.02)
     fig.savefig(FDIR / "fig2_profiles.png", dpi=150)
     plt.close(fig)
+    shutil.copyfile(OUT / "profiles" / "figures" / f"profile_{PROFILE_IDS[0]}.png", FDIR / f"profile_{PROFILE_IDS[0]}.png")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=("select", "fig1", "candidates", "fig2"), required=True)
-    ap.add_argument("--rank", type=int, default=1, help="FIGURE_1 = this rank of the v2 rule (owner's pick)")
+    ap.add_argument("--rank", type=int, default=P.README_FIG1_RANK.value,
+                    help="FIGURE_1 = this rank of the v2 rule (owner's pick, README_FIG1_RANK)")
     a = ap.parse_args()
     FDIR.mkdir(parents=True, exist_ok=True)
     {"select": stage_select, "fig1": stage_fig1, "candidates": stage_candidates, "fig2": stage_fig2}[a.stage](a)

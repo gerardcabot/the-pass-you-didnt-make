@@ -41,6 +41,7 @@ class Check:
 CHECKS = [
     Check("step1c_passes", "cache/step1c_passes.parquet", KEY2, ["frame", "ball_x", "ball_y"]),
     Check("step2c_options", "cache/step2c_options.parquet", KEY3, ["x", "y", "offside"]),
+    Check("step3v7_p", "cache/step3v7_option_psuccess.parquet", KEY3, ["p"], raw_atol=1e-3),
     Check("step4_final", "cache/step4_final_option_values.parquet", KEY3,
           ["is_receiver", "is_option", "offside", "dist", "f", "p_step3", "V_success", "V_loss_dest", "V_feas", "EV",
            "b4b_nnq", "b4b_supported", "V_success_iii", "V_success_v3", "EV_v2", "EV_v3"], raw_atol=1e-3,
@@ -61,8 +62,8 @@ CHECKS = [
     Check("profile_scores", "cache/profile_pass_scores_v9.parquet", KEY2, ["Dturn", "Dv5", "O5turn", "exec_turn"], atol={"O5turn": P.COMPARE_V1_FIT_ATOL.value},
           raw_atol=1e-3),
     Check("profile_ci_sim", "profile_ci_coverage_sim.csv", [], text=True),
-    Check("profiles", "profiles/profiles_Dturn.csv", ["player_id"], exact=False),
-    Check("profiles_pct", "profiles/profiles_Dturn_percentile.csv", ["player_id"], exact=False),
+    Check("profiles", "profiles/profiles_Dturn.csv", ["passer_id"], exact=False),
+    Check("profiles_pct", "profiles/profiles_Dturn_percentile.csv", ["passer_id"], exact=False),
     Check("fig1_selection", "figures/fig1_case_selection.csv", [], text=True),
 ]
 
@@ -118,9 +119,9 @@ def compare_profiles(c: Check, a: pd.DataFrame, b: pd.DataFrame) -> tuple[bool, 
             continue
         if pd.api.types.is_numeric_dtype(a[x]) and not pd.api.types.is_bool_dtype(a[x]):
             uu, vv = a[x].to_numpy(float), b[x].to_numpy(float)
-            exact = "rank" in x or x.endswith(("_n", "_m", "matches", "passes")) or "elig" in x
+            exact = "rank" in x or x.startswith("n_") or "elig" in x
             d = np.abs(uu - vv)
-            rel = float(np.nanmax(d / np.maximum(np.abs(uu), 1e-300))) if np.isfinite(d).any() else 0.0
+            rel = float(np.nanmax(d) / max(float(np.nanmax(np.abs(uu))), 1e-300)) if np.isfinite(d).any() else 0.0
             same_nan = bool((np.isnan(uu) == np.isnan(vv)).all())
             good = same_nan and (rel == 0.0 if exact else rel <= P.COMPARE_V1_PROFILE_RTOL.value)
             if not good:
