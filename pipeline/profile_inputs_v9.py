@@ -87,20 +87,15 @@ def stage_verify():
             add(f"V4 rel {sp} {col} (recomputed point)", r[sp], float(ref), f"outputs/step5_v9_main_v4v5.csv ({sc})")
 
     # O5 on the v9 world (truths, P and pi from the v9 files, as step5_v9_turn --world sens)
-    O.P_REMAP = SENS_REMAP
-    try:
-        d = B.load(SENS_REMAP)
-        B.baseline_specs(d)  # asserts the D table at the real choice reproduces the v9 cached D_ev (< 1e-9)
-        add("D table (EV_ev v9, pi v9) at real choice reproduces v9 D_ev", "assert < 1e-9 passed")
-        O.P_CACHE = CACHE
-        learned = []
-        ctx = dict(log=log, learned=learned, ScoreSpec=B.ScoreSpec, out=OUT)
-        spec = O.o5_spec(d, ctx, False)
-        rr = np.arange(d["n"])
-        o5t = spec.pass_score(d, d["ci"])
-        add("O5 on v9 world: learned spline df", learned[-1]["value"], None, learned[-1]["why"])
-    finally:
-        O.P_REMAP = {}
+    d = B.load(SENS_REMAP)
+    B.baseline_specs(d)  # asserts the D table at the real choice reproduces the v9 cached D_ev (< 1e-9)
+    add("D table (EV_ev v9, pi v9) at real choice reproduces v9 D_ev", "assert < 1e-9 passed")
+    learned = []
+    ctx = dict(log=log, learned=learned, ScoreSpec=B.ScoreSpec, out=OUT, remap=SENS_REMAP)
+    spec = O.o5_spec(d, ctx, False)
+    rr = np.arange(d["n"])
+    o5t = spec.pass_score(d, d["ci"])
+    add("O5 on v9 world: learned spline df", learned[-1]["value"], None, learned[-1]["why"])
     assert (d["ps"][KEYS].astype(str).to_numpy() == v9[KEYS].astype(str).to_numpy()).all()
     ps["O5turn"] = o5t
     add("O5turn finite", int(np.isfinite(o5t).sum()))

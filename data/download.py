@@ -8,13 +8,16 @@
    DATA_OPENDATA_COMMIT, `git lfs pull` when tracking files are still LFS pointers (needs git-lfs).
 2. Body pose: every file of DATA_POSE_FILES from DATA_POSE_URL at DATA_POSE_REVISION into --pose (default data/pose);
    a file is kept when its size and SHA-256 match, otherwise downloaded to <name>.part, verified, then renamed.
-3. .env (repo root): written with OPENDATA_DIR and POSE_DIR only when it does not exist.
+   Network errors are retried and an interrupted .part file is resumed (DATA_DOWNLOAD_RETRIES / _TIMEOUT_S).
+3. .env (repo root): written with OPENDATA_DIR and POSE_DIR (not with --skip-pose) only when it does not exist.
 Idempotent: a second run only re-checks. Constants: src/analytics_cup/params.py (DATA_*).
 """
 import argparse
 import hashlib
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -38,7 +41,10 @@ def file_ok(path: Path, size: int, digest: str) -> bool:
 
 
 def git(*args: str, cwd: Path | None = None) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"git {' '.join(args)} failed ({r.returncode}):\n{r.stderr.strip()}")
+    return r.stdout.strip()
 
 
 def lfs_pointers(data_dir: Path) -> list[Path]:
@@ -90,12 +96,7 @@ def fetch_pose(pose_dir: Path, dry: bool) -> Path:
             continue
         pose_dir.mkdir(parents=True, exist_ok=True)
         part = dst.with_name(dst.name + ".part")
-        h = hashlib.sha256()
-        with urllib.request.urlopen(url) as r, part.open("wb") as fh:
-            for block in iter(lambda: r.read(CHUNK), b""):
-                fh.write(block)
-                h.update(block)
-        got = (part.stat().st_size, h.hexdigest())
+        got = download_resumable(url, part, size)
         if got != (size, digest):
             part.unlink()
             sys.exit(f"{name}: size / SHA-256 {got} differ from the pinned {(size, digest)}")
@@ -104,14 +105,43 @@ def fetch_pose(pose_dir: Path, dry: bool) -> Path:
     return pose_dir
 
 
-def write_env(opendata_data: Path, pose_dir: Path, dry: bool) -> None:
+def download_resumable(url: str, part: Path, size: int) -> tuple[int, str]:
+    """Download url into part, resuming an existing part with an HTTP Range request and retrying on network errors
+    (DATA_DOWNLOAD_RETRIES, timeout DATA_DOWNLOAD_TIMEOUT_S). Returns (size, SHA-256) of part."""
+    for attempt in range(1, P.DATA_DOWNLOAD_RETRIES.value + 1):
+        have = part.stat().st_size if part.is_file() else 0
+        if have > size:
+            part.unlink()
+            have = 0
+        req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if 0 < have < size else {})
+        try:
+            if have < size:
+                with urllib.request.urlopen(req, timeout=P.DATA_DOWNLOAD_TIMEOUT_S.value) as r:
+                    resumed = have > 0 and r.status == 206
+                    if have and not resumed:
+                        print(f"  server ignored the Range request: restart {part.name}")
+                    with part.open("ab" if resumed else "wb") as fh:
+                        for block in iter(lambda: r.read(CHUNK), b""):
+                            fh.write(block)
+            return part.stat().st_size, sha256(part)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            if attempt == P.DATA_DOWNLOAD_RETRIES.value:
+                sys.exit(f"{part.name}: download failed after {attempt} attempts: {e}")
+            wait = attempt * P.DATA_DOWNLOAD_BACKOFF_S.value
+            print(f"  attempt {attempt} failed ({e}); retry in {wait} s (resumes the .part file)")
+            time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
+def write_env(opendata_data: Path, pose_dir: Path | None, dry: bool) -> None:
     env = ROOT / ".env"
+    lines = [f"OPENDATA_DIR={opendata_data}"] + ([f"POSE_DIR={pose_dir}"] if pose_dir is not None else [])
     if env.exists():
-        print(f"{env} exists: not modified (OPENDATA_DIR={opendata_data}, POSE_DIR={pose_dir} are the paths here)")
+        print(f"{env} exists: not modified ({', '.join(lines)} are the paths here)")
         return
-    print(f"write {env}")
+    print(f"write {env}" + ("" if pose_dir is not None else " without POSE_DIR (--skip-pose: set it before the pose stage)"))
     if not dry:
-        env.write_text(f"OPENDATA_DIR={opendata_data}\nPOSE_DIR={pose_dir}\n", encoding="utf-8")
+        env.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> None:
@@ -122,7 +152,7 @@ def main() -> None:
     ap.add_argument("--skip-pose", action="store_true", help="opendata only (the pose files are read by the pose stage)")
     a = ap.parse_args()
     data = fetch_opendata(a.opendata.resolve(), a.dry_run)
-    pose = a.pose.resolve() if a.skip_pose else fetch_pose(a.pose.resolve(), a.dry_run)
+    pose = None if a.skip_pose else fetch_pose(a.pose.resolve(), a.dry_run)
     write_env(data, pose, a.dry_run)
 
 

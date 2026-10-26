@@ -514,5 +514,6 @@ Cada paso tiene su criterio de aceptación escrito **antes** de ejecutar. Los su
 | 5 | Cuándo (ventanas perdidas) | Frames de la posesión a 2 Hz donde el pasador puede pasar (control, orientación, giro v9) y el pase es viable todo el vuelo | Pre-registro: no es ruido (placebo con frames barajados); casos claros en animación |
 | 6 | Habilidad del pasador | Efecto por jugador con encogimiento en f | Mejora la log-loss de f fuera de muestra, o se omite |
 | 7 | Recalcular y cerrar v2 | D, colocación, ventanas y apoyo; gate v13; perfiles por niveles | Gate cumplido; lo que no pase queda fuera del README |
+| 7b | Revisión completa del flujo y mejoras | Auditoría metodológica de punta a punta (datos → P → V → EV → D, colocación, ventanas, apoyo); revisores independientes sin el contexto del autor; revisión a ciegas de casos nuevos con animación; búsqueda de mejoras y comparación con los criterios del jurado | Hallazgos resueltos o aceptados conscientemente antes de empaquetar |
 | 8 | Paquete | Núcleo final a `src/` (`evaluate_possession`), versiones v2-v8 a `archive/`, tests | Tests en verde; API usable en un notebook |
 | 9 | Comunicación y entrega | Caso estrella con la pasada fantasma, 2 figuras, README, vídeo con voz, repo público, prueba desde cero | ≤ 1000 palabras, 2 figuras, vídeo 60 s, funciona en un entorno limpio |

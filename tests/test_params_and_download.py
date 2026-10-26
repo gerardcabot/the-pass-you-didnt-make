@@ -56,3 +56,64 @@ def test_download_dry_run_writes_nothing(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "clone" in r.stdout and r.stdout.count("download https://huggingface.co/") == len(P.DATA_POSE_FILES.value)
     assert not any(tmp_path.iterdir())
+
+
+class _Resp:
+    def __init__(self, body: bytes, status: int):
+        self.body, self.status = body, status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, n: int) -> bytes:
+        out, self.body = self.body[:n], self.body[n:]
+        return out
+
+
+def test_download_resumes_a_part_file_with_a_range_request(tmp_path, monkeypatch):
+    data = b"0123456789" * 50
+    part = tmp_path / "f.part"
+    part.write_bytes(data[:120])
+    seen = []
+
+    def urlopen(req, timeout):
+        seen.append((req.get_header("Range"), timeout))
+        start = int(req.get_header("Range").split("=")[1].rstrip("-"))
+        return _Resp(data[start:], 206)
+
+    monkeypatch.setattr(download.urllib.request, "urlopen", urlopen)
+    got = download.download_resumable("http://x", part, len(data))
+    assert got == (len(data), hashlib.sha256(data).hexdigest())
+    assert seen == [("bytes=120-", P.DATA_DOWNLOAD_TIMEOUT_S.value)]
+
+
+def test_download_retries_after_a_network_error(tmp_path, monkeypatch):
+    data = b"abc" * 100
+    calls = []
+
+    def urlopen(req, timeout):
+        calls.append(req.get_header("Range"))
+        if len(calls) == 1:
+            raise download.urllib.error.URLError("reset")
+        return _Resp(data, 200)
+
+    monkeypatch.setattr(download.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(download.time, "sleep", lambda s: None)
+    assert download.download_resumable("http://x", tmp_path / "g.part", len(data))[0] == len(data)
+    assert calls == [None, None]
+
+
+def test_skip_pose_env_has_no_pose_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(download, "ROOT", tmp_path)
+    download.write_env(tmp_path / "od", None, dry=False)
+    assert (tmp_path / ".env").read_text() == f"OPENDATA_DIR={tmp_path / 'od'}\n"
+
+
+def test_git_failure_shows_stderr(tmp_path):
+    import pytest
+    with pytest.raises(SystemExit) as e:
+        download.git("rev-parse", "HEAD", cwd=tmp_path)
+    assert "not a git repository" in str(e.value).lower()

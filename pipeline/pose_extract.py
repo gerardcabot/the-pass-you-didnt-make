@@ -15,7 +15,7 @@ import numpy as np
 import orjson
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from analytics_cup.config import POSE_DIR, POSE_DERIVED_DIR as OUT_DIR  # noqa: E402
+from analytics_cup.config import POSE_DERIVED_DIR as OUT_DIR, pose_path  # noqa: E402
 
 ALL = ["nose","neck","lEye","rEye","lEar","rEar","lShoulder","rShoulder","lElbow","rElbow","lWrist","rWrist",
        "lThumb","rThumb","lPinky","rPinky","midHip","lHip","rHip","lKnee","rKnee","lAnkle","rAnkle","lHeel","rHeel",
@@ -33,7 +33,7 @@ def run(args):
     hist = np.zeros((len(ALL), NB), np.int64)
     nan = float("nan")
     n = 0
-    with zipfile.ZipFile(POSE_DIR / f"{mid}.jsonl.zip") as zf, zf.open(f"{mid}.jsonl") as fh:
+    with zipfile.ZipFile(pose_path(mid)) as zf, zf.open(f"{mid}.jsonl") as fh:
         for line in fh:
             r = orjson.loads(line)
             n += 1

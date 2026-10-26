@@ -23,12 +23,9 @@ def test_battery_reads_the_files_the_removed_monkeypatch_read():
             assert str(B.cache_file(stem, remap)) == monkeypatched_path(plain, remap or {})
 
 
-def test_options_module_reads_the_files_the_removed_monkeypatch_read(monkeypatch):
-    monkeypatch.setattr(O, "P_CACHE", B.CACHE)
-    for remap in (T.SENS_REMAP, {}):
-        monkeypatch.setattr(O, "P_REMAP", remap)
-        for stem in STEMS:
-            assert str(O.cache_file(stem)) == monkeypatched_path(B.CACHE / f"{stem}.parquet", remap)
+def test_options_module_shares_the_battery_cache_helper():
+    assert O.cache_file is B.cache_file
+    assert not hasattr(O, "P_REMAP") and not hasattr(O, "P_CACHE")
 
 
 def test_pandas_is_not_patched():

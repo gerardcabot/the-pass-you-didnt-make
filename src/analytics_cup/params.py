@@ -1394,6 +1394,9 @@ DATA_POSE_FILES = Param({"1925299.jsonl.zip": (623408231, "0415665098d594fb56818
                         "GEOMETRY", "pose files: (size in bytes, SHA-256) of the files the results were computed on; "
                                     "both equal the Hugging Face X-Linked-Size / X-Linked-ETag at the revision (checked 26-10-2026)")
 DATA_DOWNLOAD_CHUNK = Param(1 << 20, "NUMERIC", "bytes per read while downloading and hashing")
+DATA_DOWNLOAD_TIMEOUT_S = Param(60, "NUMERIC", "socket timeout (s) of every pose download request")
+DATA_DOWNLOAD_RETRIES = Param(5, "NUMERIC", "attempts per pose file; each retry resumes the .part file with an HTTP Range request")
+DATA_DOWNLOAD_BACKOFF_S = Param(5, "NUMERIC", "wait (s) before retry k is k times this")
 
 # ============================================================================================ fast mode (run_all.py --fast)
 # Proves that the chain runs end to end in a clean environment. Nothing computed in fast mode is a result.

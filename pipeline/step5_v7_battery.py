@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "pipeline"))
 from analytics_cup import params as P  # noqa: E402
-from analytics_cup.config import OUTPUT_DIR  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR, cache_file  # noqa: E402
 import step5_gate as G  # noqa: E402  (Engine, EngineJ, bca, sb, rowcorr, ols_resid: same machinery as v5 G2)
 
 CACHE, OUT = OUTPUT_DIR / "cache", OUTPUT_DIR
@@ -98,11 +98,6 @@ def player_level(spec, d, c, w, unit, half, nU, halves=True):
 
 
 # ============================================================================ data
-def cache_file(stem: str, remap: dict[str, str] | None = None) -> Path:
-    """outputs/cache/<stem>.parquet, or the file `remap` substitutes for that stem (step5_v9_turn sens world)."""
-    return CACHE / f"{(remap or {}).get(stem, stem)}.parquet"
-
-
 def load(remap: dict[str, str] | None = None):
     src = {}
     for t, col, f in TRUTHS:
