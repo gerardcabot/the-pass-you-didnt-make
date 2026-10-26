@@ -11,7 +11,8 @@ Each entry is a `Param` with a tag and a one-line reason:
 Fit bounds are deliberately wide and physically generous: a fitted value that ends at a bound is reported as a
 model misspecification, the bound is not moved to hide it.
 """
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -323,6 +324,10 @@ STEP1C_CONTACT_RULE = Param("tie_learned", "REGLA", "contact-frame definition (d
                              "tie_learned (z * sqrt(2) * passer-ball distance noise sd, LEARNED) | impulse (argmax of the "
                              "ball's second difference, no constant); env AC_CONTACT_RULE overrides; comparison in "
                              "outputs/step3v5_contact_tol_*.csv (scripts/step1c_contact_tol.py)")
+STEP1C_BOOTSTRAP_RULE = Param("tie_fixed", "REGLA", "contact rule of the first step1c_decision_dataset run in "
+                               "run_all.py: tie_learned needs outputs/step3v5_contact_tol_noise.csv, which "
+                               "step1c_contact_tol.py learns from that run's step1c_passes (event flags only); "
+                               "step1c is then re-run with STEP1C_CONTACT_RULE")
 STEP1C_CONTACT_TIE_Z = Param(1.96, "REGLA", "tie_learned: two distances are tied when their difference is within z noise "
                              "sd of a difference (95 % two-sided)")
 STEP1C_CONTACT_FALLBACK = Param("match median", "LEARNED", "no ball / passer data in the window: contact = frame_end + "
@@ -1373,3 +1378,50 @@ README_FIG1_EXCLUDE = Param([(2006363, "8_224"), (1959846, "8_38")], "REGLA",
                             "a scratch count), so other faulty passes are not filtered: the GIF review covers them")
 README_GIF_FPS = Param(5, "TABLE_ONLY", "GIF playback rate of the FIGURE_1 clip (tracking is 10 fps -> half speed)")
 README_FIG1_SIZE = Param((12.0, 7.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
+
+# ============================================================================================ data download (data/download.py)
+DATA_OPENDATA_URL = Param("https://github.com/SkillCorner/opendata.git", "GEOMETRY", "SkillCorner open data repository")
+DATA_OPENDATA_COMMIT = Param("4340d274572876239c154c90bc507a9b3250a656", "GEOMETRY",
+                             "the opendata version every result was computed on ('Refresh four matches to dynamic events "
+                             "v3'; docs/data_inventory.md)")
+DATA_LFS_POINTER = Param("version https://git-lfs", "GEOMETRY", "first bytes of a Git LFS pointer file (data not pulled)")
+DATA_POSE_URL = Param("https://huggingface.co/datasets/SkillCorner/opendata-bodypose/resolve/{revision}/raw/{name}",
+                      "GEOMETRY", "Hugging Face download URL of one pose file")
+DATA_POSE_REVISION = Param("a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a", "GEOMETRY",
+                           "SkillCorner/opendata-bodypose revision used for every pose result")
+DATA_POSE_FILES = Param({"1925299.jsonl.zip": (623408231, "0415665098d594fb5681815000f7a6312037788a3237910a9f41bb8de5c336a0"),
+                         "1996435.jsonl.zip": (644327811, "64bcab2be9776172d062521d9a97e0e6f391fc9cacb331f9e42a6fe88cf8434b")},
+                        "GEOMETRY", "pose files: (size in bytes, SHA-256) of the files the results were computed on; "
+                                    "both equal the Hugging Face X-Linked-Size / X-Linked-ETag at the revision (checked 26-10-2026)")
+DATA_DOWNLOAD_CHUNK = Param(1 << 20, "NUMERIC", "bytes per read while downloading and hashing")
+
+# ============================================================================================ fast mode (run_all.py --fast)
+# Proves that the chain runs end to end in a clean environment. Nothing computed in fast mode is a result.
+FAST_ENV = Param("AC_FAST", "NUMERIC", "environment variable that run_all.py --fast sets to '1' in every stage; "
+                                       "activates FAST_OVERRIDES in this module")
+FAST_MATCHES = Param((1925299, 1996435), "NUMERIC",
+                     "fast-mode match subset: the two matches with body pose (= ORIENT_POSE_MATCHES), so the pose "
+                     "stage runs too; run_all.py --fast points OPENDATA_DIR at a matches.json holding only these")
+FAST_OUTPUT_SUBDIR = Param("fast", "NUMERIC", "fast mode writes to outputs/<this>/ (cache in outputs/<this>/cache) "
+                                              "through OUTPUT_DIR, never to the real outputs/cache")
+FAST_SKIP_STAGES = Param(("video",), "NUMERIC", "run_all.py stages not run in fast mode: the video is assembled from the "
+                                                "tracked figures in outputs/figures and would overwrite them")
+FAST_OVERRIDES = Param(dict(V2_N_FOLDS=2, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MAXITER_FOLD=10, V3_MAXITER_FULL=20,
+                            V3_MAXITER_FOLD=10, V3_BOOT_B=2, V3_BOOT_MAXITER=5, V3_MU_BOOT_B=2, V4_MAXITER_FULL=20,
+                            V4_MAXITER_FOLD=10, V4_MAXITER_ITER=10, V6_INNER_MAXITER=50, V6_BOOT_B=20,
+                            V8_SURF_BOOT_B=20, STEP4_HGB_MAX_ITER=50, STEP4_BOOT_B=20, STEP5_BOOT_B=20,
+                            STEP5_V3_FEAS_MAXITER=200, ORIENT_HGB_MAXITER=50, ORIENT_BOOT_B=20,
+                            ORIENT_SPREAD_MAXITER=300, STEP4_ALT_XG_MAXITER=200, STEP5_V7_REPS=10,
+                            STEP3_V9_M_DRAWS=64, STEP3_V9_BOOT_B=20, STEP5_PROFILE_SIM_REPS=20,
+                            STEP5_PROFILE_SIM_B=20),
+                       "NUMERIC", "values that replace these constants when FAST_ENV is '1': one match per CV fold, "
+                                  "iteration caps and bootstrap / replicate counts cut so the chain runs in minutes")
+
+
+def fast_mode() -> bool:
+    return os.environ.get(FAST_ENV.value) == "1"
+
+
+if fast_mode():
+    for _name, _value in FAST_OVERRIDES.value.items():
+        globals()[_name] = replace(globals()[_name], value=_value, why=globals()[_name].why + " [fast-mode override]")

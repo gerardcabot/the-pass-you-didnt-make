@@ -17,6 +17,7 @@ implementation choices are the STEP5_V7_V74_* / O1_GEOM_FORM / TABLE_FIXED / O3_
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -57,13 +58,18 @@ def edge_check(ctx, name, grid, best):
     return at
 
 
+def cache_file(stem: str) -> Path:
+    """P_CACHE / <stem>.parquet, or the file P_REMAP substitutes for that stem (profile_inputs_v9 O5 on the v9 world)."""
+    return P_CACHE / f"{P_REMAP.get(stem, stem)}.parquet"
+
+
 def extra(d):
     """option columns not in d, aligned with the battery's (pass, option) order."""
     K = ["match_id", "event_id", "player_id"]
-    o = pd.read_parquet(P_CACHE / "step5v5_option_outputs.parquet", columns=K + ["dist"])
-    v = pd.read_parquet(P_CACHE / "step5v6_final_option_values.parquet",
+    o = pd.read_parquet(cache_file("step5v5_option_outputs"), columns=K + ["dist"])
+    v = pd.read_parquet(cache_file("step5v6_final_option_values"),
                         columns=K + ["P_exec", "p_ge", "V_success", "V_loss_dest", "V_feas"])
-    a = pd.read_parquet(P_CACHE / "step3v5_avail.parquet", columns=K + ["th_in", "th_v", "p_avail_oof"])
+    a = pd.read_parquet(cache_file("step3v5_avail"), columns=K + ["th_in", "th_v", "p_avail_oof"])
     o = o.merge(v, on=K, how="left", validate="one_to_one").merge(a, on=K, how="left", validate="one_to_one")
     n, Kk = d["n"], d["K"]
     R = lambda c: o[c].to_numpy(float).reshape(n, Kk)  # noqa: E731
@@ -83,6 +89,7 @@ def extra(d):
 
 
 P_CACHE = None
+P_REMAP: dict[str, str] = {}
 O3_CACHE = {}  # penalty profile per risk form, shared by O3 / O3pen- / O3pen+
 
 
@@ -174,7 +181,7 @@ def o5_spec(d, ctx, knots_all):
     y = Dt[rr, ci]
     lc = d["ell"][rr, ci]
     sc = list(P.STEP5_V2_SITUATION.value)
-    sp_ = pd.read_parquet(P_CACHE / "step5v5_pass_outputs.parquet", columns=KEYS + sc)
+    sp_ = pd.read_parquet(cache_file("step5v5_pass_outputs"), columns=KEYS + sc)
     assert (sp_[KEYS].to_numpy() == ps[KEYS].to_numpy()).all(), "pass order mismatch"
     sit = sp_[sc].to_numpy(float)
     assert np.isfinite(sit).all() and np.isfinite(y).all()

@@ -30,8 +30,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "pipeline"))
 from analytics_cup import params as P  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR  # noqa: E402
 
-CACHE, OUT = ROOT / "outputs" / "cache", ROOT / "outputs"
+CACHE, OUT = OUTPUT_DIR / "cache", OUTPUT_DIR
 PASS_FILE = CACHE / "profile_pass_scores_v9.parquet"
 OPT_FILE = CACHE / "step5v9_option_outputs.parquet"
 APPETITE_CSV = OUT / "step5_v74_o3_appetite.csv"

@@ -57,3 +57,7 @@ outputs/step5_v76_blind_KEY
 # local workspace (private working repo, SkillCorner data, old projects)
 football/
 .DS_Store
+
+# data/download.py default targets
+data/opendata/
+data/pose/

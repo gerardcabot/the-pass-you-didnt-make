@@ -22,8 +22,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "pipeline"))
 from analytics_cup import params as P  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR  # noqa: E402
 
-CACHE, OUT = ROOT / "outputs" / "cache", ROOT / "outputs"
+CACHE, OUT = OUTPUT_DIR / "cache", OUTPUT_DIR
 KEYS = ["match_id", "event_id"]
 PASS_OUT = CACHE / "profile_pass_scores_v9.parquet"
 T0 = time.perf_counter()
@@ -48,6 +49,7 @@ def v4_point(ps, col, nmin):
 def stage_verify():
     import step5_v7_battery as B
     import step5_v7_options as O
+    from step5_v9_turn import SENS_REMAP
     chk = []
 
     def add(name, value, ref=None, src=""):
@@ -85,18 +87,9 @@ def stage_verify():
             add(f"V4 rel {sp} {col} (recomputed point)", r[sp], float(ref), f"outputs/step5_v9_main_v4v5.csv ({sc})")
 
     # O5 on the v9 world (truths, P and pi from the v9 files, as step5_v9_turn --world sens)
-    remap = {"step5v5_option_outputs": "step5v9_option_outputs", "step5v5_pass_outputs": "step5v9_pass_outputs",
-             "step5v6_final_option_values": "step5v9_final_option_values"}
-    orig = pd.read_parquet
-
-    def rp(path, *aa, **kk):
-        s = str(path)
-        for k_, v_ in remap.items():
-            s = s.replace(k_, v_)
-        return orig(s, *aa, **kk)
-    pd.read_parquet = rp
+    O.P_REMAP = SENS_REMAP
     try:
-        d = B.load()
+        d = B.load(SENS_REMAP)
         B.baseline_specs(d)  # asserts the D table at the real choice reproduces the v9 cached D_ev (< 1e-9)
         add("D table (EV_ev v9, pi v9) at real choice reproduces v9 D_ev", "assert < 1e-9 passed")
         O.P_CACHE = CACHE
@@ -107,7 +100,7 @@ def stage_verify():
         o5t = spec.pass_score(d, d["ci"])
         add("O5 on v9 world: learned spline df", learned[-1]["value"], None, learned[-1]["why"])
     finally:
-        pd.read_parquet = orig
+        O.P_REMAP = {}
     assert (d["ps"][KEYS].astype(str).to_numpy() == v9[KEYS].astype(str).to_numpy()).all()
     ps["O5turn"] = o5t
     add("O5turn finite", int(np.isfinite(o5t).sum()))

@@ -22,9 +22,10 @@ from scipy.stats import rankdata
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from analytics_cup import params as P  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR  # noqa: E402
 
-CACHE = ROOT / "outputs" / "cache"
-OUT = ROOT / "outputs"
+CACHE = OUTPUT_DIR / "cache"
+OUT = OUTPUT_DIR
 KEYS = ["match_id", "event_id"]
 VARS = P.STEP5_VARIANTS.value
 VNAMES = [v[0] for v in VARS]

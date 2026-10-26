@@ -38,9 +38,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "pipeline"))
 from analytics_cup import params as P  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR  # noqa: E402
 import step5_gate as G  # noqa: E402  (Engine, EngineJ, bca, sb, rowcorr, ols_resid: same machinery as v5 G2)
 
-CACHE, OUT = ROOT / "outputs" / "cache", ROOT / "outputs"
+CACHE, OUT = OUTPUT_DIR / "cache", OUTPUT_DIR
 KEYS = ["match_id", "event_id"]
 TRUTHS = P.STEP5_V7_V1_TRUTHS_V73.value
 TN = [t for t, _, _ in TRUTHS]
@@ -97,19 +98,24 @@ def player_level(spec, d, c, w, unit, half, nU, halves=True):
 
 
 # ============================================================================ data
-def load():
+def cache_file(stem: str, remap: dict[str, str] | None = None) -> Path:
+    """outputs/cache/<stem>.parquet, or the file `remap` substitutes for that stem (step5_v9_turn sens world)."""
+    return CACHE / f"{(remap or {}).get(stem, stem)}.parquet"
+
+
+def load(remap: dict[str, str] | None = None):
     src = {}
     for t, col, f in TRUTHS:
         src.setdefault(f, []).append(col)
-    o = pd.read_parquet(CACHE / "step5v5_option_outputs.parquet",
+    o = pd.read_parquet(cache_file("step5v5_option_outputs", remap),
                         columns=KEYS + ["player_id", "is_receiver", "is_option", "pi", "p"] + src["step5v5_option_outputs"])
     for f, cols in src.items():
         if f != "step5v5_option_outputs":
-            o = o.merge(pd.read_parquet(CACHE / f"{f}.parquet", columns=KEYS + ["player_id"] + cols),
+            o = o.merge(pd.read_parquet(cache_file(f, remap), columns=KEYS + ["player_id"] + cols),
                         on=KEYS + ["player_id"], how="left", validate="one_to_one")
-    xo = pd.read_parquet(CACHE / "step3v7_option_psuccess.parquet", columns=KEYS + ["player_id", "sc_xpass_completion"])
+    xo = pd.read_parquet(cache_file("step3v7_option_psuccess", remap), columns=KEYS + ["player_id", "sc_xpass_completion"])
     o = o.merge(xo, on=KEYS + ["player_id"], how="left", validate="one_to_one")
-    ps = pd.read_parquet(CACHE / "step5v5_pass_outputs.parquet",
+    ps = pd.read_parquet(cache_file("step5v5_pass_outputs", remap),
                          columns=KEYS + ["passer_id", "period", "fold", "pi_valid", "D_ev", "Dpct_ev", "real_ev", "xpass",
                                          "pass_epv_total", "ball_x_ctx"])
     K = o.groupby(KEYS).size().iloc[0]
@@ -233,11 +239,11 @@ def draw(pr, u):
 
 
 # ============================================================================ main
-def main(pretest, beta0_fixed, tag="step5_v73", options=None):
+def main(pretest, beta0_fixed, tag="step5_v73", options=None, remap: dict[str, str] | None = None):
     R = P.STEP5_V7_PRETEST_REPS.value if pretest else P.STEP5_V7_REPS.value
     Bb = P.STEP5_V7_PRETEST_REPS.value if pretest else P.STEP5_BOOT_B.value
     sfx = ("_pretest" if pretest else "") + ("_b0fixed" if beta0_fixed else "")
-    d = load()
+    d = load(remap)
     n, M, ps, ci = d["n"], d["M"], d["ps"], d["ci"]
     rr = np.arange(n)
     cons = pd.read_csv(OUT / "step5_constants.csv").set_index("name")["value"]

@@ -4,8 +4,11 @@ its cache and output names as `CACHE / "step1_passes.parquet"`) reads and writes
 
 Rules: a name in KEEP is unchanged; a name in EXACT is renamed; otherwise the first matching prefix in PREFIX is
 replaced. The classes are module-level so that they pickle for the process pools.
+Every rename is explicit at run time: the first time a class renames a name, the pair is recorded in REDIRECTED and
+written to stderr as `[frames] <Class>: <name> -> <renamed>` (see redirect_log()).
 """
 import os
+import sys
 from pathlib import Path
 
 # Contact-rule variant runs (scripts/step1c_contact_tol.py comparison): env AC_CONTACT_TAG = "" (default) or e.g.
@@ -13,6 +16,12 @@ from pathlib import Path
 TAG = os.environ.get("AC_CONTACT_TAG", "")
 
 _Base = type(Path())
+REDIRECTED: dict[tuple[str, str], str] = {}
+
+
+def redirect_log() -> list[tuple[str, str, str]]:
+    """(class, requested name, file actually used) for every rename made so far in this process."""
+    return [(c, a, b) for (c, a), b in REDIRECTED.items()]
 
 
 class _Redirect(_Base):
@@ -31,9 +40,17 @@ class _Redirect(_Base):
                 return b + name[len(a):]
         return name
 
+    @classmethod
+    def resolve_name(cls, name: str) -> str:
+        new = cls.rename(name)
+        if new != name and (cls.__name__, name) not in REDIRECTED:
+            REDIRECTED[(cls.__name__, name)] = new
+            print(f"[frames] {cls.__name__}: {name} -> {new}", file=sys.stderr, flush=True)
+        return new
+
     def __truediv__(self, key):
         k = str(key)
-        return _Base.__truediv__(self, k if ("/" in k or "\\" in k) else self.rename(k))
+        return _Base.__truediv__(self, k if ("/" in k or "\\" in k) else self.resolve_name(k))
 
 
 _V5_CACHE_PREFIX = (("step1_", f"step1c{TAG}_"), ("step2_", f"step2c{TAG}_"), ("step3v2_ball_", f"step3v5{TAG}_ball_"),

@@ -20,11 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "pipeline"))
 from analytics_cup import params as P  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR  # noqa: E402
 
-CACHE, OUT = ROOT / "outputs" / "cache", ROOT / "outputs"
-# the sens world monkeypatches pandas.read_parquet (B.pd IS the pandas module, so the patch is global);
-# d_table must read the extra score file unpatched, or Dv5 is silently redirected to the v9 file (bug fixed 22-10).
-_READ_PARQUET = pd.read_parquet
+CACHE, OUT = OUTPUT_DIR / "cache", OUTPUT_DIR
+SENS_REMAP = {"step5v5_option_outputs": "step5v9_option_outputs", "step5v5_pass_outputs": "step5v9_pass_outputs",
+              "step5v6_final_option_values": "step5v9_final_option_values"}
 KEYS, OK3 = ["match_id", "event_id"], ["match_id", "event_id", "player_id"]
 V9F, V9_PASS, V9_OPT = "step5v9_final_option_values.parquet", CACHE / "step5v9_pass_outputs.parquet", CACHE / "step5v9_option_outputs.parquet"
 PCOL = P.STEP5_V9_P_COL.value
@@ -120,7 +120,7 @@ def crit4():
 # ============================================================================ battery
 def d_table(path_opt, ev_col, d):
     """(n, K) D table on the battery's pass / option order from an option file."""
-    o = _READ_PARQUET(path_opt, columns=OK3 + ["pi", "is_option", "is_receiver", ev_col])
+    o = pd.read_parquet(path_opt, columns=OK3 + ["pi", "is_option", "is_receiver", ev_col])
     n, K = d["n"], d["K"]
     EV = o[ev_col].to_numpy(float).reshape(n, K)
     M = d["M"]
@@ -132,18 +132,10 @@ def stage_battery(a):
     import step5_v7_battery as B
     world = a.world
     if world == "sens":  # truths, P and risk axis from the v9 files; D (baseline) = D_turn
-        remap = {"step5v5_option_outputs": "step5v9_option_outputs", "step5v5_pass_outputs": "step5v9_pass_outputs",
-                 "step5v6_final_option_values": "step5v9_final_option_values"}
-        orig = pd.read_parquet
-
-        def rp(path, *aa, **kk):
-            s = str(path)
-            for k_, v_ in remap.items():
-                s = s.replace(k_, v_)
-            return orig(s, *aa, **kk)
-        B.pd.read_parquet = rp
+        remap = SENS_REMAP
         other, nm = CACHE / "step5v5_option_outputs.parquet", "Dv5"
     else:
+        remap = None
         other, nm = V9_OPT, "Dturn"
     if a.identity:  # plumbing self-test: the extra score = the baseline itself -> paired d must be exactly 0
         other = CACHE / ("step5v9_option_outputs.parquet" if world == "sens" else "step5v5_option_outputs.parquet")
@@ -163,7 +155,7 @@ def stage_battery(a):
         return [B.ScoreSpec(nm, lambda d_, c: TD[rr, c], lambda d_: d_["pi"], "pi", "", "info")]
     B.option_specs = extra
     tag = f"step5_v9_{world}"
-    B.main(a.pretest, False, tag, None)
+    B.main(a.pretest, False, tag, None, remap=remap)
 
 
 # ============================================================================ summary (criterion 3)
