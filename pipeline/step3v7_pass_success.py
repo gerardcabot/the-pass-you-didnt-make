@@ -218,6 +218,55 @@ def load_contest_or_build(only):
 
 
 # ============================================================================================ fit stage
+def full_pred_c(fC, o, ctx):
+    """full-data C7 predictions per option (calibrated columns and the second-ball probability), no Cmax."""
+    dC = v4.dest_of_fit(fC, ctx)
+    full_pred = v4.predict4(o, dC, fC["par"], fC["theta"], fC["spec"], ctx, fC["pim"])
+    for c, ab in fC["platt"].items():
+        full_pred[c.replace("_raw", "_cal")] = v3.platt_apply(full_pred[c].to_numpy(), ab)
+    full_pred["p_second_ball"] = v4.second_ball_apply(fC["second_ball"], o, full_pred)
+    return full_pred
+
+
+def p_hgb_oof(o, ex, folds, full_pred, ctx):
+    """ex['p_hgb']: out-of-fold HGB benchmark (path features at the C7 expected destination); adds the features to o."""
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    exm = o["is_receiver"].to_numpy()
+    tx, ty = full_pred["exp_x"].to_numpy(), full_pred["exp_y"].to_numpy()
+    o["f_seg_opp"], o["f_n_opp_3m"], o["f_tgt_opp"] = v2.path_features(o, ctx["PA"], tx, ty)
+    o["f_speed"] = np.hypot(o["vx"].fillna(0), o["vy"].fillna(0))
+    feats = ["dist", "angle", "f_speed", "f_seg_opp", "f_n_opp_3m", "f_tgt_opp", "is_detected"]
+    exf = o.loc[exm].reset_index(drop=True)
+    ex["p_hgb"] = np.nan
+    for f in folds:
+        trm, tem = (exf["fold"] != f).to_numpy(), (exf["fold"] == f).to_numpy()
+        mdl = HistGradientBoostingClassifier(**P.V2_HGB.value).fit(exf.loc[trm, feats].astype(float), exf.loc[trm, "succ"])
+        ex.loc[tem, "p_hgb"] = mdl.predict_proba(exf.loc[tem, feats].astype(float))[:, 1]
+
+
+def to_v4_columns(ex):
+    """the executed-pass table as report4 / write_pass_outputs expect it (v7 add-on model columns dropped)."""
+    ex4 = ex.drop(columns=[c for c in ex.columns if any(c.startswith(m + "_") for m in V7_MODELS)])
+    return ex4.rename(columns={"C_v6_T": "C_T_eff"})
+
+
+def write_c7_outputs(p, o, ex, fits, ctx, folds):
+    """final chain (--c7-outputs): cache/step3v7_pass_diag + step3v7_option_psuccess from the C7 fits only. Same values
+    as the full report path for every column it writes; the A / B / Cmax / v2 / v3 / lofted_type columns are absent."""
+    ex = ex.join(pd.concat([fits[("C", "cv5", f)]["preds"]["ex_te"] for f in folds]).drop(
+        columns=["p_cal", "p_raw", "v6_T"]).add_prefix("C_"))
+    oof_opts = pd.concat([fits[("C", "cv5", f)]["preds"]["o_te"] for f in folds]).sort_index()
+    if "full_pred" in fits:
+        full_pred = fits["full_pred"]
+    else:
+        if "full_pred_c7" not in fits:
+            fits["full_pred_c7"] = full_pred_c(fits[("C", "full", "all")], o, ctx)
+            v4.save_fits(fits)
+        full_pred = fits["full_pred_c7"]
+    p_hgb_oof(o, ex, folds, full_pred, ctx)
+    v4.write_pass_outputs(p, o, to_v4_columns(ex), oof_opts, full_pred, ctx)
+
+
 def fit_stage(args):
     global CONTEST
     t_start = time.time()
@@ -233,7 +282,7 @@ def fit_stage(args):
         only = np.sort(pd.read_parquet(v6.CACHE / "step1_passes.parquet", columns=["match_id"])["match_id"].unique())[
             :args.debug_matches]
     f5 = {}
-    if not debug and args.stage == "fit":
+    if not debug and args.stage == "fit" and not args.c7_outputs:
         have = v4.load_fits()
         if not all(k in have for k in [(m, "full", "all") for m in ABL]) or "v5_pm_oof" not in have:
             f5 = v6.load_v5_records()
@@ -244,6 +293,8 @@ def fit_stage(args):
         v3.setup(None)
         gc.collect()
     p, o, ex, ctx, learned, btab = v6.setup6(only)
+    if not debug:
+        ex[KEY + ["traj_obs", "succ"]].to_parquet(cst.EXEC_PQ, index=False)
     v6.V6F = add_icpt_column(v6.load_or_build_features(o, ctx["PA"], feat_pq))
     if args.stage == "features":
         D, A, cut = load_contest_or_build(only)
@@ -311,6 +362,11 @@ def fit_stage(args):
         pr = pd.concat([fits[(mdl, "cv5", f)]["preds"]["ex_te"] for f in folds])
         assert pr.index.is_unique and len(pr) == len(ex)
         ex = ex.join(pr[["p_cal", "p_raw"] + (["v6_T"] if "v6_T" in pr else [])].add_prefix(f"{mdl}_"))
+    if args.c7_outputs:
+        write_c7_outputs(p, o, ex, fits, ctx, folds)
+        write_constants(spec7_rows())
+        log(f"==== FIT done (C7 outputs only) in {time.time() - t_start:.0f}s")
+        return
     full_abl = all((m, "full", "all") in fits for m in ABL) and all((m, "cv5", f) in fits for m in ABL for f in folds)
     if debug or not full_abl:
         log("report PARTIAL (" + ("debug" if debug else "A / B / Cmax missing") + "): v4 report skipped; v7 tables only")
@@ -328,11 +384,7 @@ def fit_stage(args):
         columns=["p_cal", "p_raw", "v6_T"]).add_prefix("C_"))
     oof_opts = pd.concat([fits[("C", "cv5", f)]["preds"]["o_te"] for f in folds]).sort_index()
     if "full_pred" not in fits:
-        dC = v4.dest_of_fit(fC, ctx)
-        full_pred = v4.predict4(o, dC, fC["par"], fC["theta"], fC["spec"], ctx, fC["pim"])
-        for c, ab in fC["platt"].items():
-            full_pred[c.replace("_raw", "_cal")] = v3.platt_apply(full_pred[c].to_numpy(), ab)
-        full_pred["p_second_ball"] = v4.second_ball_apply(fC["second_ball"], o, full_pred)
+        full_pred = full_pred_c(fC, o, ctx)
         fM = fits[("Cmax", "full", "all")]
         pm = v4.predict4(o, v4.DestLattice(), fM["par"], fM["theta"], fM["spec"], ctx, fM["pim"])
         full_pred["p_cmax_cal"] = v3.platt_apply(pm["p_raw"].to_numpy(), fM["platt"]["p_raw"])
@@ -342,22 +394,9 @@ def fit_stage(args):
     if "numeric" not in fits:
         fits["numeric"] = v4.numeric_checks4(o, ex, ctx, fC)
         v4.save_fits(fits)
-    exm = o["is_receiver"].to_numpy()
-    tx, ty = full_pred["exp_x"].to_numpy(), full_pred["exp_y"].to_numpy()
-    o["f_seg_opp"], o["f_n_opp_3m"], o["f_tgt_opp"] = v2.path_features(o, ctx["PA"], tx, ty)
-    o["f_speed"] = np.hypot(o["vx"].fillna(0), o["vy"].fillna(0))
-    feats = ["dist", "angle", "f_speed", "f_seg_opp", "f_n_opp_3m", "f_tgt_opp", "is_detected"]
-    exf = o.loc[exm].reset_index(drop=True)
-    ex["p_hgb"] = np.nan
-    from sklearn.ensemble import HistGradientBoostingClassifier
-    for f in folds:
-        trm, tem = (exf["fold"] != f).to_numpy(), (exf["fold"] == f).to_numpy()
-        mdl = HistGradientBoostingClassifier(**P.V2_HGB.value).fit(exf.loc[trm, feats].astype(float), exf.loc[trm, "succ"])
-        ex.loc[tem, "p_hgb"] = mdl.predict_proba(exf.loc[tem, feats].astype(float))[:, 1]
+    p_hgb_oof(o, ex, folds, full_pred, ctx)
     f4 = {k: r for k, r in fits.items() if not (v4.is_fit_key(k) and k[0] not in ("A", "B", "C", "Cmax"))}
-    ex4 = ex.drop(columns=[c for c in ex.columns if any(c.startswith(m + "_") for m in V7_MODELS)])
-    ex4 = ex4.rename(columns={"C_v6_T": "C_T_eff"})
-    v4.report4(p, o, ex4, f4, oof_opts, full_pred, learned, ctx, args)
+    v4.report4(p, o, to_v4_columns(ex), f4, oof_opts, full_pred, learned, ctx, args)
     report7(ex, fits, ctx, folds, have, partial=False)
     write_constants(spec7_rows())
     log(f"==== FIT done in {time.time() - t_start:.0f}s")
@@ -571,6 +610,9 @@ def main_cli():
     ap.add_argument("--debug-matches", type=int, default=0)
     ap.add_argument("--debug-dir", default=str(OUTPUT_DIR / "step3v7_debug"))
     ap.add_argument("--no-report", action="store_true")
+    ap.add_argument("--c7-outputs", action="store_true",
+                    help="final chain: after the C7 fits write only cache/step3v7_pass_diag + step3v7_option_psuccess "
+                         "(no A / B / Cmax fits, no v3 / v4 report inputs, no sandwich / numeric checks)")
     args = ap.parse_args()
     bad = [m for m in args.models.split(",") if m.strip() not in V7_MODELS + ABL]
     if bad:

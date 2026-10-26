@@ -811,6 +811,14 @@ def make_folds(matches, n_folds, seed):
     return {int(m): i % n_folds for i, m in enumerate(perm)}
 
 
+def write_folds(matches) -> dict[int, int]:
+    """outputs/step3v2_folds.csv: the match -> outer fold map shared by steps 3-5 (P.STEP4_FOLDS_CSV)."""
+    fold_of = make_folds(matches, P.V2_N_FOLDS.value, P.V2_FOLD_SEED.value)
+    pd.DataFrame({"match_id": list(fold_of), "fold": list(fold_of.values())}).sort_values("fold").to_csv(
+        OUTPUT_DIR / "step3v2_folds.csv", index=False)
+    return fold_of
+
+
 def run_pool(jobs, n_workers):
     if n_workers <= 1:
         return [fit_job(j) for j in jobs]
@@ -850,9 +858,7 @@ def main(args):
     ex = o[o["is_receiver"]].reset_index(drop=True)
     ex_rows_all = ex.copy()
     matches = np.sort(o["match_id"].unique())
-    fold_of = make_folds(matches, P.V2_N_FOLDS.value, P.V2_FOLD_SEED.value)
-    pd.DataFrame({"match_id": list(fold_of), "fold": list(fold_of.values())}).sort_values("fold").to_csv(
-        OUTPUT_DIR / "step3v2_folds.csv", index=False)
+    fold_of = write_folds(matches)
     ex["fold"] = ex["match_id"].map(fold_of)
     o["fold"] = o["match_id"].map(fold_of)
     log(f"passes {len(p)}, options {len(o)}, executed {len(ex)}, folds {np.bincount(ex['fold'])}")
@@ -1070,8 +1076,12 @@ if __name__ == "__main__":
     ap.add_argument("--skip-lomo", action="store_true")
     ap.add_argument("--boot", type=int, default=P.V2_BOOT_B.value)
     ap.add_argument("--debug-matches", type=int, default=0, help="smoke test on the first N matches (N >= 5)")
+    ap.add_argument("--folds-only", action="store_true",
+                    help="final chain: write outputs/step3v2_folds.csv (matches of step1_passes) and stop; no fit")
     args = ap.parse_args()
-    if args.timing:
+    if args.folds_only:
+        write_folds(pd.read_parquet(CACHE / "step1_passes.parquet", columns=["match_id"])["match_id"].unique())
+    elif args.timing:
         timing(args.timing)
     else:
         main(args)

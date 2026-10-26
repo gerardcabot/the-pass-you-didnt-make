@@ -31,6 +31,7 @@ from analytics_cup.config import OUTPUT_DIR, TRACKING_FPS  # noqa: E402
 
 OUT = OUTPUT_DIR
 CC = OUTPUT_DIR / "cache"
+EXEC_PQ = CC / "step3v7_exec_traj.parquet"
 NPZ = CC / "step3v7_contest.npz"
 META = CC / "step3v7_contest_meta.parquet"
 KEY = ["match_id", "event_id"]
@@ -53,7 +54,7 @@ def sig(z):
 def traj_cut():
     """LEARNED: the max-height threshold that best separates the v2 trajectory classes (traj_obs, a Gaussian-mixture
     cut) on the executed passes; reproduces the v2 cut up to the frame window."""
-    pdg = pd.read_parquet(CC / "step3v6_pass_diag.parquet", columns=KEY + ["traj_obs"])
+    pdg = pd.read_parquet(EXEC_PQ, columns=KEY + ["traj_obs"])
     bf = pd.read_parquet(CC / "step3v5_ball_frames.parquet", columns=KEY + ["z"])
     pdg["event_id"] = pdg["event_id"].astype(bf["event_id"].dtype)
     mz = bf.groupby(KEY)["z"].max().rename("mz").reset_index().merge(pdg, on=KEY)
@@ -188,7 +189,7 @@ def pass_contests():
     """step3v6_diag stage_kind contest point (ball at the first touch after the pass, next possession) for ground AND
     lofted executed passes; positions at the contact frame (phi = 0) from step1c_players (every pass; same attacking
     frame as the ball frames, checked by the passer-ball distance at k = 0)."""
-    pdg = pd.read_parquet(CC / "step3v6_pass_diag.parquet", columns=KEY + ["traj_obs", "succ"])
+    pdg = pd.read_parquet(EXEC_PQ, columns=KEY + ["traj_obs", "succ"])
     nx = pd.read_parquet(CC / "step3v5_next_possession.parquet")
     bf = pd.read_parquet(CC / "step3v5_ball_frames.parquet", columns=KEY + ["k", "x", "y"])
     fp = pd.read_parquet(CC / "step1c_players.parquet", columns=KEY + ["x", "y", "is_attacker", "is_passer"])
