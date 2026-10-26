@@ -39,9 +39,9 @@ SkillCorner's value of the loss state more closely (MAE gap 0.0009 [0.0008; 0.00
 **3. EV.** EV = P(success)·V(success) + (1 − P(success))·V(loss), with the probability that the pass can be executed
 at all.
 
-**4. Decision score.** D = EV of the chosen option minus the EV of the option a typical player would pick in the
-same situation (a learned choice model, out of fold), with the turn-time P(success). D credits risk: when a player
-chooses a riskier option, the model's EV rises, and whether real outcomes support that premium is undetermined.
+**4. Decision score.** D = EV of the chosen option minus the EV a typical player would get on average in the
+same situation (each option's EV weighted by a learned choice model, out of fold), with the turn-time P(success).
+D credits risk: when a player chooses a riskier option, the model's EV rises, and whether real outcomes support that premium is undetermined.
 Two companions are reported: **O5**, the same score compared with passes of the same success probability
 (risk-neutral; player-level Spearman with D 0.98), as a sensitivity, and the player's **risk taking**, shown beside
 the score and never folded into it.

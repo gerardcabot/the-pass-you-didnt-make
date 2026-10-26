@@ -53,3 +53,7 @@ outputs/step5_v76_blind_KEY
 
 # local machine paths
 .env
+
+# local workspace (private working repo, SkillCorner data, old projects)
+football/
+.DS_Store
