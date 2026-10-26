@@ -40,8 +40,7 @@ KEYS = ["match_id", "event_id"]
 
 
 def learned(name):
-    cons = pd.read_csv(OUT / "step5_constants.csv").set_index("name")["value"]
-    return float(cons[name])
+    return P.learned_nmin(name)
 
 
 def eligible(df, unit, n_min, min_m):

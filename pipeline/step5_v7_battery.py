@@ -241,9 +241,8 @@ def main(pretest, beta0_fixed, tag="step5_v73", options=None, remap: dict[str, s
     d = load(remap)
     n, M, ps, ci = d["n"], d["M"], d["ps"], d["ci"]
     rr = np.arange(n)
-    cons = pd.read_csv(OUT / "step5_constants.csv").set_index("name")["value"]
     qn = P.STEP5_V7_NMIN_Q_MAIN.value
-    nmin = {sp: float(cons[f"STEP5_LEARNED_NMIN_passer_{sp}_q{qn:g}"]) for sp in ("period", "oddeven")}
+    nmin = {sp: P.learned_nmin(f"STEP5_LEARNED_NMIN_passer_{sp}_q{qn:g}") for sp in ("period", "oddeven")}
     learned = []
 
     def L(name, val, why):

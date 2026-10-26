@@ -737,6 +737,53 @@ STEP5_V4_FINAL_PQ = Param("step4_final_option_values.parquet", "REGLA",
 STEP5_V4_VARIANTS = Param((("ev", "EV"), ("ev_v2", "EV_v2"), ("ev_v4", "EV_v4"), ("ev_v4j", "EV_v4j"), ("zone", None)),
                           "REGLA", "(name, EV column of the final file); first = main; zone (None) = sensitivity (c), "
                                    "built from the step 4 zone columns with STEP5_V4_ZONE_FORM")
+# ---------------------------------------------------------------------------------------- final chain (v2 STEP 0.3, frozen 27-10-2026)
+# Run-time selections of v1.0 frozen as constants so the final chain no longer runs the historical versions that only
+# fed the selection. Each value was copied from the v1.0 artefacts (football/football-project/outputs, read-only).
+STEP4_FINAL_V_SUCCESS = Param("v3", "LEARNED",
+                              "frozen 27-10-2026: V_success variant picked at run time by the pre-registered BA rule of "
+                              "step4_value.py --stage jdrep (rule '2. BA rule, with v4j') over v2 (iii) / v3 / v4 / v4j; "
+                              "v1.0 cache/step4_final_option_values.parquet: V_success_variant = 'v3' on every row, "
+                              "V_success_validated = True (outputs/step5_gate.md v4.0 reads it as 'V_success = v3 "
+                              "(validated)'). Built by step4_value.py --stage final without the v4 / PT / OS / JD states")
+STEP4_FINAL_V_SUCCESS_COLS = Param({"v2 (iii)": "V_success_iii", "v3": "V_success_v3"}, "REGLA",
+                                   "frozen 27-10-2026: V_success variants kept in the final file (both from "
+                                   "step4_v3_option_values); v4 / v4j needed the v4 / JD states and fed only the rule")
+STEP4_FINAL_P_FROM_P5 = Param(True, "LEARNED",
+                              "frozen 27-10-2026: jdrep took p_step3 = clip(p5 / f) with p5 = the step 5 v3 p (= p_raw f), "
+                              "the branch e1 <= e2 of its p identity check (step4_value.py jdrep 'popt'); checked: the "
+                              "rebuilt p_step3 equals v1.0 cache/step4_final_option_values.p_step3 bit for bit")
+STEP5_LEARNED_NMIN = Param({
+    "STEP5_LEARNED_NMIN_passer_period_q0.25": 11.0,
+    "STEP5_LEARNED_NMIN_passer_period_q0.5": 21.0,
+    "STEP5_LEARNED_NMIN_passer_period_q0.75": 39.0,
+    "STEP5_LEARNED_NMIN_offball_period_q0.25": 154.0,
+    "STEP5_LEARNED_NMIN_offball_period_q0.5": 256.0,
+    "STEP5_LEARNED_NMIN_offball_period_q0.75": 395.0,
+    "STEP5_LEARNED_NMIN_passer_oddeven_q0.25": 9.0,
+    "STEP5_LEARNED_NMIN_passer_oddeven_q0.5": 25.0,
+    "STEP5_LEARNED_NMIN_passer_oddeven_q0.75": 44.0,
+    "STEP5_LEARNED_NMIN_offball_oddeven_q0.25": 125.0,
+    "STEP5_LEARNED_NMIN_offball_oddeven_q0.5": 295.0,
+    "STEP5_LEARNED_NMIN_offball_oddeven_q0.75": 407.0}, "LEARNED",
+    "frozen 27-10-2026: n_min per (player role, split, quantile STEP5_NMIN_QS), LEARNED by step5_gate.py --stage report "
+    "(v1 gate) and stored only in outputs/step5_constants.csv; values copied from the v1.0 "
+    "football/football-project/outputs/step5_constants.csv (same values as the tracked outputs/step5_constants.csv). "
+    "Main: passer_period_q0.5 = 21 (profiles, battery); offball_period_q0.5 = 256")
+
+
+def learned_nmin(name: str) -> float:
+    """n_min of STEP5_LEARNED_NMIN by its step5_constants.csv name (e.g. STEP5_LEARNED_NMIN_passer_period_q0.5)."""
+    return float(STEP5_LEARNED_NMIN.value[name])
+
+
+STEP5_FINAL_VARIANTS = Param((("ev", "EV"), ("ev_v2", "EV_v2"), ("zone", None)), "REGLA",
+                             "frozen 27-10-2026: STEP5_V4_VARIANTS without ev_v4 / ev_v4j (their V_success columns need "
+                             "the v4 / JD states). Main = ev (gate v12.0 section 1: D = D_ev with turn-time p); zone is a "
+                             "V1 truth of the battery (STEP5_V7_V1_TRUTHS_V73)")
+STEP5_FINAL_EV_V_SUCCESS = Param({"EV": "V_success", "EV_v2": "V_success_iii"}, "REGLA",
+                                 "EV column -> V_success column of the final file, for the EV rebuild checks of "
+                                 "step5_feasibility --stage v5 and step5_v9_turn --stage ev (STEP5_FINAL_VARIANTS)")
 STEP5_V4_ZONE_FORM = Param("f (p Zs_succ - (1-p) Zs_loss) + (1-f) (-Zs_loss at the non-offside destination nearest the "
                            "ball)", "REGLA", "zone baseline has no value at the passer's location: failure to execute is "
                                              "valued with the v3 S4 proxy (nearest destination to the ball)")
@@ -1428,3 +1475,16 @@ def fast_mode() -> bool:
 if fast_mode():
     for _name, _value in FAST_OVERRIDES.value.items():
         globals()[_name] = replace(globals()[_name], value=_value, why=globals()[_name].why + " [fast-mode override]")
+
+# ============================================================================================ v1.0 comparison (tools/compare_v1.py)
+COMPARE_V1_REF_DIR = Param("football/football-project/outputs", "TABLE_ONLY", "v1.0 reference outputs (read-only)")
+COMPARE_V1_PROFILE_RTOL = Param(3e-11, "NUMERIC", "relative tolerance of profile estimates / CIs on the same inputs: the "
+                                                  "measured drift across numpy 2.2.6 -> 2.4.6 (run_all.py docstring)")
+COMPARE_V1_RAW_ATOL = Param(1e-3, "NUMERIC", "absolute tolerance of p, p_turn, EV and D in a from-raw run (STEP 0.3 "
+                                             "Level 2): v1.0 ran on Windows and the step 3 fits end unconverged")
+COMPARE_V1_NN_ATOL = Param(1e-12, "NUMERIC", "b4b_nnq (1-NN distance ratio, sklearn): measured 2.1e-14 between the v1.0 "
+                                             "Windows run and macOS on the same inputs; b4b_supported identical")
+COMPARE_V1_FIT_ATOL = Param(1e-9, "NUMERIC", "P_exec (step5_feasibility --stage v5 logistic fits) and the EVs built on it: "
+                                             "measured 4.4e-10 between v1.0 (Windows) and macOS / numpy 2.4.6 / scipy "
+                                             "1.17.1 with the v1.0 code and the v1.0 input file; downstream exact checks "
+                                             "start from the v1.0 step5v5 / v5v6 final files")

@@ -75,9 +75,8 @@ def stage_verify():
     add("max |pi v9 - pi v5| (option rows)", float(np.nanmax(np.abs(o9["pi"].to_numpy() - o5["pi"].to_numpy()))))
 
     # V4 point estimates with the battery engine (pass weights = 1, learned n_min)
-    cons = pd.read_csv(OUT / "step5_constants.csv").set_index("name")["value"]
     qn = P.STEP5_V7_NMIN_Q_MAIN.value
-    nmin = {sp: float(cons[f"STEP5_LEARNED_NMIN_passer_{sp}_q{qn:g}"]) for sp in ("period", "oddeven")}
+    nmin = {sp: P.learned_nmin(f"STEP5_LEARNED_NMIN_passer_{sp}_q{qn:g}") for sp in ("period", "oddeven")}
     ps = v9[KEYS + ["passer_id", "period"]].assign(Dturn=v9["D_ev"], Dv5=v5["D_ev"])
     rep = pd.read_csv(OUT / "step5_v9_main_v4v5.csv")
     for col, sc in (("Dturn", "Dturn"), ("Dv5", "D")):
@@ -155,8 +154,7 @@ def stage_sim():
     target is the pooled ratio sum(r n) / sum(n). Coverage of the CI of the ratio estimator, per m and CI form."""
     ps = pd.read_parquet(PASS_OUT)
     col = "Dturn"
-    cons = pd.read_csv(OUT / "step5_constants.csv").set_index("name")["value"]
-    n_min = float(cons[f"STEP5_LEARNED_NMIN_passer_period_q{P.STEP5_V7_NMIN_Q_MAIN.value:g}"])
+    n_min = P.learned_nmin(f"STEP5_LEARNED_NMIN_passer_period_q{P.STEP5_V7_NMIN_Q_MAIN.value:g}")
     c = ps.groupby(["passer_id", "period"]).size().unstack("period")[[1, 2]].dropna()
     elig = c.index[(c >= n_min).all(1)]
     d = ps[ps.passer_id.isin(elig) & np.isfinite(ps[col])]

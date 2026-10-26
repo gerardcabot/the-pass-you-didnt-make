@@ -51,7 +51,7 @@ def stage_ev(_a):
                                                                                          validate="one_to_one")
     chk = [{"check": "options without p_turn", "value": int(f[PCOL].isna().sum()), "n": len(f)},
            {"check": "max |p_c7 (v9 pipeline, delta 0) - p_step3 (v5 file)|", "value": float(np.nanmax(np.abs(f["p_c7"] - f["p_step3"])))}]
-    vmap = {"EV": "V_success", "EV_v2": "V_success_iii", "EV_v4": "V_success_v4", "EV_v4j": "V_success_v4j"}
+    vmap = dict(P.STEP5_FINAL_EV_V_SUCCESS.value)
     ev = lambda p_, vs, vl, vf: f["f"] * p_ * f[vs] + f["f"] * (1 - p_) * f[vl] + (1 - f["f"]) * f[vf]  # noqa: E731
     for e_, vs_ in vmap.items():
         chk.append({"check": f"rebuild {e_} from p_step3 (v5 formula), max abs error",
@@ -71,7 +71,7 @@ def stage_ev(_a):
     g["event_id"] = g["event_id"].astype(dt)
     g.to_parquet(CACHE / V9F)
     C.to_csv(OUT / "step5_v9_ev_checks.csv", index=False)
-    G.stage_v2build(V9_PASS, V9_OPT, ev_final=G.V4_VARS, final_pq=V9F, p_from_final=True)
+    G.stage_v2build(V9_PASS, V9_OPT, ev_final=G.FINAL_VARS, final_pq=V9F, p_from_final=True, v1_ref=False)
     crit4()
 
 
@@ -172,8 +172,7 @@ def stage_summary(a):
     for world, base, ext in (() if a.identity else (("main", "D", "Dturn"), ("sens", "Dv5", "D"))):
         f = OUT / f"step5_v9_{world}_replicates{'_pretest' if a.pretest else ''}.csv"
         if not f.exists():
-            log(f"missing {f.name}")
-            continue
+            sys.exit(f"missing {f}: run --stage battery --world {world} first (crit3 needs both worlds)")
         rep = pd.read_csv(f)
         dd = (rep[f"{base}|bias"] - rep[f"{ext}|bias"]).to_numpy()  # > 0: the turn score is less biased
         r = {"world": world, "pair": f"{base}-{ext} (turn score: {'Dturn' if world == 'main' else 'D'})",
@@ -196,7 +195,7 @@ def stage_summary(a):
     for world, base, ext in (("main", "D", "Dturn"), ("sens", "Dv5", "D")):
         f_ = OUT / f"step5_v9_{world}_v4v5{'_pretest' if a.pretest else ''}.csv"
         if not f_.exists():
-            continue
+            sys.exit(f"missing {f_}: run --stage battery --world {world} first (crit3c needs both worlds)")
         V = pd.read_csv(f_)
         for sp in ("period", "oddeven"):
             for nm_, sg in ((f"{base}-{ext}", -1.0), (f"{ext}-{base}", 1.0)):

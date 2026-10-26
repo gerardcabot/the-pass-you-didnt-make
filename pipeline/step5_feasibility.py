@@ -564,7 +564,7 @@ def main_v5():
     for m_ in names:
         oc[f"P_exec_{m_}"] = Pex[m_].ravel()
     v5f = fin.merge(oc, on=KEYS + ["player_id"], how="inner", validate="one_to_one")
-    vmap = {"EV": "V_success", "EV_v2": "V_success_iii", "EV_v4": "V_success_v4", "EV_v4j": "V_success_v4j"}
+    vmap = {k_: v_ for k_, v_ in P.STEP5_FINAL_EV_V_SUCCESS.value.items() if k_ in fin and v_ in fin}
     chk = []
     for ev_, vs_ in vmap.items():
         f0, p0 = v5f["f"], v5f["p_step3"]

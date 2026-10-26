@@ -5173,6 +5173,64 @@ def stage_jdrep(n):
     log(f"jdrep: done {ch}; J1 {j1pass}\n{tabs['J2'].to_string()}\n{tabs['sel'].to_string()}\n{tabs['c2diff'].to_string()}")
 
 
+def stage_final(n):
+    """step4_final_option_values.parquet for step 5 with the frozen V_success (STEP4_FINAL_V_SUCCESS): the jdrep file
+    restricted to the v2 (iii) / v3 columns, from the v3 option values, step 3 v7 p and the step 5 v3 f rule
+    (f = f_oof / max over the non-offside options and the receiver; step5_gate.stage_v2build fmode 'norm')."""
+    ps = pd.read_parquet(CACHE / "step3v7_option_psuccess.parquet",
+                         columns=KEYS3 + ["is_receiver", "offside", "dist", P.STEP5_P_COL.value])
+    nrec = ps.groupby(KEY)["is_receiver"].transform("sum")
+    o = ps[nrec == 1].sort_values(KEYS3).reset_index(drop=True)
+    o = o.merge(pd.read_parquet(CACHE / "step5v3_feas.parquet", columns=KEYS3 + ["f_oof"]), on=KEYS3, how="left",
+                validate="one_to_one")
+    K = int(o.groupby(KEY).size().iloc[0])
+    nP = len(o) // K
+    R = lambda c: o[c].to_numpy(float).reshape(nP, K)  # noqa: E731
+    isrec = R("is_receiver").astype(bool)
+    M = ~R("offside").astype(bool) | isrec
+    fr = np.where(M, R("f_oof"), np.nan)
+    F = np.where(M, fr / np.nanmax(fr, 1, keepdims=True), 0.0)
+    p5 = (R(P.STEP5_P_COL.value) * F).ravel()
+    f_ = F.ravel()
+    assert P.STEP4_FINAL_P_FROM_P5.value
+    ps_ = np.clip(np.where(f_ > 0, p5 / np.where(f_ > 0, f_, 1), p5), 0, 1)
+    op = pd.read_parquet(CACHE / "step4_hyp3_options.parquet", columns=KEYS3 + ["offside", "traj"])
+    op["opt_row"] = np.arange(len(op))
+    v3o = pd.read_parquet(CACHE / "step4_v3_option_values.parquet",
+                          columns=KEYS3 + ["V_success_iii", "V_success_v3", "V_loss_iii", "V_feas", "V_feas_v3"])
+    s5 = o[KEYS3 + ["is_receiver", "dist"]].assign(f=f_, is_option=M.ravel(), p_step3=ps_)
+    s5 = s5.merge(op, on=KEYS3, how="left", validate="one_to_one").merge(v3o, on=KEYS3, how="left", validate="one_to_one")
+    with open(CACHE / "step4_models_v3.pkl", "rb") as fh:
+        m3 = pickle.load(fh)
+    nnx = OSNN(pd.read_parquet(CACHE / "step4_v3_real.parquet"), m3)
+    p3 = pd.read_parquet(CACHE / "step4_v3_pred_succ_iii.parquet").set_index("opt_row")
+    vcol = P.STEP4_FINAL_V_SUCCESS_COLS.value
+    for nm in vcol:
+        ser = []
+        for k in sorted(m3):
+            cols = os_cols(m3, k, nm)
+            rk = p3.index[p3["fold"].to_numpy() == k]
+            d, _, _, g = nnx.query(k, cols, p3.loc[rk, cols].to_numpy(float))
+            ser.append(pd.Series(d / g["q"], index=rk))
+        s5[f"b4b_nnq_{nm.split()[0]}"] = pd.concat(ser).reindex(s5["opt_row"].to_numpy()).to_numpy()
+    s5 = s5.rename(columns={"V_loss_iii": "V_loss_dest"})
+    ev = lambda vs: f_ * ps_ * s5[vs] + f_ * (1 - ps_) * s5["V_loss_dest"] + (1 - f_) * s5["V_feas"]  # noqa: E731
+    for nm, c in vcol.items():
+        s5[f"EV_{nm.split()[0]}"] = ev(c)
+    final = P.STEP4_FINAL_V_SUCCESS.value
+    s5["V_success"] = s5[vcol[final]]
+    s5["V_success_variant"] = final
+    s5["EV"] = ev("V_success")
+    s5["b4b_nnq"] = s5[f"b4b_nnq_{final.split()[0]}"]
+    s5["b4b_supported"] = s5["b4b_nnq"] <= P.STEP4_JD_B4B_SUPPORTED.value
+    keep = KEYS3 + ["is_receiver", "is_option", "offside", "traj", "dist", "f", "p_step3", "V_success", "V_success_variant",
+                    "V_loss_dest", "V_feas", "EV", "b4b_nnq", "b4b_supported", "V_feas_v3", *vcol.values(),
+                    *[f"EV_{nm.split()[0]}" for nm in vcol], *[f"b4b_nnq_{nm.split()[0]}" for nm in vcol]]
+    s5[keep].to_parquet(CACHE / "step4_final_option_values.parquet", index=False)
+    log(f"final: {len(s5)} rows, options {int(s5['is_option'].sum())}, V_success = {final}, supported share "
+        f"{s5.loc[s5['is_option'], 'b4b_supported'].mean():.4f}")
+
+
 # ================================================================================================ ALT: two-sided target
 # Stages (ALT.0 in outputs/step4_value.md): altprep (shots, xG check, targets, W, loss-cost table) -> altstates
 # (destination-loss states, features3) -> altfit --altw main|sens (V_alt, inner CV as v3fit) -> altreport.
@@ -5562,7 +5620,7 @@ def main():
                                                        "v3states", "v3fit", "v3pred", "v3report", "v3surf", "v3",
                                                        "v4scale", "v4states", "v4report", "ptmech", "ptest",
                                                        "osdiag", "osfit", "osstates", "osrep", "jdfit", "jdstates", "jdrep",
-                                                       "altprep", "altstates", "altfit", "altreport"])
+                                                       "altprep", "altstates", "altfit", "altreport", "final"])
     ap.add_argument("--altw", default="main", choices=["main", "sens"], help="altfit / altreport: W_main or W_sens")
     ap.add_argument("--matches", type=int, default=0)
     ap.add_argument("--fold", default="all", help="motion_fit / v4states / osstates / jdfit / jdstates: comma-separated outer folds (default all)")
