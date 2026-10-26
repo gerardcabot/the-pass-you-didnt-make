@@ -463,3 +463,56 @@ Orden de trabajo. Las fechas son orientativas; la de entrega no.
 | V(s) fuera del soporte en estados hipotéticos | Comprobar plausibilidad (paso 4) |
 | Solapamiento con MCPS, DEFCON o entradas de 2.0 | Lectura de posicionamiento antes de escribir |
 | Calendario | Capítulos opcionales solo si el paso 5 va bien |
+
+## 10. Próximos pasos (revisión del 26-10-2026)
+
+**Estado.** v1.0 congelada (tag `v1.0`). El 26-10-2026 se decidió **pausar** el proyecto y presentar otro tema a la Analytics Cup 2.0 (solo se admite una entrada de fútbol). Esta sección deja escrito qué haríamos si se retoma.
+
+### 10.1 Posicionamiento frente a otras entradas
+
+- En la edición 1 hubo cinco entradas sobre calidad de decisión de pase y ninguna llegó a la final: Buchy (dashboard con `xthreat`/`xpass` de SkillCorner), PADI (Carbinatto; rangos con pesos por fase, r = 0,24 con SofaScore), D-xT (Abiyev), Ben Mrad, Nirvik. Todas usan los valores precalculados de SkillCorner o heurísticas, un solo evento y una opción por jugador.
+- En la edición 2.0 (26-10-2026) no se ha encontrado ninguna entrada pública sobre decisión de pase.
+- Diferencia a comunicar desde la primera frase: modelos propios (P física con tiempo de giro aprendido de pose, V(s), viabilidad), línea base de "jugador típico", validación fuera de muestra con gate pre-registrado. Citar PAUSA (Sloan 2026) y MCPS (CVSports 2026).
+
+### 10.2 Correcciones pendientes (calidad y "funciona tal cual")
+
+| Problema | Dónde | Corrección |
+|---|---|---|
+| `run_all.py` no corre desde cero: `step4_value.py` y `step3v9_turn.py` necesitan `outputs/cache/step3v8_v7slim.pkl`, que solo crea `pipeline/lib/step3v8_pretest.py --stage slim`, fuera de `STAGES` | `run_all.py` | Añadir la etapa `slim` a `STAGES` y probar la cadena completa en una carpeta vacía |
+| Descarga de datos manual | `data/README.md` | Script de descarga (opendata en el commit 4340d27 y pose de Hugging Face) |
+| Sin camino rápido (cadena completa ~25-30 h) | — | Modo `--fast` con 1-2 partidos y la muestra de pose, documentado en el README |
+| Sin tests | — | Tests de humo por etapa y tests unitarios de `simulate4`, `q_centre` y la orientación de campo por periodo |
+| Definición de D en el README ("la opción que elegiría un jugador típico") | `README.md` | Hecho (commit 05f01e6): EV esperado ponderado por π |
+| `football/` sin ignorar (~12 GB) | `.gitignore` | Hecho (commit 05f01e6) |
+| `pd.read_parquet` parcheado globalmente en el mundo de sensibilidad | `step5_v9_turn.py:25-27,134-144` | Pasar la ruta explícitamente; quitar el monkeypatch |
+| Clases que redirigen rutas de caché en silencio | `src/analytics_cup/frames.py` | Rutas explícitas y un registro de qué fichero se lee |
+| Scripts versionados muy grandes (v2-v9; `step4_value.py` ~5,6k líneas) | `pipeline/` | Extraer el núcleo final (C7 + v9, V(s), EV) a `src/` como paquete; dejar las versiones en `archive/` |
+| P(éxito) de centros y pases altos casi al azar (AUC 0,52) | paso 3 | Modelo aéreo propio (trayectoria 3D con `ball_z`) antes de cualquier extensión a pases largos |
+| Posiciones extrapoladas usadas tal cual; sensibilidad prevista no ejecutada | paso 7 | Ejecutar la sensibilidad: solo detectados frente a todos, y Monte Carlo con un modelo de error aprendido del salto al re-detectar |
+| ≥ 89 pases con fallos del track del balón sin filtrar ni marcar | paso 1 | Detectarlos y marcarlos; informar del efecto |
+| Poca discriminación entre jugadores (12/100 excluyen la media; el intervalo de rango mediano cubre el 76 % de la tabla) | perfiles | Bayes empírico y presentar niveles, no rankings; el valor está en los casos concretos |
+
+### 10.3 Extensiones decididas (no implementadas)
+
+1. **Dónde (localización).** Las opciones pasan a ser pares (receptor, punto de destino). Para el receptor elegido, **pérdida por colocación** = EV del mejor punto alcanzable − EV del punto realmente jugado. Reutilizar `lattice()` (`step3v3`) y `build_R`. El punto debe ser alcanzable por el receptor antes que defensas y portero (física ya existente). En pases fallados solo se conoce la dirección inicial: declararlo.
+2. **Cuándo (todos los frames de la posesión).** Evaluar la EV de las opciones en cada frame mientras el pasador tiene el balón (p. ej. a 2 Hz), solo en frames donde **puede** pasar: control del balón, orientación y tiempo de giro (modelo v9), y viabilidad del pase durante todo el vuelo. Sin un N fijo de frames: la persistencia de la ventana sale de la viabilidad física. No se reclama novedad del *timing* (PAUSA); la novedad es la combinación.
+3. **Habilidad del pasador.** Efecto por jugador con encogimiento en la viabilidad f (primer toque, distancia, pases difíciles), para no confundir "no lo intentó" con "no sabe hacerlo".
+4. **Salida "apoyo".** Destacarla: nadie publica un veredicto por pase de "no había buena opción" atribuido a los compañeros.
+5. **Comunicación.** Un caso estrella con animación y la "pasada fantasma" (dónde y cuándo), y una interfaz reutilizable tipo `evaluate_possession(frames)`.
+
+### 10.4 Orden de trabajo del v2 (decidido el 26-10-2026)
+
+Cada paso tiene su criterio de aceptación escrito **antes** de ejecutar. Los subagentes escriben código y pruebas baratas; los ajustes largos los ejecuta Gerard; se verifica leyendo los ficheros.
+
+| # | Paso | Qué cambia | Criterio de aceptación |
+|---|---|---|---|
+| 0 | Funciona desde cero | Etapa `slim` en `run_all.py`; script de descarga de datos; modo `--fast` (1-2 partidos); quitar el monkeypatch de `read_parquet` y las redirecciones silenciosas de `frames.py` | La cadena completa corre en una carpeta vacía; el modo rápido tarda < 15 min; los números del v1.0 salen idénticos |
+| 1 | Fuga del tracking | El tracking de SkillCorner está suavizado de forma no causal (±300-400 ms, medido el 26-10-2026): la velocidad del receptor en el contacto ya "sabe" que le llega el balón. Recalcular velocidades con frames ≤ t−0,4 s y medir el sesgo con los 2 partidos de pose | Se informa del cambio en P y D (elegida frente al resto); si el sesgo es relevante, el v2 usa velocidades retrasadas |
+| 2 | Modelo aéreo | Trayectoria 3D (`ball_z`), tiempo de vuelo, salto o llegada de receptor y defensas | AUC y calibración de los pases altos fuera de muestra claramente por encima de 0,52, o se declara el límite |
+| 3 | Calidad de datos | Marcar los ≥ 89 fallos del track del balón; sensibilidad de extrapolados (solo detectados frente a todos; Monte Carlo con error aprendido) | Efecto en D y perfiles informado |
+| 4 | Dónde (pérdida por colocación) | Opciones = (receptor, punto) con `lattice()`/`build_R`; solo puntos alcanzables antes que los rivales | Pre-registro: fiable por jugador (mitades) y con información que D no da; revisión a ciegas con animaciones |
+| 5 | Cuándo (ventanas perdidas) | Frames de la posesión a 2 Hz donde el pasador puede pasar (control, orientación, giro v9) y el pase es viable todo el vuelo | Pre-registro: no es ruido (placebo con frames barajados); casos claros en animación |
+| 6 | Habilidad del pasador | Efecto por jugador con encogimiento en f | Mejora la log-loss de f fuera de muestra, o se omite |
+| 7 | Recalcular y cerrar v2 | D, colocación, ventanas y apoyo; gate v13; perfiles por niveles | Gate cumplido; lo que no pase queda fuera del README |
+| 8 | Paquete | Núcleo final a `src/` (`evaluate_possession`), versiones v2-v8 a `archive/`, tests | Tests en verde; API usable en un notebook |
+| 9 | Comunicación y entrega | Caso estrella con la pasada fantasma, 2 figuras, README, vídeo con voz, repo público, prueba desde cero | ≤ 1000 palabras, 2 figuras, vídeo 60 s, funciona en un entorno limpio |
