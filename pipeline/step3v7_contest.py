@@ -350,7 +350,7 @@ def stage_kappa():
             c1, c2 = f"{nms[0]}|{dfn}", f"{nms[1]}|{dfn}"
             if c1 in BS and c2 in BS:
                 dv = (BS[c1] - BS[c2]).dropna().to_numpy()
-                lo, hi = np.quantile(dv, [a, 1 - a])
+                lo, hi = np.quantile(dv, [a, 1 - a]) if len(dv) else (np.nan, np.nan)
                 rows.append({"sample": f"{fam}: ground / lofted ratio", "definition": dfn,
                              "kappa": float(np.exp(full[nms[0]][dfn] - full[nms[1]][dfn])), "lo": np.exp(lo),
                              "hi": np.exp(hi), "boot_B": len(dv), "agree": bool(lo <= 0 <= hi)})
@@ -363,7 +363,7 @@ def stage_kappa():
     for fam_a, fam_b in [("clear_all", "pass_ground"), ("clear_all", "pass_lofted"), ("pass_ground", "pass_lofted")]:
         for dfn in ["nn", "reach"]:
             dv = (BS[f"{fam_a}|{dfn}"] - BS[f"{fam_b}|{dfn}"]).dropna().to_numpy()
-            lo, hi = np.quantile(dv, [a, 1 - a])
+            lo, hi = np.quantile(dv, [a, 1 - a]) if len(dv) else (np.nan, np.nan)
             rows.append({"sample": f"{fam_a} / {fam_b} ratio", "definition": dfn,
                          "kappa": float(np.exp(full[fam_a][dfn] - full[fam_b][dfn])), "lo": np.exp(lo),
                          "hi": np.exp(hi), "boot_B": len(dv), "agree": bool(lo <= 0 <= hi)})

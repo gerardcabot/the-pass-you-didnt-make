@@ -1456,15 +1456,16 @@ DATA_DOWNLOAD_BACKOFF_S = Param(5, "NUMERIC", "wait (s) before retry k is k time
 # Proves that the chain runs end to end in a clean environment. Nothing computed in fast mode is a result.
 FAST_ENV = Param("AC_FAST", "NUMERIC", "environment variable that run_all.py --fast sets to '1' in every stage; "
                                        "activates FAST_OVERRIDES in this module")
-FAST_MATCHES = Param((1925299, 1996435), "NUMERIC",
+FAST_MATCHES = Param((1874553, 1886347, 1925299, 1996435), "NUMERIC",
                      "fast-mode match subset: the two matches with body pose (= ORIENT_POSE_MATCHES), so the pose "
-                     "stage runs too; run_all.py --fast points OPENDATA_DIR at a matches.json holding only these")
+                     "stage runs too, plus the two lowest match ids: step 4's inner CV by match needs >= 2 training "
+                     "matches per outer fold; run_all.py --fast points OPENDATA_DIR at a matches.json holding only these")
 FAST_OUTPUT_SUBDIR = Param("fast", "NUMERIC", "fast mode writes to outputs/<this>/ (cache in outputs/<this>/cache) "
                                               "through OUTPUT_DIR, never to the real outputs/cache")
 FAST_SKIP_STAGES = Param(("video",), "NUMERIC", "run_all.py stages not run in fast mode: the v8 GIF and the video need "
                                                 "ffmpeg and are presentation only (they read OUTPUT_DIR, so fast mode "
                                                 "would not overwrite the tracked figures)")
-FAST_OVERRIDES = Param(dict(V2_N_FOLDS=2, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MAXITER_FOLD=10, V3_MAXITER_FULL=20,
+FAST_OVERRIDES = Param(dict(V2_N_FOLDS=3, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MAXITER_FOLD=10, V3_MAXITER_FULL=20,
                             V3_MAXITER_FOLD=10, V3_BOOT_B=2, V3_BOOT_MAXITER=5, V3_MU_BOOT_B=2, V4_MAXITER_FULL=20,
                             V4_MAXITER_FOLD=10, V4_MAXITER_ITER=10, V6_INNER_MAXITER=50, V6_BOOT_B=20,
                             V8_SURF_BOOT_B=20, STEP4_HGB_MAX_ITER=50, STEP4_BOOT_B=20, STEP5_BOOT_B=20,
@@ -1472,7 +1473,7 @@ FAST_OVERRIDES = Param(dict(V2_N_FOLDS=2, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MA
                             ORIENT_SPREAD_MAXITER=300, STEP4_ALT_XG_MAXITER=200, STEP5_V7_REPS=10,
                             STEP3_V9_M_DRAWS=64, STEP3_V9_BOOT_B=20, STEP5_PROFILE_SIM_REPS=20,
                             STEP5_PROFILE_SIM_B=20),
-                       "NUMERIC", "values that replace these constants when FAST_ENV is '1': one match per CV fold, "
+                       "NUMERIC", "values that replace these constants when FAST_ENV is '1': 3 folds (step 4's leave-one-fold-out inner CV needs >= 2 training folds), "
                                   "iteration caps and bootstrap / replicate counts cut so the chain runs in minutes")
 
 

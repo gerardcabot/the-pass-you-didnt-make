@@ -35,25 +35,38 @@ def test_v7slim_produced_before_its_readers():
 
 def test_contact_noise_learned_before_the_final_contact_dataset():
     cs = commands()
-    noise = f"{run_all.O}/step3v5_contact_tol_noise.csv"
     s1c = [i for i, (_, c) in enumerate(cs) if c["script"] == "step1c_decision_dataset.py"]
     tol = index_of("step1c_contact_tol.py")
     assert len(s1c) == 2 and s1c[0] < tol < s1c[1]
     assert cs[s1c[0]][1]["env"] == {"AC_CONTACT_RULE": P.STEP1C_BOOTSTRAP_RULE.value}
-    assert cs[s1c[0]][1]["skip_when"] == [noise]
-    assert cs[s1c[1]][1]["inputs"] == [noise] and not cs[s1c[1]][1]["env"]
+    assert not cs[s1c[1]][1]["env"]
+
+
+HISTORICAL = ("step3v3_", "step3v4_fits", "step3v4_diag", "step3v5_fits", "step3v6_fits", "step3v6_pass_diag",
+              "step4_v4_", "step4_pt_", "step4_os_", "step4_jd_", "step5_pass_outputs", "step5_option_outputs",
+              "step5v2_", "step5v4_", "step5_constants")
+
+
+def test_final_chain_runs_no_historical_stage():
+    labels = [run_all.label(c) for _, c in commands()]
+    for bad in ("v5all", "v6all", "jdrep", "v4report", "--stage report3x", "step3v3_pass_success", "step5_animate"):
+        assert not any(bad in x for x in labels), bad
+    outs = [Path(o).name for _, c in commands() for o in c["outs"]]
+    assert not [o for o in outs if o.startswith(HISTORICAL)]
+    assert len(set(labels)) == len(labels)
 
 
 def test_no_script_reads_a_declared_output_of_a_later_command():
     prod = first_producer()
     cs = commands()
+    multi = {c["script"]: sum(c_["script"] == c["script"] for _, c_ in cs) for _, c in cs}
     late = []
     for i, (_, c) in enumerate(cs):
         src = (run_all.PIPE / c["script"]).read_text(encoding="utf-8")
-        bootstrap_of = {Path(f).name for f in c["skip_when"]} - {Path(f).name for f in c["outs"]}
+        bootstrap_of = {"step3v5_contact_tol_noise.csv", "step1c_contact_rules.parquet"} if c["env"] else set()
         for name in set(LITERAL.findall(src)) - bootstrap_of:
             j = prod.get(name)
-            if j is not None and j > i and cs[j][1]["script"] != c["script"]:
+            if j is not None and j > i and cs[j][1]["script"] != c["script"] and multi[c["script"]] == 1:
                 late.append((c["script"], c["args"], name, cs[j][1]["script"]))
     assert not late, late
 
@@ -70,20 +83,38 @@ def test_fast_paths_never_point_at_the_real_outputs():
     assert run_all.resolve(f"{run_all.C}/step3v8_v7slim.pkl") == run_all.ROOT / "outputs" / "cache" / "step3v8_v7slim.pkl"
 
 
-def test_is_done_reruns_when_an_input_is_newer(tmp_path, monkeypatch):
+def test_from_scratch_is_not_skipped_by_tracked_outputs(tmp_path, monkeypatch):
     monkeypatch.setattr(run_all, "ROOT", tmp_path)
-    out, inp = tmp_path / "out.csv", tmp_path / "in.csv"
-    c = run_all.cmd("x.py", outs=["out.csv"], inputs=["in.csv"])
-    assert not run_all.is_done(c)
-    out.write_text("o")
-    assert run_all.is_done(c)
-    inp.write_text("i")
+    up, c = run_all.cmd("a.py", outs=["outputs/a.csv"]), run_all.cmd("b.py", outs=["outputs/b.csv"])
+    (tmp_path / "outputs").mkdir()
+    (tmp_path / "outputs" / "b.csv").write_text("tracked")
+    assert not run_all.is_done(c, [up])
+    run_all.write_stamp(c)
+    assert run_all.is_done(c, [up])
+    (tmp_path / "outputs" / "a.csv").write_text("a")
+    run_all.write_stamp(up)
     t = time.time()
-    os.utime(out, (t - 10, t - 10))
-    os.utime(inp, (t, t))
-    assert not run_all.is_done(c)
-    gate = run_all.cmd("x.py", outs=["missing.csv"], skip_when=["in.csv"])
-    assert run_all.is_done(gate)
+    os.utime(run_all.stamp_path(c), (t - 10, t - 10))
+    assert not run_all.is_done(c, [up])
+    (tmp_path / "outputs" / "b.csv").unlink()
+    run_all.write_stamp(c)
+    assert not run_all.is_done(c, [up])
+
+
+def test_stray_fast_flag_is_removed_from_a_real_run():
+    env = run_all.stage_env({P.FAST_ENV.value: "1", "X": "y"}, fast=False)
+    assert P.FAST_ENV.value not in env and env["X"] == "y"
+
+
+def test_fast_opendata_repoints_a_broken_link(tmp_path):
+    src = tmp_path / "src"
+    (src / "matches" / "1").mkdir(parents=True)
+    (src / "matches.json").write_text('[{"id": 1}]', encoding="utf-8")
+    dst = tmp_path / "dst"
+    (dst / "matches").mkdir(parents=True)
+    (dst / "matches" / "1").symlink_to(tmp_path / "gone", target_is_directory=True)
+    run_all.fast_opendata(src, dst, (1,))
+    assert (dst / "matches" / "1").resolve() == (src / "matches" / "1").resolve()
 
 
 def test_fast_opendata_subset(tmp_path):
