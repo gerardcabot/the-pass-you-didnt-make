@@ -116,7 +116,7 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("step5_gate.py", ["--stage", "v3final"], outs=[f"{C}/step5v3_option_outputs.parquet"], minutes=6),
             cmd("step4_value.py", ["--stage", "v3phys"], outs=[f"{C}/step4_v3_lossloc_f0.parquet"], minutes=4),
             cmd("step4_value.py", ["--stage", "v3feas"], outs=[f"{C}/step4_v3_feas.json"]),
-            cmd("step4_value.py", ["--stage", "v3states"], outs=[f"{C}/step4_v3_states_succ_iii.parquet"], minutes=27),
+            cmd("step4_value.py", ["--stage", "v3states"], outs=[f"{C}/step4_v3_states_succ_iii_f0.parquet"], minutes=27),
             cmd("step4_value.py", ["--stage", "v3fit"], outs=[f"{C}/step4_v3_real.parquet", f"{C}/step4_models_v3.pkl"],
                 minutes=5),
             cmd("step4_value.py", ["--stage", "v3pred"], outs=[f"{C}/step4_v3_pred_succ_iii.parquet"]),
@@ -171,7 +171,7 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                                                                  f"{O}/profile_inputs_v9_checks.csv"], minutes=1),
             cmd("profile_inputs_v9.py", ["--stage", "sim"], outs=[f"{O}/profile_ci_coverage_sim.csv"], minutes=1),
             cmd("build_profiles.py", outs=[f"{O}/profiles/profiles_Dturn.csv",
-                                           f"{O}/profiles/figures/profile_{P.README_PROFILE_IDS.value[0]}.png"], minutes=1),
+                                           f"{O}/profiles/figures/profile_<PROFILE_A>.png"], minutes=1),
             cmd("build_profiles.py", ["--ci-form", "percentile"], outs=[f"{O}/profiles/profiles_Dturn_percentile.csv"], minutes=1),
         ]),
         ("figures", [
@@ -179,7 +179,7 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("readme_figures.py", ["--stage", "fig1"], outs=[f"{O}/figures/fig1_case.png", f"{O}/figures/fig1_case.gif"],
                 minutes=1),
             cmd("readme_figures.py", ["--stage", "fig2"], outs=[f"{O}/figures/fig2_profiles.png",
-                                                            f"{O}/figures/profile_{P.README_PROFILE_IDS.value[0]}.png"], minutes=0.5),
+                                                            f"{O}/figures/profile_<PROFILE_A>.png"], minutes=0.5),
         ]),
         ("video", [  # the v8 view-cone GIF the video shows, then the 60 s video (needs imageio + imageio-ffmpeg)
             cmd("step5_v8_perception.py", ["--stage", "stats"], outs=[f"{O}/step5_v8_perpass.csv"], minutes=6),
@@ -196,6 +196,9 @@ NAMES = [s for s, _ in STAGES]
 def resolve(p: str, fast: bool = False) -> Path:
     """Repo-relative path (under outputs/fast/ in fast mode), or <POSE_DERIVED_DIR>/... resolved through
     src/analytics_cup/config.py (.env) or, in fast mode, the environment run_all sets for the stages."""
+    if "<PROFILE_A>" in p:
+        ids = P.FAST_OVERRIDES.value["README_PROFILE_IDS"] if fast else P.README_PROFILE_IDS.value
+        p = p.replace("<PROFILE_A>", str(ids[0]))
     if p.startswith("<POSE_DERIVED_DIR>/"):
         if fast:
             return Path(os.environ["POSE_DERIVED_DIR"]) / p.split("/", 1)[1]

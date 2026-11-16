@@ -38,6 +38,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -315,9 +316,20 @@ def stage_hypo(n):
 
 
 # ================================================================================================ CV helpers
+class StratifiableHGBClassifier(HistGradientBoostingClassifier):
+    def fit(self, X: np.ndarray, y: np.ndarray, *args: object, **kwargs: object) -> "StratifiableHGBClassifier":
+        if np.unique(y, return_counts=True)[1].min() >= 2:
+            return super().fit(X, y, *args, **kwargs)
+        requested = self.early_stopping
+        self.set_params(early_stopping=False)
+        try:
+            return super().fit(X, y, *args, **kwargs)
+        finally:
+            self.set_params(early_stopping=requested)
+
+
 def hgb(kind, seed, **kw):
-    from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
-    cls = HistGradientBoostingRegressor if kind == "reg" else HistGradientBoostingClassifier
+    cls = HistGradientBoostingRegressor if kind == "reg" else StratifiableHGBClassifier
     return cls(learning_rate=P.STEP4_HGB_LR.value, max_iter=P.STEP4_HGB_MAX_ITER.value, early_stopping=True,
                random_state=seed, **P.STEP4_HGB_ES.value, **kw)
 
@@ -2465,6 +2477,9 @@ def stage_v3report(n):
     cases = []
     for fn, lst, tag in (("step5_v2_review_cases.csv", [8, 10, 12, 13, 14], "v2"),
                          ("step5_v3_review_cases.csv", [3, 5, 8, 9, 13, 15], "v3")):
+        if not (OUTPUT_DIR / fn).exists():
+            log(f"v3report: {fn} not found, its review cases are left out of the Cases table")
+            continue
         cs = pd.read_csv(OUTPUT_DIR / fn)
         cs = cs[cs["case"].isin(lst)]
         for _, c in cs.iterrows():

@@ -185,11 +185,12 @@ def stage_eval():
 def stage_spread():
     """orient.md 2.3: re-predict (adds role, poss; old columns unchanged), apply the chosen heavier-tailed spread."""
     import orient_model as OM
-    old = pd.read_parquet(CACHE_PQ)
+    old = pd.read_parquet(CACHE_PQ) if CACHE_PQ.exists() else None
     stage_predict()
     R = pd.read_parquet(CACHE_PQ)
-    chk = old.merge(R, on=["match_id", "event_id"], suffixes=("_o", ""))
-    log(f"re-predict check: max |face_n diff| {np.abs(wrap(chk.face_n - chk.face_n_o)).max():.2e}, max |R diff| {np.abs(chk.R - chk.R_o).max():.2e}")
+    if old is not None:
+        chk = old.merge(R, on=["match_id", "event_id"], suffixes=("_o", ""))
+        log(f"re-predict check: max |face_n diff| {np.abs(wrap(chk.face_n - chk.face_n_o)).max():.2e}, max |R diff| {np.abs(chk.R - chk.R_o).max():.2e}")
     S = pickle.load(open(OM.SPREAD_PKL, "rb")); mod = S["model"]
     X = OM.spread_X(R.R, R.spd, R.bdist, R.role, R.poss)
     fin = np.isfinite(X).all(1); log(f"spread model {mod}; passes with non-finite spread inputs: {(~fin).sum()} (left NaN)")

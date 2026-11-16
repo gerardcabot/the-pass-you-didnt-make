@@ -1472,9 +1472,10 @@ FAST_OVERRIDES = Param(dict(V2_N_FOLDS=3, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MA
                             STEP5_V3_FEAS_MAXITER=200, ORIENT_HGB_MAXITER=50, ORIENT_BOOT_B=20,
                             ORIENT_SPREAD_MAXITER=300, STEP4_ALT_XG_MAXITER=200, STEP5_V7_REPS=10,
                             STEP3_V9_M_DRAWS=64, STEP3_V9_BOOT_B=20, STEP5_PROFILE_SIM_REPS=20,
-                            STEP5_PROFILE_SIM_B=20),
+                            STEP5_PROFILE_SIM_B=20, README_PROFILE_IDS=(26766, 287934)),
                        "NUMERIC", "values that replace these constants when FAST_ENV is '1': 3 folds (step 4's leave-one-fold-out inner CV needs >= 2 training folds), "
-                                  "iteration caps and bootstrap / replicate counts cut so the chain runs in minutes")
+                                  "iteration caps and bootstrap / replicate counts cut so the chain runs in minutes; README_PROFILE_IDS = two "
+                                  "players that have a profile card in the FAST_MATCHES subset (the real ones are not in it)")
 
 
 def fast_mode() -> bool:
