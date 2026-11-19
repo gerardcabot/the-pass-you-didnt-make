@@ -321,90 +321,28 @@ def lazy_v7():
 
 
 def _sim_delay(par, R, ballp, play, mu, dly, chunk, tail_sigmas, dt, want_team):
-    """v4.simulate4 (prediction mode) with every player's arrival clock advanced by dly (per row)."""
+    """v4.simulate4 (prediction mode, the same v4.Walk) with every player's arrival clock advanced by dly (per row)."""
     v4 = _qc.v4
     EPS, f32 = v4.EPS, np.float32
     n = len(R["opt"])
-    tr, vmax, sig_ = f32(par["t_react"]), f32(par["v_max"]), par["sigma"]
-    beta = f32(np.pi / (np.sqrt(3.0) * sig_))
-    la, kd = par["lambda_att"], par["kappa_def"]
-    k = ballp["k_decel"]
-    c_apex = f32(ballp["apex_c"])
-    team = play["mode"] == "team"
-    if team:
-        (zf, wf), (zh, wh) = play["feet"], play["head"]
-        ha, hd = f32(par["h_att"]), f32(par["h_def"])
-    else:
-        zq, wq = play["all"]
     dtf = f32(dt)
     out = (np.zeros(n), np.zeros(n))
     for s in range(0, n, chunk):
         sl = slice(s, min(s + chunk, n))
-        px, py = R["g_x"][sl], R["g_y"][sl]
-        qx = px + R["g_vx"][sl] * tr
-        qy = py + R["g_vy"][sl] * tr
-        att = R["g_att"][sl]
-        lam = (np.where(att, la, la * kd) * R["g_ok"][sl]).astype(f32)
-        T = R["T"][sl]
-        lofted = R["traj"][sl] == 1
-        Dx, Dy = R["tx"][sl], R["ty"][sl]
-        b0x, b0y = R["bx"][sl], R["by"][sl]
-        dx, dy = Dx - b0x, Dy - b0y
-        dl = dly[sl].astype(f32)
-        tauD = tr + np.hypot(Dx - qx[:, 0], Dy - qy[:, 0]) / vmax
-        t_end = float(np.max(np.maximum(T, tauD + tail_sigmas * sig_)))
-        n_steps = int(np.ceil(t_end / dt))
-        if k > 1e-6:
-            den = (1 - np.exp(-k * T)).astype(f32)
-        m_ = len(px)
-        S = np.ones(m_, f32)
-        A = np.zeros(m_, f32)
+        wk = v4.Walk(par, R, ballp, play, sl, dt, tail_sigmas, delay=dly)
         mus = mu[sl].astype(f32)
-        pr, pt = np.zeros(m_, f32), np.zeros(m_, f32)
-        Tm = np.maximum(T, f32(EPS))
-        any_lofted = bool(lofted.any())
-        ones = np.ones(m_, f32)
-        for st in range(n_steps):
-            t = f32((st + 0.5) * dt)
-            if k > 1e-6:
-                fg = np.where(t < T, (1 - f32(np.exp(-k * t))) / np.maximum(den, f32(EPS)), f32(1))
-            else:
-                fg = np.minimum(t / Tm, f32(1))
-            frac = np.where(lofted, np.minimum(t / Tm, f32(1)), fg)
-            cx, cy = b0x + frac * dx, b0y + frac * dy
-            if any_lofted:
-                z = np.where(lofted & (t < T), f32(4) * c_apex * t * np.maximum(T - t, f32(0)), f32(0))
-                if team:
-                    sf = np.interp(z, zf, wf).astype(f32)
-                    sh = np.interp(z, zh, wh).astype(f32)
-                    w = (1 - ha) * sf + ha * sh
-                    wm = np.where(att, w[:, None], ((1 - hd) * sf + hd * sh)[:, None])
-                else:
-                    w = np.interp(z, zq, wq).astype(f32)
-                    wm = w[:, None]
-            else:
-                w = ones
-                wm = w[:, None]
-            dist = np.hypot(cx[:, None] - qx, cy[:, None] - qy)
-            tau = tr + dist / vmax
-            with np.errstate(over="ignore"):
-                a = f32(1) / (f32(1) + np.exp(beta * (tau - (t + dl[:, None]))))  # v9: clock advanced by the delay
-            hz = lam * a * wm
-            H = hz.sum(1)
-            hr = hz[:, 0]
-            ar = a[:, 0] * w
-            e = np.exp(-H * (dtf / 2))
-            mm = np.exp(-mus * (A + ar * (dtf / 2)))
-            pr += S * mm * hr * dtf * e
+        pr, pt = np.zeros(wk.m, f32), np.zeros(wk.m, f32)
+        for w in wk.steps():
+            ix = w.ix
+            mm = np.exp(-mus[ix] * (w.A_ix + w.ar * (dtf / 2)))
+            pr[ix] += w.S_ix * mm * w.hr * dtf * w.e
             if want_team:
-                pt += S * mm * (hz * att).sum(1) * dtf * e
-            S = S * np.exp(-H * dtf)
-            A = A + ar * dtf
-        mm = S * np.exp(-mus * A)
-        den2 = np.maximum(H + mus * ar, f32(EPS))
-        out[0][sl] = pr + mm * hr / den2
+                pt[ix] += w.S_ix * mm * (w.hz * w.att_ix).sum(1) * dtf * w.e
+        mm = wk.S * np.exp(-mus * wk.A)
+        den2 = np.maximum(wk.H_end + mus * wk.ar_end, f32(EPS))
+        out[0][sl] = pr + mm * wk.hr_end / den2
         if want_team:
-            out[1][sl] = pt + mm * (hz * att).sum(1) / den2
+            out[1][sl] = pt + mm * wk.att_end / den2
     return out
 
 
@@ -478,8 +416,9 @@ def setup():
 
 
 def load_slim():
+    import step3v4_pass_success as v4
     with open(CC / "step3v8_v7slim.pkl", "rb") as fh:
-        return pickle.load(fh)
+        return v4.assert_ball(pickle.load(fh), CC / "step3v8_v7slim.pkl")
 
 
 def layer_p(ft, ch, th):

@@ -49,6 +49,7 @@ Writes (all prefixed step3v2_; v1 files untouched)
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import argparse
+import json
 import os
 import sys
 import time
@@ -279,12 +280,347 @@ def fit_ball(p, bf, fr, rc):
     out["apex_c"] = float(np.median(g["max_z"] / g["t_lag"] ** 2))
     rows.append({"what": "lofted_apex_c", "n": len(g), "c": out["apex_c"], "gravity_c": 9.81 / 8,
                  "median_abs_res_m": float((g["max_z"] - out["apex_c"] * g["t_lag"] ** 2).abs().median())})
+    if continuation_needed(P.V4_BALL_AFTER_T.value, P.V4_FLIGHT_K.value):
+        bounce, brow = fit_bounce(d[d["traj_obs"] == "lofted"], fr, out["k_decel"])
+        out.update(bounce)
+        rows.append(brow)
     # contact height at the reception (validation of h_reach): z at the receiver's next possession start
     for tr in ["ground", "lofted"]:
         g = d[(d["traj_obs"] == tr) & d["clean"] & (d["pass_outcome"] == "successful")]["z_at_next_pp"].dropna()
         rows.append({"what": f"contact_z_{tr}", "n": len(g), "median": g.median(), "p90": g.quantile(.9),
                      "p95": g.quantile(.95), "p99": g.quantile(.99)})
     return out, pd.DataFrame(rows), d
+
+
+def landing_frame(z: np.ndarray) -> int:
+    """first local minimum of the tracked height after the apex (-1 if the ball never turns up again)."""
+    ia = int(np.argmax(z))
+    up = np.flatnonzero(np.diff(z[ia:]) > 0)
+    return ia + int(up[0]) if len(up) else -1
+
+
+def bounce_samples(d: pd.DataFrame, fr: pd.DataFrame, k_decel: float,
+                   window: tuple[int, int] = P.V2_BOUNCE_WINDOW_FRAMES.value) -> pd.DataFrame:
+    """Per lofted pass whose ball lands before the next possession: horizontal speed after / before the landing frame
+    (after-speed carried back to the landing with the ground deceleration e^(k tau)) and the vertical restitution
+    sqrt((first bounce apex - landing z) / (flight apex - landing z))."""
+    lo, hi = window
+    tau_mid = (lo + hi) / 2 / FPS
+    span = (hi - lo) / FPS
+    keys = set(map(tuple, d[KEY].to_numpy()))
+    rows = []
+    for key, g in fr[fr[KEY].apply(tuple, axis=1).isin(keys)].sort_values(KEY + ["k"]).groupby(KEY, sort=False):
+        z, x, y, det = (g[c].to_numpy() for c in ["z", "x", "y", "detected"])
+        if not np.isfinite(z).all():
+            continue
+        il = landing_frame(z)
+        if il < hi or il + hi >= len(z) or not det[il - hi:il + hi + 1].all():
+            continue
+        v_before = np.hypot(x[il - lo] - x[il - hi], y[il - lo] - y[il - hi]) / span
+        v_after = np.hypot(x[il + hi] - x[il + lo], y[il + hi] - y[il + lo]) / span * np.exp(k_decel * tau_mid)
+        nxt = il + 1 + np.flatnonzero(np.diff(z[il + 1:]) < 0)
+        ib = int(nxt[0]) if len(nxt) else len(z) - 1
+        rise = z[np.argmax(z)] - z[il]
+        rows.append({"match_id": key[0], "event_id": key[1], "e_h": v_after / max(v_before, EPS),
+                     "e_z": float(np.sqrt(max(z[ib] - z[il], 0.0) / rise)) if rise > EPS else np.nan})
+    return pd.DataFrame(rows, columns=["match_id", "event_id", "e_h", "e_z"])
+
+
+def continuation_needed(after_t: str, flight_k: str) -> bool:
+    """the free-ball rolling law and the landing coefficients are used only by the 'continue' ball after T or the
+    'free' in-flight law (v4.BallPath); the v1.0 'rest' / 'pass' physics never reads them."""
+    return after_t == "continue" or flight_k == "free"
+
+
+def fit_bounce(d: pd.DataFrame, fr: pd.DataFrame, k_decel: float) -> tuple[dict, dict]:
+    """LEARNED landing coefficients of a lofted ball (median over passes, match-bootstrap 95% interval reported). A
+    coefficient that cannot be learned (no landing observed, or a non-physical median: e_h not > 0, e_z >= 1) falls back
+    to the no-impact limit V2_BOUNCE_FALLBACK and the fallback is logged and flagged in the row."""
+    s = bounce_samples(d, fr, k_decel).dropna()
+    fb = P.V2_BOUNCE_FALLBACK.value
+    eh, ez = (float(s[c].median()) if len(s) else np.nan for c in ("e_h", "e_z"))
+    out = {"bounce_h": eh if np.isfinite(eh) and eh > 0 else fb["bounce_h"],
+           "bounce_z": ez if np.isfinite(ez) and 0 <= ez < 1 else fb["bounce_z"]}
+    fallback = [k for k, v in (("bounce_h", eh), ("bounce_z", ez)) if out[k] != v]
+    if fallback:
+        log(f"fit_bounce: {fallback} not learnable (n {len(s)}, medians e_h {eh}, e_z {ez}): no-impact limit {fb}")
+    row = {"what": "lofted_bounce", "n": len(s), "bounce_h": out["bounce_h"], "bounce_z": out["bounce_z"],
+           "fallback": bool(fallback)}
+    if len(s):
+        rng = np.random.default_rng(P.V2_BOOT_SEED.value)
+        mids = s["match_id"].unique()
+        by = {m: g for m, g in s.groupby("match_id")}
+        boot = np.array([[pd.concat([by[m] for m in rng.choice(mids, len(mids))])[c].median() for c in ["e_h", "e_z"]]
+                         for _ in range(P.V2_BOOT_B.value)])
+        row.update(n_matches=len(mids), bounce_h_ci=tuple(np.quantile(boot[:, 0], [0.025, 0.975])),
+                   bounce_z_ci=tuple(np.quantile(boot[:, 1], [0.025, 0.975])))
+    return out, row
+
+
+def free_ball_track() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Whole-match tracked ball with the distance to the nearest player (any team), and the ball-player distance at
+    every player_possession start (the touch reach)."""
+    f_track, f_touch = CACHE / "step3v2_ball_track.parquet", CACHE / "step3v2_touch_dist.parquet"
+    if f_track.exists() and f_touch.exists():
+        return pd.read_parquet(f_track), pd.read_parquet(f_touch)
+    from analytics_cup.loaders import match_ids
+    from analytics_cup.tracking import tracking_arrays
+    rows, touch = [], []
+    for mid in match_ids():
+        ta = tracking_arrays(int(mid))
+        b = ta.ball
+        dist = np.hypot(ta.xy[..., 0] - b[:, None, 0], ta.xy[..., 1] - b[:, None, 1])
+        dmin = np.min(np.where(np.isfinite(dist), dist, np.inf), 1)
+        ev = load_events(int(mid))
+        pp = ev[ev["event_type"] == "player_possession"][["frame_start", "player_id"]].dropna()
+        for fs, pid in pp.itertuples(index=False):
+            hit = np.flatnonzero(ta.player_ids == pid)
+            if len(hit) and 0 <= int(fs) < len(b):
+                touch.append({"match_id": mid, "d": float(dist[int(fs), hit[0]]),
+                              "detected": bool(ta.ball_detected[int(fs)])})
+        ok = np.isfinite(ta.period) & np.isfinite(b).all(1)
+        rows.append(pd.DataFrame({"match_id": mid, "frame": np.flatnonzero(ok), "period": ta.period[ok],
+                                  "x": b[ok, 0], "y": b[ok, 1], "z": b[ok, 2], "detected": ta.ball_detected[ok],
+                                  "dmin": dmin[ok]}))
+        log(f"free ball {mid}")
+    bt, td = pd.concat(rows, ignore_index=True), pd.DataFrame(touch)
+    bt.to_parquet(f_track, index=False)
+    td.to_parquet(f_touch, index=False)
+    return bt, td
+
+
+def free_roll_segments(bt: pd.DataFrame, td: pd.DataFrame, z_max: float,
+                       touch_q: float = P.V2_ROLL_TOUCH_Q.value, trim: int = P.V2_ROLL_TRIM_FRAMES.value,
+                       detected_only: bool = P.V2_ROLL_DETECTED_ONLY.value) -> tuple[pd.DataFrame, float]:
+    """Runs of consecutive frames with the ball on the ground (z <= the learned trajectory cut) and no player within
+    the touch reach (quantile touch_q of the ball-player distance at possession starts), trimmed by `trim` frames at
+    both ends (non-causal smoothing, near-touch); displacement s along the run's chord, t from the first kept frame."""
+    tdd = td[td["detected"] & np.isfinite(td["d"])]
+    r_free = float(np.quantile(tdd["d"], touch_q))
+    bt = bt.sort_values(["match_id", "frame"]).reset_index(drop=True)
+    ok = (bt["dmin"] > r_free) & (bt["z"] <= z_max)
+    if detected_only:
+        ok &= bt["detected"]
+    brk = (~ok) | (bt["frame"].diff() != 1) | (bt["match_id"] != bt["match_id"].shift()) | \
+        (bt["period"] != bt["period"].shift())
+    bt["seg"] = np.where(ok, brk.cumsum(), -1)
+    s = bt[bt["seg"] >= 0].copy()
+    g = s.groupby("seg")
+    n, i = g["frame"].transform("size"), g.cumcount()
+    s = s[(n >= 2 * trim + P.V2_ROLL_MIN_FRAMES.value) & (i >= trim) & (i < n - trim)].copy()
+    s["t"] = s.groupby("seg").cumcount() / FPS
+    first, last = (s.groupby("seg")[["x", "y"]].transform(f) for f in ("first", "last"))
+    chord = np.hypot(last["x"] - first["x"], last["y"] - first["y"])
+    ux = (last["x"] - first["x"]) / chord.where(chord > 0, 1)
+    uy = (last["y"] - first["y"]) / chord.where(chord > 0, 1)
+    s["s"] = (s["x"] - first["x"]) * ux + (s["y"] - first["y"]) * uy
+    s = s[chord > EPS]
+    return s[["match_id", "seg", "t", "s"]].reset_index(drop=True), r_free
+
+
+def roll_disp(form: str, th: np.ndarray, b: np.ndarray | float, t: np.ndarray) -> np.ndarray:
+    """displacement after t of a free ball with speed b under the rolling law `form`: E dv/dt = -k v (linear drag),
+    C = -mu (Coulomb rolling resistance), EC = -k v - mu, Q = -c v^2 (quadratic aerodynamic drag), QC = -c v^2 - mu."""
+    if form == "E":
+        return b * (1 - np.exp(-th[0] * t)) / th[0]
+    if form == "C":
+        tt = np.minimum(t, b / th[0])
+        return b * tt - th[0] * tt ** 2 / 2
+    if form == "EC":
+        k, mu = th
+        tt = np.minimum(t, np.log1p(k * b / max(mu, EPS)) / k)
+        return (b + mu / k) * (1 - np.exp(-k * tt)) / k - mu * tt / k
+    if form == "Q":
+        return np.log1p(th[0] * b * t) / th[0]
+    c, mu = th
+    amp, w = np.sqrt(mu / c), np.sqrt(c * mu)
+    ph = np.arctan(b / amp)
+    tt = np.minimum(t, ph / w)
+    return np.log(np.cos(ph - w * tt) / np.cos(ph)) / c
+
+
+ROLL_START = {"E": [0.3], "C": [1.0], "EC": [0.2, 0.5], "Q": [0.02], "QC": [0.02, 0.5]}
+
+
+def roll_segment_fit(form: str, th: np.ndarray, t: np.ndarray, s: np.ndarray, sid: np.ndarray,
+                     ns: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """per-segment offset a and start speed b minimising the squared position error (E: closed-form least squares;
+    other forms: speed grid V2_ROLL_V0_GRID)."""
+    cnt = np.maximum(np.bincount(sid, minlength=ns), 1)
+    if form == "E":
+        gt = roll_disp("E", th, 1.0, t)
+        mg, ms = np.bincount(sid, gt, minlength=ns) / cnt, np.bincount(sid, s, minlength=ns) / cnt
+        vg = np.bincount(sid, (gt - mg[sid]) ** 2, minlength=ns)
+        b = np.bincount(sid, (gt - mg[sid]) * (s - ms[sid]), minlength=ns) / np.maximum(vg, EPS)
+        a = ms - b * mg
+        return np.bincount(sid, (s - a[sid] - b[sid] * gt) ** 2, minlength=ns), b, a
+    step, vmax = P.V2_ROLL_V0_GRID.value
+    best, bb, aa = np.full(ns, np.inf), np.zeros(ns), np.zeros(ns)
+    for b in np.arange(step, vmax + step / 2, step):
+        f = roll_disp(form, th, b, t)
+        a = np.bincount(sid, s - f, minlength=ns) / cnt
+        e = np.bincount(sid, (s - f - a[sid]) ** 2, minlength=ns)
+        w = e < best
+        best[w], bb[w], aa[w] = e[w], b, a[w]
+    return best, bb, aa
+
+
+def fit_roll_form(form: str, seg: pd.DataFrame) -> tuple[np.ndarray, float]:
+    t, s = seg["t"].to_numpy(), seg["s"].to_numpy()
+    _, sid = np.unique(seg["seg"].to_numpy(), return_inverse=True)
+    ns = int(sid.max()) + 1
+
+    def obj(lth: np.ndarray) -> float:
+        return float(roll_segment_fit(form, np.exp(lth), t, s, sid, ns)[0].sum() / len(t))
+    r = minimize(obj, np.log(ROLL_START[form]), method="Nelder-Mead", options={"xatol": 1e-4, "fatol": 1e-8})
+    return np.exp(r.x), float(r.fun)
+
+
+def roll_holdout_error(form: str, th: np.ndarray, seg: pd.DataFrame) -> pd.DataFrame:
+    """fit (a, b) on the first half of each held-out run and predict the second half (the continuation task)."""
+    t, s = seg["t"].to_numpy(), seg["s"].to_numpy()
+    u, sid = np.unique(seg["seg"].to_numpy(), return_inverse=True)
+    pos = seg.groupby("seg").cumcount().to_numpy()
+    half = pos < np.bincount(sid)[sid] // 2
+    _, b, a = roll_segment_fit(form, th, t[half], s[half], sid[half], len(u))
+    err = (s - a[sid] - roll_disp(form, th, b[sid], t)) ** 2
+    mid = seg.groupby("seg")["match_id"].first().loc[u].to_numpy()
+    return pd.DataFrame({"match_id": mid, "se": np.bincount(sid[~half], err[~half], minlength=len(u)),
+                         "nf": np.bincount(sid[~half], minlength=len(u))})
+
+
+def fit_roll(z_max: float) -> tuple[dict, list[dict]]:
+    """LEARNED free-ball rolling law from ball KINEMATICS (no pass outcome): forms compared by out-of-match error of
+    the second half of each run predicted from its first half (match folds); E is kept unless another form's error
+    difference has a match-bootstrap 95% interval below 0 (the continuation implements E). k: median and interval."""
+    bt, td = free_ball_track()
+    seg, r_free = free_roll_segments(bt, td, z_max)
+    mids = np.sort(seg["match_id"].unique())
+    fold = make_folds(mids, P.V2_N_FOLDS.value, P.V2_FOLD_SEED.value)
+    err = {}
+    for form in ROLL_START:
+        parts = []
+        for f in sorted(set(fold.values())):
+            te = seg["match_id"].map(fold).eq(f).to_numpy()
+            th, _ = fit_roll_form(form, seg[~te])
+            parts.append(roll_holdout_error(form, th, seg[te]))
+        err[form] = pd.concat(parts).groupby("match_id")[["se", "nf"]].sum().loc[mids]
+    rng = np.random.default_rng(P.V2_BOOT_SEED.value)
+    boots = [rng.choice(len(mids), len(mids)) for _ in range(P.V2_BOOT_B.value)]
+
+    def rmse(e: pd.DataFrame, ix: np.ndarray) -> float:
+        return float(np.sqrt(e["se"].to_numpy()[ix].sum() / e["nf"].to_numpy()[ix].sum()))
+    rows, oom = [], {}
+    for form in ROLL_START:
+        th, _ = fit_roll_form(form, seg)
+        d = [rmse(err[form], ix) - rmse(err["E"], ix) for ix in boots]
+        lo, hi = np.quantile(d, [0.025, 0.975])
+        oom[form] = (rmse(err[form], np.arange(len(mids))), hi)
+        rows.append({"what": f"roll_form_{form}", "form": form, "theta": str(np.round(th, 6).tolist()),
+                     "n_runs": int(seg["seg"].nunique()), "n_frames": len(seg), "r_free_m": r_free,
+                     "oom_rmse_m": oom[form][0], "d_vs_E_lo": lo, "d_vs_E_hi": hi})
+    winner = select_roll_form(oom)
+    th, _ = fit_roll_form(winner, seg)
+    by = {m: g for m, g in seg.groupby("match_id")}
+    tb = []
+    for ix in boots[:P.V2_ROLL_BOOT_B.value]:
+        sb = pd.concat([by[mids[j]].assign(seg=by[mids[j]]["seg"] + 10 ** 7 * r) for r, j in enumerate(ix)])
+        tb.append(fit_roll_form(winner, sb)[0])
+    lo, hi = np.quantile(np.array(tb), [0.025, 0.975], axis=0)
+    rows.append({"what": "roll_selected", "form": winner, "theta": str(th.tolist()), "theta_lo": str(lo.tolist()),
+                 "theta_hi": str(hi.tolist()), "r_free_m": r_free, "n_runs": int(seg["seg"].nunique()),
+                 "n_frames": len(seg)})
+    return {"form": winner, "theta": [float(x) for x in th]}, rows
+
+
+ROLL_IMPLEMENTED = ("E", "C", "EC", "QC")
+
+
+def select_roll_form(oom: dict[str, tuple[float, float]]) -> str:
+    """oom[form] = (out-of-match rmse, upper 95% bound of its difference vs E). E unless other forms beat it (bound
+    below 0); then the best of those that v4.BallPath implements (roll_stop: the ball must come to rest), logged when
+    the overall best is not implemented."""
+    better = [f for f in oom if f != "E" and oom[f][1] < 0]
+    usable = [f for f in better if f in ROLL_IMPLEMENTED]
+    winner = min(usable, key=lambda f: oom[f][0]) if usable else "E"
+    if better and min(better, key=lambda f: oom[f][0]) != winner:
+        log(f"rolling law: best form {min(better, key=lambda f: oom[f][0])} is not implemented; using {winner}")
+    return winner
+
+
+def roll_fit_params(z_max: float) -> str:
+    """every setting the cached rolling-law fit depends on (the cache is refitted when any changes)."""
+    return json.dumps({"z_max": round(float(z_max), 6), "touch_q": P.V2_ROLL_TOUCH_Q.value,
+                       "trim": P.V2_ROLL_TRIM_FRAMES.value, "detected_only": P.V2_ROLL_DETECTED_ONLY.value,
+                       "min_frames": P.V2_ROLL_MIN_FRAMES.value, "v0_grid": list(P.V2_ROLL_V0_GRID.value),
+                       "boot_b": P.V2_ROLL_BOOT_B.value, "folds": [P.V2_N_FOLDS.value, P.V2_FOLD_SEED.value],
+                       "forms": list(ROLL_IMPLEMENTED)}, sort_keys=True)
+
+
+def roll_physics(z_max: float) -> tuple[dict, pd.DataFrame]:
+    """fit_roll once per cache and settings (CACHE/step3v2_roll_fit.parquet holds the form table, the selected law and
+    roll_fit_params; a cache fitted under other settings is refitted)."""
+    f = CACHE / "step3v2_roll_fit.parquet"
+    key = roll_fit_params(z_max)
+    t = pd.read_parquet(f) if f.exists() else None
+    if t is None or "params" not in t or (t["params"] != key).any():
+        _, rows = fit_roll(z_max)
+        t = pd.DataFrame(rows).assign(params=key)
+        t.to_parquet(f, index=False)
+    r = t[t["what"] == "roll_selected"].iloc[0]
+    return {"form": str(r["form"]), "theta": [float(x) for x in json.loads(r["theta"])]}, t
+
+
+def roll_speed(form: str, th: list[float] | np.ndarray, b: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """speed after t of a free ball with start speed b under `form` (0 once stopped)."""
+    if form == "E":
+        return b * np.exp(-th[0] * t)
+    if form == "C":
+        return np.maximum(b - th[0] * t, 0.0)
+    if form == "EC":
+        k, mu = th
+        return np.maximum((b + mu / k) * np.exp(-k * t) - mu / k, 0.0)
+    if form == "Q":
+        return b / (1 + th[0] * b * t)
+    c, mu = th
+    amp, w = np.sqrt(mu / c), np.sqrt(c * mu)
+    ph = np.arctan(b / amp)
+    return np.where(t < ph / w, amp * np.tan(ph - w * np.minimum(t, ph / w)), 0.0)
+
+
+def roll_stop(form: str, th: list[float] | np.ndarray, b: np.ndarray, rest_eps: float) -> tuple[np.ndarray, np.ndarray]:
+    """(time, distance) after which a free ball with start speed b has at most rest_eps metres left to roll."""
+    b = np.asarray(b, float)
+    if form == "E":
+        dist = b / th[0]
+        return np.log(np.maximum(dist / rest_eps, 1.0)) / th[0], dist
+    if form == "C":
+        t = b / th[0]
+    elif form == "EC":
+        k, mu = th
+        t = np.log1p(k * b / max(mu, EPS)) / k
+    elif form == "QC":
+        c, mu = th
+        t = np.arctan(b / np.sqrt(mu / c)) / np.sqrt(c * mu)
+    else:
+        raise NotImplementedError(form)
+    return t, roll_disp(form, th, b, t)
+
+
+def roll_start_speed(form: str, th: list[float] | np.ndarray, d: np.ndarray, T: np.ndarray) -> np.ndarray:
+    """start speed with which the free-ball law covers d in exactly T (bisection; d beyond reach in T -> the ball
+    arrives at rest: the speed whose stopping distance is d)."""
+    d, T = np.asarray(d, float), np.asarray(T, float)
+    lo, hi = np.zeros_like(d), np.maximum(d / np.maximum(T, EPS), EPS)
+    short = roll_disp(form, th, hi, T) < d
+    while short.any():
+        hi = np.where(short, 2 * hi, hi)
+        short = roll_disp(form, th, hi, T) < d
+    for _ in range(P.V2_ROLL_BISECT_ITERS.value):
+        mid = (lo + hi) / 2
+        short = roll_disp(form, th, mid, T) < d
+        lo, hi = np.where(short, mid, lo), np.where(short, hi, mid)
+    return (lo + hi) / 2
 
 
 # ============================================================================================ rows
@@ -774,6 +1110,10 @@ def ball_physics(p):
     flight, tab, d = fit_ball(p, bf, fr, rc)
     ballp = {"flight": {"ground": flight["ground"], "lofted": flight["lofted"]}, "k_decel": flight["k_decel"],
              "apex_c": flight["apex_c"]}
+    if continuation_needed(P.V4_BALL_AFTER_T.value, P.V4_FLIGHT_K.value):
+        roll, rtab = roll_physics(cls["cut_m"])
+        tab = pd.concat([tab, rtab], ignore_index=True)
+        ballp.update(bounce_h=flight["bounce_h"], bounce_z=flight["bounce_z"], roll=roll)
     return ballp, bf, cls, tab, d
 
 

@@ -94,9 +94,10 @@ def spec_of7(model, play=None, agg=None, channel=None):
         fix = None if (name == "C7free" or P.V7_KAPPA_MODE.value == "free") else SPEC7.get("kappa_fix")
         if name != "C7free" and P.V7_KAPPA_MODE.value != "free":
             assert fix is not None, "kappa_fix missing from SPEC7 (learn_spec7 not run)"
-        return {**s, "v6": {**SPEC7, "groups": tuple(P.V7_GROUPS.value[name]), "name": name, "gsr": GSR,
-                            "contest": bool(P.V7_CONTEST_JOINT.value), "kappa_fix": fix,
-                            "contest_share": P.V7_CONTEST_SHARE.value}}
+        return {**s, "ball": v4.ball_signature(),
+                "v6": {**SPEC7, "groups": tuple(P.V7_GROUPS.value[name]), "name": name, "gsr": GSR,
+                       "contest": bool(P.V7_CONTEST_JOINT.value), "kappa_fix": fix,
+                       "contest_share": P.V7_CONTEST_SHARE.value}}
     return v6.spec_of6(model, play, agg, channel)
 
 
@@ -260,11 +261,37 @@ def write_c7_outputs(p, o, ex, fits, ctx, folds):
         full_pred = fits["full_pred"]
     else:
         if "full_pred_c7" not in fits:
-            fits["full_pred_c7"] = full_pred_c(fits[("C", "full", "all")], o, ctx)
+            put_derived(fits, "full_pred_c7", full_pred_c(fits[("C", "full", "all")], o, ctx))
             v4.save_fits(fits)
         full_pred = fits["full_pred_c7"]
     p_hgb_oof(o, ex, folds, full_pred, ctx)
     v4.write_pass_outputs(p, o, to_v4_columns(ex), oof_opts, full_pred, ctx)
+
+
+DERIVED_FROM_C = ("full_pred_c7", "full_pred", "sandwich", "numeric", "power_mean6", "kprof")
+
+
+def put_derived(fits: dict, key: str, value: object) -> None:
+    """an entry computed from the C7 / v7 fits, tagged with the ball physics it was computed under."""
+    fits[key] = value
+    fits.setdefault("derived_ball", {})[key] = v4.ball_signature()
+
+
+def drop_other_physics(fits: dict) -> dict:
+    """fit-cache records of C7 / v7 models and entries derived from them (put_derived tags; untagged = v1.0 =
+    v4.V10_BALL) computed under another ball physics than v4.ball_signature() are dropped, so they are re-computed,
+    never reused."""
+    sig = v4.ball_signature()
+    tags = fits.get("derived_ball", {})
+    stale = [k for k, r in fits.items() if v4.is_fit_key(k) and (k[0] == "C" or k[0] in V7_MODELS)
+             and r["spec"].get("ball", v4.V10_BALL) != sig]
+    stale += [k for k in DERIVED_FROM_C if k in fits and tags.get(k, v4.V10_BALL) != sig]
+    if stale:
+        log(f"fit cache: {len(stale)} entries of another ball physics dropped (current {sig}): {stale[:8]}")
+        fits = {k: r for k, r in fits.items() if k not in stale}
+        fits["derived_ball"] = {k: t for k, t in tags.items() if k not in stale}
+        v4.save_fits(fits)
+    return fits
 
 
 def fit_stage(args):
@@ -308,7 +335,7 @@ def fit_stage(args):
     log("v7 learned layer constants", SPEC7)
     write_constants(spec7_rows())
     log(f"fit cache {v4.FITS_PKL}")
-    fits = v4.load_fits()
+    fits = drop_other_physics(v4.load_fits())
     bad = [k for k, r in fits.items() if v4.is_fit_key(k) and (k[0] == "C" or k[0] in V7_MODELS)
            and r["spec"].get("v6", {}).get("name") != ("C7" if k[0] == "C" else k[0])]
     bad += [k for k, r in fits.items() if v4.is_fit_key(k) and (k[0] == "C" or k[0] in V7_MODELS)
@@ -375,7 +402,7 @@ def fit_stage(args):
         return
     fC = fits[("C", "full", "all")]
     if "sandwich" not in fits:
-        fits["sandwich"] = v4.sandwich4(ex, ctx, fC)
+        put_derived(fits, "sandwich", v4.sandwich4(ex, ctx, fC))
         v4.save_fits(fits)
     for mdl in ABL:
         pr = pd.concat([fits[(mdl, "cv5", f)]["preds"]["ex_te"] for f in folds])
@@ -388,11 +415,11 @@ def fit_stage(args):
         fM = fits[("Cmax", "full", "all")]
         pm = v4.predict4(o, v4.DestLattice(), fM["par"], fM["theta"], fM["spec"], ctx, fM["pim"])
         full_pred["p_cmax_cal"] = v3.platt_apply(pm["p_raw"].to_numpy(), fM["platt"]["p_raw"])
-        fits["full_pred"] = full_pred
+        put_derived(fits, "full_pred", full_pred)
         v4.save_fits(fits)
     full_pred = fits["full_pred"]
     if "numeric" not in fits:
-        fits["numeric"] = v4.numeric_checks4(o, ex, ctx, fC)
+        put_derived(fits, "numeric", v4.numeric_checks4(o, ex, ctx, fC))
         v4.save_fits(fits)
     p_hgb_oof(o, ex, folds, full_pred, ctx)
     f4 = {k: r for k, r in fits.items() if not (v4.is_fit_key(k) and k[0] not in ("A", "B", "C", "Cmax"))}
@@ -490,8 +517,8 @@ def report7(ex, fits, ctx, folds, have, partial):
     out = v4.OUT
     if "power_mean6" not in fits:
         pm, tt = v6.power_mean6(ex, fits, ctx, folds)
-        fits["power_mean6"] = {"oof": pd.DataFrame({**{k: ex[k].to_numpy() for k in KEY + ["player_id"]},
-                                                     "C7_pm_p_cal": pm}), "tau": tt}
+        put_derived(fits, "power_mean6", {"oof": pd.DataFrame({**{k: ex[k].to_numpy() for k in KEY + ["player_id"]},
+                                                                "C7_pm_p_cal": pm}), "tau": tt})
         v4.save_fits(fits)
     fits["power_mean6"]["tau"].to_csv(out / "step3v7_power_mean_tau.csv", index=False)
     D = ex[KEY + ["player_id", "succ", "dist", "fold"] + [c for c in ex.columns if c.endswith("_p_cal")
@@ -571,7 +598,7 @@ def report7(ex, fits, ctx, folds, have, partial):
     if "kprof" not in fits:
         kp = [v6.kernel_profile(fits[("C7x", "full", "all")], ex, ctx, "log_w_lane").assign(model="C7x")] \
             if "C7x" in have else []
-        fits["kprof"] = pd.concat(kp, ignore_index=True) if kp else pd.DataFrame()
+        put_derived(fits, "kprof", pd.concat(kp, ignore_index=True) if kp else pd.DataFrame())
         v4.save_fits(fits)
     fits["kprof"].to_csv(out / "step3v7_kernel_profile.csv", index=False)
     pt = physics_table(fits, folds, have)

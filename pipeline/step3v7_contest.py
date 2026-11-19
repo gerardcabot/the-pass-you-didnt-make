@@ -158,6 +158,14 @@ def load_contest(path=NPZ, meta=META, select=True):
     return D, A
 
 
+def pitch_dims(mids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """per-row pitch length and width (m) of each row's match (the continued ball is dead once off the pitch)."""
+    from analytics_cup.loaders import load_match
+    geo = {m: load_match(int(m)) for m in np.unique(mids)}
+    return (np.array([geo[m]["pitch_length"] for m in mids], float),
+            np.array([geo[m]["pitch_width"] for m in mids], float))
+
+
 def contest_R(D, A, mask=None):
     """simulate4 rows of the contests (one row = one contest, destination = the contest point at time T)."""
     m = np.ones(len(D), bool) if mask is None else np.asarray(mask, bool)
@@ -166,6 +174,7 @@ def contest_R(D, A, mask=None):
          "g_ok": A["ok"][m].astype(f32), "T": D["T"].to_numpy(f32)[m], "traj": D["lofted"].to_numpy(np.int8)[m],
          "tx": D["tx"].to_numpy(f32)[m], "ty": D["ty"].to_numpy(f32)[m], "bx": D["bx"].to_numpy(f32)[m],
          "by": D["by"].to_numpy(f32)[m]}
+    R["pitch_L"], R["pitch_W"] = pitch_dims(D["match_id"].to_numpy()[m])
     R["opt"] = np.arange(int(m.sum()))
     return R, D["y"].to_numpy(float)[m]
 
@@ -434,7 +443,7 @@ def stage_test():
     """Synthetic: one attacker and one defender at the same distance from a ball that is already there (T -> 0),
     standing still, ground -> P_att = 1 / (1 + kappa) for any t_react / v_max / sigma (hazard-share identity)."""
     import step3v4_pass_success as v4
-    ballp = {"k_decel": 0.0, "apex_c": 1.0}
+    ballp = {"k_decel": 0.0, "apex_c": 1.0, "bounce_h": 1.0, "bounce_z": 0.0, "roll": {"form": "E", "theta": [1.0]}}
     play = {"mode": "single", "all": (np.array([0.0, 10.0]), np.array([1.0, 1.0]))}
     n = 5
     rng = np.random.default_rng(0)
@@ -444,7 +453,7 @@ def stage_test():
          "g_att": np.array([[True, False]] * n), "g_ok": np.ones((n, 2), np.float32),
          "T": np.full(n, 1e-3, np.float32), "traj": np.zeros(n, np.int8), "tx": np.zeros(n, np.float32),
          "ty": np.zeros(n, np.float32), "bx": np.zeros(n, np.float32), "by": np.zeros(n, np.float32),
-         "opt": np.arange(n)}
+         "pitch_L": np.full(n, 105.0), "pitch_W": np.full(n, 68.0), "opt": np.arange(n)}
     worst = 0.0
     for kap in [0.3, 0.77, 1.0, 3.1]:
         par = dict(t_react=0.3, v_max=5.0, sigma=0.3, lambda_att=4.0, kappa_def=kap)

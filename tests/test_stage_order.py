@@ -83,8 +83,17 @@ def test_fast_paths_never_point_at_the_real_outputs():
     assert run_all.resolve(f"{run_all.C}/step3v8_v7slim.pkl") == run_all.ROOT / "outputs" / "cache" / "step3v8_v7slim.pkl"
 
 
+def test_declared_outputs_follow_output_dir(tmp_path, monkeypatch):
+    from analytics_cup import config
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path)
+    assert run_all.resolve(f"{run_all.C}/step3v7_fits.pkl") == tmp_path / "cache" / "step3v7_fits.pkl"
+    assert run_all.resolve(f"{run_all.C}/step3v7_fits.pkl", fast=True) == run_all.FAST_OUT / "cache" / "step3v7_fits.pkl"
+
+
 def test_from_scratch_is_not_skipped_by_tracked_outputs(tmp_path, monkeypatch):
+    from analytics_cup import config
     monkeypatch.setattr(run_all, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path / "outputs")
     up, c = run_all.cmd("a.py", outs=["outputs/a.csv"]), run_all.cmd("b.py", outs=["outputs/b.csv"])
     (tmp_path / "outputs").mkdir()
     (tmp_path / "outputs" / "b.csv").write_text("tracked")
