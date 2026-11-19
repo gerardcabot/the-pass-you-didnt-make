@@ -2101,6 +2101,14 @@ def _passer_state_match(args):
     return pd.DataFrame(rows, columns=KEY + ["vin_x", "vin_y", "disp_x", "disp_y"])
 
 
+def incoming_angle(ang: np.ndarray, vin_x: pd.Series | np.ndarray, vin_y: pd.Series | np.ndarray) -> np.ndarray:
+    """|angle between the pass and the incoming ball| (0 = continue the ball's path); NaN when the incoming velocity is
+    0 (a still ball has no direction) or missing."""
+    vx, vy = np.asarray(vin_x, float), np.asarray(vin_y, float)
+    th = np.abs(wrap(np.asarray(ang, float) - np.arctan2(vy, vx)))
+    return np.where(np.hypot(vx, vy) > 0, th, np.nan)
+
+
 def avail_frame(p, o, PA):
     """Per option: pass direction relative to the incoming ball, the passer velocity and the possession displacement,
     and the passer state (one-touch, speed, pressure, possession duration). Geometry and passer state only."""
@@ -2117,7 +2125,7 @@ def avail_frame(p, o, PA):
         pp.drop(columns="pidx"), on=KEY)
     dx, dy = f["x"] - f["bx"], f["y"] - f["by"]
     ang = np.arctan2(dy, dx)
-    f["th_in"] = np.abs(wrap(ang - np.arctan2(f["vin_y"], f["vin_x"])))      # 0 = continue the ball's path
+    f["th_in"] = incoming_angle(ang, f["vin_x"], f["vin_y"])
     f["th_v"] = np.abs(wrap(ang - np.arctan2(f["pvy"], f["pvx"])))           # 0 = where the passer is moving
     f["th_disp"] = np.abs(wrap(ang - np.arctan2(f["disp_y"], f["disp_x"])))
     f["in_speed"] = np.hypot(f["vin_x"], f["vin_y"])

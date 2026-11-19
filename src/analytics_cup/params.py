@@ -30,11 +30,57 @@ TAGS = ("LEARNED", "REGLA", "GEOMETRY", "TABLE_ONLY", "NUMERIC")
 # ============================================================================================ geometry
 TRACKING_FPS = Param(10, "GEOMETRY", "SkillCorner broadcast tracking is 10 fps (also in config.TRACKING_FPS)")
 PITCH_THIRD_FRACTION = Param(1 / 3, "GEOMETRY", "pitch thirds are L/3 of each match's real pitch_length")
+TRACKING_COORD_STEP = Param(None, "LEARNED",
+                            "quantisation step of the tracking coordinates (SkillCorner writes 2 decimals: 0.01 m), "
+                            "learned per match by tracking.coordinate_step = smallest gap between distinct ball "
+                            "coordinates; check (raises): every coordinate is a multiple of the step within the float64 "
+                            "rounding bound of the parse. Used by block D: an incoming velocity whose implied displacement "
+                            "over the filter window is below step / 2 is set to 0 and its direction is undefined (th_in "
+                            "NaN, the existing missing-direction path; step3v5_frame.incoming_velocity). 11-19 inputs: "
+                            "step 0.01 m on all 20 matches, 1 pass affected (1996436 8_681: the ball stops at the last "
+                            "window frame, filter output 1.6e-15 m/s on v1.0, 1.1e-16 on 11-19, whose angle moved f by "
+                            "up to 0.37); the smallest other speed is 0.05 m/s = one step over the window")
 
 
 def third_x(pitch_length: float) -> float:
     """|x| of the boundary between the middle third and the other thirds (coordinates centred on the pitch)."""
     return pitch_length * PITCH_THIRD_FRACTION.value / 2
+
+
+# ============================================================================================ model selection (all steps)
+SELECTION_ENV = Param("AC_SELECTION_RULE", "NUMERIC", "environment variable that selects SELECTION_RULE for a "
+                                                      "sensitivity run (READY_robust_selection.md); unset = the value below")
+SELECTION_RULES = Param(("one_se", "argmin"), "NUMERIC", "accepted values of SELECTION_RULE (checked at import)")
+SELECTION_RULE = Param(os.environ.get(SELECTION_ENV.value, "one_se"), "REGLA",
+                       "rule of every grid selection scored by inner cross-validation in the final chain (step 4 "
+                       "kernel / HGB / zone / press radius, motion HGB, step 3 v9 turn-model order, orientation "
+                       "config): 'one_se' = the simplest candidate (SELECTION_SIMPLER) whose mean CV loss exceeds the "
+                       "best candidate's by at most one standard error of their PAIRED per-fold difference "
+                       "(analytics_cup.selection.select; folds = whole matches or time blocks, scored by every "
+                       "candidate, so the fold difficulty shared by all candidates cancels; one-SE rule of Hastie, "
+                       "Tibshirani & Friedman 2009 ESL 2nd ed. sec. 7.10 and Breiman et al. 1984 CART sec. 3.4.3). With "
+                       "fewer than three folds (step 3 v9: two pose matches) the paired SE has < 2 degrees of freedom "
+                       "and the argmin is kept. Adopted 19-11-2026 after the 11-19 from-raw run: plain argmin flipped "
+                       "between candidates 0.01-0.3% apart under 1-ulp BLAS noise (v3fit fold 3 radius 5 -> 2, motion "
+                       "fold 2 d_perp leaves 15 -> 7). 'argmin' = v1.0 (sensitivity)")
+if SELECTION_RULE.value not in SELECTION_RULES.value:
+    raise ValueError(f"{SELECTION_ENV.value}={SELECTION_RULE.value!r} is not one of {SELECTION_RULES.value}")
+SELECTION_SIMPLER = Param(dict(
+    hgb=(("max_leaf_nodes", "smaller"), ("min_samples_leaf", "larger")),
+    kernel_h=((None, "larger"),),
+    zone_grid=((0, "smaller"),),
+    zone_smooth_h=((None, "larger"),),
+    press_r=((None, "smaller"),),
+    turn_speed_bins=((None, "smaller"),),
+    orient=((2, "smaller"), (1, ("attack", "ball")))), "REGLA",
+    "simplicity order of each grid, compared lexicographically, ties broken by the lower CV loss; (key, direction): key "
+    "None = the candidate itself, a name = dict field, an int = tuple position; direction 'smaller' / 'larger' = which "
+    "value is simpler, a tuple = values from simplest to most complex. hgb: fewer leaves, then larger leaves (more "
+    "regularisation); kernel_h / zone_smooth_h: wider smoothing; zone_grid: fewer cells (nx = 2 ny on every candidate); "
+    "press_r: smaller radius, because as r -> 0 press_n_r and n_def_cone_r are 0 on every state and the model reduces "
+    "to the nested one without them (share of zeros by radius in READY_robust_selection.md); turn_speed_bins: fewer "
+    "speed bins (k = 0 is the speed-free model); orient: fewer leaves, then the attack frame (2 fewer features than "
+    "the ball frame); the history window W has no complexity order (one feature either way), so it is not ordered")
 
 
 # ============================================================================================ step 1
@@ -600,9 +646,12 @@ STEP4_HGB_DEFAULT = Param(dict(max_leaf_nodes=15, min_samples_leaf=20), "REGLA",
                           "hyper-parameters used only while the bandwidth and the A2 window are being chosen (two-stage "
                           "inner CV, declared CV design)")
 STEP4_HGB_LR = Param(0.1, "REGLA", "learning rate; with early stopping it trades speed for resolution only")
-STEP4_HGB_MAX_ITER = Param(1000, "NUMERIC", "boosting-iteration cap; the number of iterations is LEARNED by early stopping")
+STEP4_HGB_MAX_ITER = Param(1000, "NUMERIC", "boosting-iteration cap; the number of iterations is LEARNED by early stopping. "
+                                            "Check (step4_value.check_stopped raises): every early stop of the final-chain "
+                                            "fits happens before the cap (11-19 run: V / V3 / alt / A2 stop at 45-169)")
 STEP4_HGB_ES = Param(dict(validation_fraction=0.1, n_iter_no_change=30), "NUMERIC",
-                     "early-stopping split and patience (row-wise split inside the training set: declared)")
+                     "early-stopping split and patience (row-wise split inside the training set: declared); the motion "
+                     "HGB uses held-out inner folds instead (STEP4_MOTION_ITERATIONS, STEP4_MOTION_ES_PATIENCE)")
 STEP4_ZONE_GRIDS = Param(((4, 2), (6, 3), (8, 4), (10, 5), (12, 6), (16, 8), (20, 10), (26, 13)), "REGLA",
                          "(nx over the length, ny over |y|) zone-grid candidates; resolution LEARNED by inner CV")
 STEP4_ZONE_SMOOTH_H = Param((1.5, 2.5, 4.0, 6.0, 9.0, 14.0), "REGLA",
@@ -655,6 +704,30 @@ STEP4_MOTION_T_MAX = Param("max dest_T over all step 3 options", "REGLA",
                            "training horizon restricted to the support of the hypothetical T (data-derived bound)")
 STEP4_MOTION_HGB_GRID = Param(dict(max_leaf_nodes=(7, 15, 31), min_samples_leaf=(100,)), "REGLA",
                               "motion HGB grid (inner CV); first grid (15, 31, 63) put 3 of 4 targets at the lower edge on fold 0, so shifted down")
+STEP4_MOTION_ITERATIONS = Param("mean held-out inner-CV curve", "REGLA",
+                                 "number of boosting iterations of the motion HGB, adopted 19-11-2026: each inner-CV "
+                                 "fit is scored at every iteration on its held-out inner fold (whole matches, "
+                                 "step4_value.inner_cv_curves; folds that stop early are continued to the longest fit); each "
+                                 "grid point takes the iteration count with the lowest fold-weighted mean held-out MSE "
+                                 "(early stopping decided out of match) and is scored nested (each fold at the count the "
+                                 "other folds chose, step4_value.nested_curve_score), which also feeds the HGB-vs-OLS "
+                                 "choice; the grid point is chosen by SELECTION_RULE, the final fit uses that count "
+                                 "without early stopping. v1.0 stopped on a row-wise 10% split: rows of one pass share its geometry, so "
+                                 "the split leaks (validation MSE 0.87-1.14 vs out-of-match 2.1-3.0, fold 2, 15 leaves) "
+                                 "and never stopped before the 1000 cap (19 of 20 final fits at the cap, 11-19 run); "
+                                 "letting it decide (cap 20000) stops at 1229-3999 iterations and RAISES the out-of-match "
+                                 "MSE (ve_perp +1.7%, d_perp +0.5%) while the out-of-match optimum lies at 648-1723 "
+                                 "(READY_robust_selection.md)")
+STEP4_MOTION_ES_PATIENCE = Param(1000, "NUMERIC",
+                                 "iterations an inner-CV motion fit runs past its best held-out score before it stops "
+                                 "(only shortens the fits). Check (step4_value.pick_motion raises): every mean curve is "
+                                 "observed this many iterations past its minimum; 500 left a mean curve still falling at "
+                                 "the shortest fit once (7 leaves, d_perp fold 2, ulp-perturbed inputs)")
+STEP4_MOTION_HGB_MAX_ITER = Param(10000, "NUMERIC",
+                                  "boosting-iteration cap of the motion HGB; the iterations are chosen on the held-out "
+                                  "curves (STEP4_MOTION_ITERATIONS). Check (step4_value.check_stopped raises): every "
+                                  "inner fit stops before the cap. 10000 = 2.5 x the latest stop measured even with the "
+                                  "leaky row-wise split (3999)")
 STEP4_MOTION_CHOICE = Param("per target and fold: HGB vs per-role parametric OLS, lower inner-CV MSE", "REGLA",
                             "model-class choice rule (pre-registered)")
 STEP4_MOTION_PARAM_BASIS = Param("d: T, T^2, v_par T, v_perp T, T log1p(d_dest), T log1p(d_path), T lofted, T rank; "
@@ -1020,7 +1093,7 @@ ORIENT_W_GRID = Param((0.5, 1.0, 2.0), "REGLA", "causal history window grid (s);
 ORIENT_FRAME_GRID = Param(("attack", "ball"), "REGLA", "canonical frame grid; LEARNED by inner CV")
 ORIENT_HGB_LEAVES = Param((15, 63), "REGLA", "HGB max_leaf_nodes grid; LEARNED by inner CV")
 ORIENT_HGB_LR = Param(0.1, "REGLA", "HGB learning rate (early stopping chooses the number of trees)")
-ORIENT_HGB_MAXITER = Param(400, "NUMERIC", "HGB max_iter cap; check: early stopping ends below the cap (logged)")
+ORIENT_HGB_MAXITER = Param(400, "REGLA", "number of boosting iterations of the orientation HGB, a fixed count (early stopping off since 19-11-2026: its row-wise split of autocorrelated 10-fps frames never stopped, 4000 of 4000 iterations on the 11-19 inputs). Measured leave-one-match-out mean |error| with that split (train 1996435, test 1925299, cfg (2.0, ball, 63)): 18.80 / 18.73 / 18.73 / 18.79 / 18.87 / 18.95 deg at 100 / 200 / 400 / 1000 / 2000 / 4000 iterations, so 400 sits at the out-of-match optimum; sensitivity: the cv stage logs the x2.5 refit (READY_robust_selection.md)")
 ORIENT_INNER_BLOCKS = Param(3, "REGLA", "inner CV: contiguous time blocks of the training data")
 ORIENT_TB_BLOCKS = Param(5, "REGLA", "outer time-blocked CV within each match: contiguous blocks")
 ORIENT_INNER_SUB = Param(80_000, "NUMERIC", "rows subsampled for the inner grid search (memory/time); check: chosen "
@@ -1530,7 +1603,9 @@ FAST_SKIP_STAGES = Param(("video",), "NUMERIC", "run_all.py stages not run in fa
 FAST_OVERRIDES = Param(dict(V2_N_FOLDS=3, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MAXITER_FOLD=10, V3_MAXITER_FULL=20,
                             V3_MAXITER_FOLD=10, V3_BOOT_B=2, V3_BOOT_MAXITER=5, V3_MU_BOOT_B=2, V4_MAXITER_FULL=20,
                             V4_MAXITER_FOLD=10, V4_MAXITER_ITER=10, V6_INNER_MAXITER=50, V6_BOOT_B=20,
-                            V8_SURF_BOOT_B=20, STEP4_HGB_MAX_ITER=50, STEP4_BOOT_B=20, STEP5_BOOT_B=20,
+                            V8_SURF_BOOT_B=20, STEP4_HGB_MAX_ITER=50, STEP4_MOTION_HGB_MAX_ITER=50, STEP4_MOTION_ES_PATIENCE=10,
+                            STEP4_BOOT_B=20,
+                            STEP5_BOOT_B=20,
                             STEP5_V3_FEAS_MAXITER=200, ORIENT_HGB_MAXITER=50, ORIENT_BOOT_B=20,
                             ORIENT_SPREAD_MAXITER=300, STEP4_ALT_XG_MAXITER=200, STEP5_V7_REPS=10,
                             STEP3_V9_M_DRAWS=64, STEP3_V9_BOOT_B=20, STEP5_PROFILE_SIM_REPS=20,

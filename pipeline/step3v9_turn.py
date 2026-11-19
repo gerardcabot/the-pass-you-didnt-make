@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from analytics_cup.selection import CvScore, cv_score, select, simplicity
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "src"))
@@ -166,6 +168,13 @@ def crps_rows(model, D):
     return cr, pit
 
 
+def choose_k(S: pd.DataFrame) -> tuple[int, dict[int, CvScore]]:
+    """Speed-bin count k by SELECTION_RULE over the leave-one-pose-match-out CRPS (mean weighted by rows, SE across
+    the held-out matches); simpler = fewer bins (SELECTION_SIMPLER['turn_speed_bins'])."""
+    sc = {int(k): cv_score(g["crps"].to_numpy(float), g["rows"].to_numpy(float)) for k, g in S.groupby("k")}
+    return int(select(sc, simplicity("turn_speed_bins"))), sc
+
+
 def stage_learn(_a):
     parts = [pose_rows(m) for m in POSE]
     D = pd.concat([p[0] for p in parts], ignore_index=True)
@@ -181,9 +190,10 @@ def stage_learn(_a):
             keep[(te, k)] = (cr, pit)
             sc.append({"test": te, "model": "M0" if k == 0 else f"M{k}", "k": k, "rows": len(Dt), "crps": cr.mean()})
     S = pd.DataFrame(sc)
-    pooled = S.groupby("k").apply(lambda g: np.average(g["crps"], weights=g["rows"]), include_groups=False)
-    kbest = int(pooled.idxmin())
-    S["pooled_crps"] = S["k"].map(pooled)
+    kbest, pooled = choose_k(S)
+    S["pooled_crps"] = S["k"].map({k: v.mean for k, v in pooled.items()})
+    S["pooled_crps_se"] = S["k"].map({k: v.se for k, v in pooled.items()})
+    S["selection_rule"] = P.SELECTION_RULE.value
     S["chosen"] = S["k"] == kbest
     S.to_csv(OUT / "step3v9_learn_select.csv", index=False)
     log("LOMO CRPS:\n" + S.to_string(index=False), f"\nchosen k = {kbest}")

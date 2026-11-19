@@ -264,26 +264,70 @@ def label(c: Cmd) -> str:
     return " ".join([f"{k}={v}" for k, v in c["env"].items()] + [f"pipeline/{c['script']}"] + c["args"])
 
 
-def stamp_path(c: Cmd, fast: bool = False) -> Path:
-    key = hashlib.sha1(label(c).encode("utf-8")).hexdigest()[:16]
-    return resolve(f"{C}/{STAMP_SUBDIR}/{key}.json", fast)
+CODE_PATHS = ("run_all.py", "pipeline", "src", "tools")
+Settings = dict[str, str]
 
 
-def write_stamp(c: Cmd, fast: bool = False) -> None:
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    sp = stamp_path(c, fast)
+def git(*args: str) -> str:
+    r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
+
+
+def code_state() -> Settings:
+    """git HEAD and a hash of the uncommitted code (tracked diff + untracked files under CODE_PATHS; '' = clean)."""
+    h = hashlib.sha1(git("diff", "HEAD", "--", *CODE_PATHS).encode("utf-8"))
+    untracked = [f for f in git("ls-files", "--others", "--exclude-standard", "--", *CODE_PATHS).splitlines()
+                 if f.endswith(".py")]
+    for f in sorted(untracked):
+        h.update(f.encode("utf-8") + (ROOT / f).read_bytes())
+    dirty = bool(git("status", "--porcelain", "--", *CODE_PATHS).strip())
+    return {"git_head": git("rev-parse", "HEAD").strip(), "code_diff": h.hexdigest()[:16] if dirty else ""}
+
+
+def run_settings(env: dict[str, str]) -> Settings:
+    """Everything besides the command line that changes a command's results: the effective SELECTION_RULE and
+    V4_BALL_AFTER_T, every other AC_* switch in the stage environment, and the code state."""
+    own = (P.SELECTION_ENV.value, P.BALL_ENV.value)
+    return {"SELECTION_RULE": P.SELECTION_RULE.value, "V4_BALL_AFTER_T": P.V4_BALL_AFTER_T.value,
+            **{k: v for k, v in sorted(env.items()) if k.startswith("AC_") and k not in own}, **code_state()}
+
+
+_SETTINGS: list[Settings] = []
+
+
+def current_settings() -> Settings:
+    if not _SETTINGS:
+        _SETTINGS.append(run_settings(stage_env(dict(os.environ), False)))
+    return _SETTINGS[0]
+
+
+def stamp_key(c: Cmd, settings: Settings) -> str:
+    return hashlib.sha1((label(c) + "\n" + json.dumps(settings, sort_keys=True)).encode("utf-8")).hexdigest()[:16]
+
+
+def stamp_path(c: Cmd, fast: bool = False, settings: Settings | None = None) -> Path:
+    return resolve(f"{C}/{STAMP_SUBDIR}/{stamp_key(c, settings or current_settings())}.json", fast)
+
+
+def write_stamp(c: Cmd, fast: bool = False, settings: Settings | None = None) -> None:
+    settings = settings or current_settings()
+    sp = stamp_path(c, fast, settings)
     sp.parent.mkdir(parents=True, exist_ok=True)
-    sp.write_text(json.dumps({"command": label(c), "finished": time.strftime("%Y-%m-%d %H:%M:%S"), "git_head": head,
-                              "fast": fast}, indent=1), encoding="utf-8")
+    sp.write_text(json.dumps({"command": label(c), "finished": time.strftime("%Y-%m-%d %H:%M:%S"),
+                              "git_head": settings.get("git_head", ""), "fast": fast, "settings": settings}, indent=1),
+                  encoding="utf-8")
 
 
-def is_done(c: Cmd, upstream: list[Cmd], fast: bool = False) -> bool:
-    """Up to date: own stamp present, declared outputs present, and no upstream stamp newer than the own stamp."""
-    sp = stamp_path(c, fast)
+def is_done(c: Cmd, upstream: list[Cmd], fast: bool = False, settings: Settings | None = None) -> bool:
+    """Up to date: own stamp under the same settings (switches + code state) present, declared outputs present, and no
+    upstream stamp newer than the own stamp."""
+    settings = settings or current_settings()
+    sp = stamp_path(c, fast, settings)
     if not sp.exists() or not all(resolve(p, fast).exists() for p in c["outs"]):
         return False
     t = sp.stat().st_mtime
-    return all(not stamp_path(u, fast).exists() or stamp_path(u, fast).stat().st_mtime <= t for u in upstream)
+    return all(not stamp_path(u, fast, settings).exists() or stamp_path(u, fast, settings).stat().st_mtime <= t
+               for u in upstream)
 
 
 def module_name(c: Cmd) -> str:
@@ -308,6 +352,7 @@ def main() -> None:
         sys.exit(f"unknown stage(s) {bad}; choose from {NAMES}")
     py = sys.executable
     env = stage_env(dict(os.environ), a.fast)
+    settings = run_settings(env)
     stages = STAGES
     if a.fast:
         os.environ["POSE_DERIVED_DIR"] = env["POSE_DERIVED_DIR"]
@@ -335,7 +380,7 @@ def main() -> None:
                 todo = True
             else:
                 args = c["args"]
-                todo = a.force or not is_done(c, upstream, a.fast)
+                todo = a.force or not is_done(c, upstream, a.fast, settings)
             line = " ".join([f"{k}={v}" for k, v in c["env"].items()] + [f"pipeline/{c['script']}"] + args)
             t_ = f"~{c['minutes']} min" if c["minutes"] else "~? min"
             if a.from_cache:
@@ -366,7 +411,7 @@ def main() -> None:
             miss = [p for p in c["outs"] if not resolve(p, a.fast).exists()]
             if miss:
                 sys.exit(f"command finished but declared outputs are missing: {miss}")
-            write_stamp(c, a.fast)
+            write_stamp(c, a.fast, settings)
     print(f"\n{n_run} to run, {n_skip} skipped" + (f"; ran {total / 60:.1f} min" if n_run and not a.dry_run else "")
           + (f"; wall {(time.time() - t_start) / 60:.1f} min" if a.fast and not a.dry_run else ""))
     if fails:

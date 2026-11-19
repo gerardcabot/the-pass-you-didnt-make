@@ -1,18 +1,33 @@
-"""Compare the outputs of the final chain with the v1.0 reference outputs (STEP 0.3 Level 1 / Level 2).
+"""Compare the outputs of the final chain with another tree: the v1.0 reference (a reported diff) or another chain run
+(a reproducibility check).
 
-    python tools/compare_v1.py --level exact                 # same-input re-run: exact (bytes / values) checks
-    python tools/compare_v1.py --level raw                   # from-raw run: tolerances of READY_step0_3.md
+    python tools/compare_v1.py --level raw                   # this run (OUTPUT_DIR) vs v1.0: report the differences
+    python tools/compare_v1.py --ref <run A> --new <run B> --runs --level exact --require
+                                                             # two runs of the same commit must match exactly
     python tools/compare_v1.py --only step4_final,step5v9    # a subset of the checks
-    python tools/compare_v1.py --ref <dir> --new <dir>       # default ref football/football-project/outputs, new outputs
 
-Each check reads a file of both trees, aligns rows on its keys and compares the named columns. A missing file in the
-new tree is reported as MISSING (not run) and does not fail; --require makes it fail. Exit code 1 if any check fails.
-Tolerances: params.py COMPARE_V1_* (exact level: CI bounds of the profile table only, measured across numpy versions).
+The new tree defaults to OUTPUT_DIR (src/analytics_cup/config.py: environment / .env, else <repo>/outputs). Every new
+file must be a chain output: run_all.py's stamp of the command that produces it must exist in the same tree and be no
+older than the file. Git-tracked report files in outputs/ carry no stamp, so they are never compared as if a run had
+made them (NO STAMP). With --runs the reference is a chain run too: its files need fresh stamps and both stamps must
+record the same settings (git HEAD, hash of uncommitted code, SELECTION_RULE, V4_BALL_AFTER_T, other AC_* switches),
+otherwise the comparison is not a reproducibility check (CODE DIFFERS).
+
+Levels. exact: any difference fails (re-runs of one commit on one machine; tolerances COMPARE_V1_*: the profile CI
+bounds and the NN / logistic-fit columns measured across library versions). raw: differences are reported (OK within
+COMPARE_V1_RAW_ATOL, DIFF beyond) and never fail: v2 changes the model on purpose (one-SE selection, still ball,
+iteration cap), so v1.0 is a reference, not a target. A missing new file is MISSING and fails only with --require; NO
+STAMP and CODE DIFFERS always fail. Exit code 1 if anything fails.
 """
 import argparse
+import importlib.util
+import json
 import sys
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -59,8 +74,8 @@ CHECKS = [
     Check("crit3", "step5_v9_crit3.csv", [], text=True),
     Check("crit3c_v4", "step5_v9_crit3c_v4.csv", [], text=True),
     Check("main_v4v5", "step5_v9_main_v4v5.csv", [], text=True),
-    Check("profile_scores", "cache/profile_pass_scores_v9.parquet", KEY2, ["Dturn", "Dv5", "O5turn", "exec_turn"], atol={"O5turn": P.COMPARE_V1_FIT_ATOL.value},
-          raw_atol=1e-3),
+    Check("profile_scores", "cache/profile_pass_scores_v9.parquet", KEY2, ["Dturn", "Dv5", "O5turn", "exec_turn"],
+          atol={"O5turn": P.COMPARE_V1_FIT_ATOL.value}, raw_atol=1e-3),
     Check("profile_ci_sim", "profile_ci_coverage_sim.csv", [], text=True),
     Check("profiles", "profiles/profiles_Dturn.csv", ["passer_id"], exact=False),
     Check("profiles_pct", "profiles/profiles_Dturn_percentile.csv", ["passer_id"], exact=False),
@@ -134,7 +149,52 @@ def compare_profiles(c: Check, a: pd.DataFrame, b: pd.DataFrame) -> tuple[bool, 
     return ok, "; ".join(msgs) or f"{len(a)} players: ids, eligibility, ranks exact; estimates / CIs within rtol"
 
 
-def run(ref: Path, new: Path, level: str, only: set[str] | None, require: bool) -> int:
+@cache
+def run_all() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("run_all", ROOT / "run_all.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def producer(path: str) -> dict[str, Any]:
+    """The last command of run_all.STAGES that declares <outputs>/<path>: the one whose file stands after a run."""
+    ra = run_all()
+    target = f"{ra.O}/{path}"
+    return [c for _, cs in ra.STAGES for c in cs if target in c["outs"]][-1]
+
+
+def provenance(tree: Path, path: str) -> dict[str, str] | None:
+    """Settings (code state + result switches, run_all.run_settings) of the newest run_all stamp of the command that
+    produces tree/path, or None when the file is not a chain output of that tree (no stamp, or the file was written
+    after its command finished). Stamps written before the settings existed give {} (unknown)."""
+    ra = run_all()
+    cmd = ra.label(producer(path))
+    stamps = []
+    for sp in (tree / "cache" / ra.STAMP_SUBDIR).glob("*.json"):
+        d = json.loads(sp.read_text(encoding="utf-8"))
+        if d.get("command") == cmd:
+            stamps.append((sp.stat().st_mtime, d))
+    if not stamps:
+        return None
+    t, d = max(stamps, key=lambda x: x[0])
+    return None if t < (tree / path).stat().st_mtime else dict(d.get("settings", {}))
+
+
+def compare_check(c: Check, fa: Path, fb: Path, level: str) -> tuple[bool, str]:
+    if c.text and level == "exact":
+        ok = fa.read_bytes().replace(b"\r\n", b"\n") == fb.read_bytes().replace(b"\r\n", b"\n")
+        return ok, "byte-identical (line endings normalised)" if ok else "bytes differ"
+    if fa.suffix == ".csv":
+        a, b = pd.read_csv(fa), pd.read_csv(fb)
+        if c.name.startswith("profiles"):
+            return compare_profiles(c, a, b)
+        return compare_frames(Check(c.name, c.path, c.keys, c.cols, False, 0.0, P.COMPARE_V1_RAW_ATOL.value), a, b,
+                              level)
+    return compare_frames(c, pd.read_parquet(fa), pd.read_parquet(fb), level)
+
+
+def run(ref: Path, new: Path, level: str, only: set[str] | None, require: bool, ref_is_run: bool = False) -> int:
     fails = 0
     for c in CHECKS:
         if only and c.name not in only:
@@ -147,33 +207,40 @@ def run(ref: Path, new: Path, level: str, only: set[str] | None, require: bool) 
             print(f"[MISSING] {c.name}: {fb}")
             fails += int(require)
             continue
-        if c.text and level == "exact":
-            ok = fa.read_bytes().replace(b"\r\n", b"\n") == fb.read_bytes().replace(b"\r\n", b"\n")
-            msg = "byte-identical (line endings normalised: v1.0 ran on Windows)" if ok else "bytes differ"
-        elif fa.suffix == ".csv":
-            a, b = pd.read_csv(fa), pd.read_csv(fb)
-            ok, msg = (compare_profiles(c, a, b) if c.name.startswith("profiles") else
-                       compare_frames(Check(c.name, c.path, c.keys, c.cols, False, 0.0, P.COMPARE_V1_RAW_ATOL.value),
-                                      a, b, level))
-        else:
-            a, b = pd.read_parquet(fa), pd.read_parquet(fb)
-            ok, msg = compare_frames(c, a, b, level)
-        fails += int(not ok)
-        print(f"[{'OK' if ok else 'FAIL':7s}] {c.name}: {msg}")
-    print(f"{fails} failure(s)")
+        set_b = provenance(new, c.path)
+        set_a = provenance(ref, c.path) if ref_is_run else None
+        if set_b is None or (ref_is_run and set_a is None):
+            print(f"[NO STAMP] {c.name}: {fb if set_b is None else fa} is not covered by a fresh run_all stamp")
+            fails += 1
+            continue
+        if ref_is_run and (not set_a or set_a != set_b):
+            diff = sorted(k for k in set(set_a) | set(set_b) if set_a.get(k) != set_b.get(k)) or ["unknown settings"]
+            print(f"[CODE DIFFERS] {c.name}: code state / switches differ: {diff}")
+            fails += 1
+            continue
+        ok, msg = compare_check(c, fa, fb, level)
+        fails += int(not ok and level == "exact")
+        print(f"[{'OK' if ok else 'DIFF':7s}] {c.name}: {msg}")
+    print(f"{fails} failure(s)" + (" (raw level: value differences are reported, not failures)" if level == "raw" else ""))
     return int(fails > 0)
+
+
+def default_new() -> Path:
+    from analytics_cup.config import OUTPUT_DIR
+    return OUTPUT_DIR
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ref", type=Path, default=ROOT / P.COMPARE_V1_REF_DIR.value)
-    ap.add_argument("--new", type=Path, default=ROOT / "outputs")
-    ap.add_argument("--level", choices=("exact", "raw"), default="exact")
+    ap.add_argument("--new", type=Path, default=None, help="default: OUTPUT_DIR of this environment")
+    ap.add_argument("--runs", action="store_true", help="the reference is a chain run too (fresh stamps, same git HEAD)")
+    ap.add_argument("--level", choices=("exact", "raw"), default="raw")
     ap.add_argument("--only", default="", help="comma-separated check names")
     ap.add_argument("--require", action="store_true", help="a missing new file is a failure")
     a = ap.parse_args()
     only = {s.strip() for s in a.only.split(",") if s.strip()} or None
-    sys.exit(run(a.ref, a.new, a.level, only, a.require))
+    sys.exit(run(a.ref, a.new or default_new(), a.level, only, a.require, a.runs))
 
 
 if __name__ == "__main__":

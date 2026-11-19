@@ -34,11 +34,14 @@ import os
 import pickle
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+
+from analytics_cup.selection import CvScore, cv_score, select, simplicity
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -330,23 +333,91 @@ class StratifiableHGBClassifier(HistGradientBoostingClassifier):
 
 def hgb(kind, seed, **kw):
     cls = HistGradientBoostingRegressor if kind == "reg" else StratifiableHGBClassifier
-    return cls(learning_rate=P.STEP4_HGB_LR.value, max_iter=P.STEP4_HGB_MAX_ITER.value, early_stopping=True,
-               random_state=seed, **P.STEP4_HGB_ES.value, **kw)
+    return cls(**{**dict(learning_rate=P.STEP4_HGB_LR.value, max_iter=P.STEP4_HGB_MAX_ITER.value, early_stopping=True,
+                         random_state=seed, **P.STEP4_HGB_ES.value), **kw})
 
 
-def inner_cv_score(kind, X, y, g, hp, seed, w=None):
-    """Mean inner-CV loss (MSE for reg, multinomial log-loss for clf) over leave-one-group-out of the training set."""
+def check_stopped(m: HistGradientBoostingRegressor | HistGradientBoostingClassifier
+                  ) -> HistGradientBoostingRegressor | HistGradientBoostingClassifier:
+    """Check of STEP4_HGB_MAX_ITER: a model fitted with early stopping must stop before the cap (fast mode, whose cap
+    is cut on purpose, is exempt)."""
+    if getattr(m, "do_early_stopping_", False) and m.n_iter_ >= m.max_iter and not P.fast_mode():
+        raise RuntimeError(f"HGB reached the iteration cap {m.max_iter} before early stopping decided "
+                           f"(params STEP4_HGB_MAX_ITER)")
+    return m
+
+
+def inner_cv(kind: str, X: np.ndarray, y: np.ndarray, g: np.ndarray, hp: dict, seed: int) -> CvScore:
+    """Inner-CV loss (MSE for reg, multinomial log-loss for clf) over leave-one-group-out of the training set: mean
+    weighted by the held-out group sizes and its standard error across the groups (selection.cv_score)."""
     from sklearn.metrics import log_loss
     losses, ns = [], []
     for k in np.unique(g):
         tr, va = g != k, g == k
-        m = hgb(kind, seed, **hp).fit(X[tr], y[tr])
+        m = check_stopped(hgb(kind, seed, **hp).fit(X[tr], y[tr]))
         if kind == "reg":
             losses.append(np.mean((m.predict(X[va]) - y[va]) ** 2))
         else:
             losses.append(log_loss(y[va], m.predict_proba(X[va]), labels=m.classes_))
         ns.append(va.sum())
-    return float(np.average(losses, weights=ns))
+    return cv_score(losses, ns)
+
+
+def inner_cv_curves(X: np.ndarray, y: np.ndarray, g: np.ndarray, hp: dict, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Motion HGB (STEP4_MOTION_ITERATIONS): one fit per inner fold, scored on that held-out fold (whole matches) at
+    every iteration and stopped STEP4_MOTION_ES_PATIENCE iterations after its own best; every fold that stopped earlier
+    is then continued (warm start, same trees) to the longest fit, so all curves share one length. Returns the held-out
+    MSE curves (folds x iterations; column t-1 = after t iterations) and the held-out fold sizes."""
+    fits, ns = [], []
+    for k in np.unique(g):
+        tr, va = g != k, g == k
+        m = hgb("reg", seed, **hp).set_params(n_iter_no_change=P.STEP4_MOTION_ES_PATIENCE.value)
+        fits.append((check_stopped(m.fit(X[tr], y[tr], X_val=X[va], y_val=y[va])), tr, va))
+        ns.append(va.sum())
+    n = max(m.n_iter_ for m, _, _ in fits)
+    curves = []
+    for m, tr, va in fits:
+        if m.n_iter_ < n:
+            m.set_params(warm_start=True, max_iter=n, n_iter_no_change=n).fit(X[tr], y[tr], X_val=X[va], y_val=y[va])
+        curves.append(-2.0 * np.asarray(m.validation_score_, float)[1:n + 1])
+    return np.array(curves), np.asarray(ns, float)
+
+
+def nested_curve_score(C: np.ndarray, ns: np.ndarray) -> CvScore:
+    """Honest inner-CV score of early stopping on the mean curve: each fold is scored at the iteration count that the
+    other folds' weighted mean curve chose (leave-one-fold-out), so no fold scores the count it picked."""
+    losses = []
+    for k in range(C.shape[0]):
+        o = np.arange(C.shape[0]) != k
+        losses.append(float(C[k, int(np.argmin(ns[o] @ C[o]))]))
+    return cv_score(losses, ns)
+
+
+def pick_motion(curves: dict[int, tuple[np.ndarray, np.ndarray]], grid: list[dict]
+                ) -> tuple[int, dict[int, int], dict[int, CvScore]]:
+    """Each grid point: iterations = argmin of its fold-weighted mean held-out curve (early stopping decided out of
+    match), score = nested_curve_score; the grid point is chosen by SELECTION_RULE on those scores (pick_hgb). Returns
+    (index, {index: iterations}, {index: CvScore}). Check (raises outside fast mode): every mean curve is observed for
+    STEP4_MOTION_ES_PATIENCE iterations past its minimum, as each fold's own early stop is."""
+    its, scores = {}, {}
+    for i, (C, ns) in curves.items():
+        t = int(np.argmin(ns @ C))
+        if t + 1 + P.STEP4_MOTION_ES_PATIENCE.value > C.shape[1] and not P.fast_mode():
+            raise RuntimeError(f"motion HGB {grid[i]}: mean held-out curve minimum at {t + 1} of {C.shape[1]} "
+                               f"iterations is not followed by STEP4_MOTION_ES_PATIENCE; raise it")
+        its[i], scores[i] = t + 1, nested_curve_score(C, ns)
+    return pick_hgb(scores, grid), its, scores
+
+
+def fit_iterations(X: np.ndarray, y: np.ndarray, hp: dict, n_iter: int, seed: int) -> HistGradientBoostingRegressor:
+    """Final motion HGB on every training row with the selected iteration count (no early stopping)."""
+    return hgb("reg", seed, **hp).set_params(max_iter=n_iter, early_stopping=False).fit(X, y)
+
+
+def pick_hgb(scores: dict[int, CvScore], grid: list[dict]) -> int:
+    """Index of the HGB hyper-parameters chosen by SELECTION_RULE (simplicity order SELECTION_SIMPLER['hgb'])."""
+    key = simplicity("hgb")
+    return select(scores, lambda i: key(grid[i]))
 
 
 def zone_grid_fit(bx, bay, y, nx, ny):
@@ -395,9 +466,11 @@ def zone_predict(z, bx, bay):
     return out[:, 0] if out.shape[1] == 1 else out
 
 
-def zone_select(bx, bay, y, g, kind, loss):
+def zone_scores(bx: np.ndarray, bay: np.ndarray, y: np.ndarray, g: np.ndarray, kind: str,
+                loss: Callable[[np.ndarray, np.ndarray], float]) -> dict[tuple | float, CvScore]:
+    """Inner-CV score (selection.cv_score) of every zone-grid (kind 'grid') or smoothing-bandwidth candidate."""
     cands = P.STEP4_ZONE_GRIDS.value if kind == "grid" else P.STEP4_ZONE_SMOOTH_H.value
-    best = None
+    out = {}
     for c in cands:
         ls, ns = [], []
         for k in np.unique(g):
@@ -405,10 +478,13 @@ def zone_select(bx, bay, y, g, kind, loss):
             z = zone_grid_fit(bx[tr], bay[tr], y[tr], *c) if kind == "grid" else zone_smooth_fit(bx[tr], bay[tr], y[tr], c)
             ls.append(loss(y[va], zone_predict(z, bx[va], bay[va])))
             ns.append(va.sum())
-        s = np.average(ls, weights=ns)
-        if best is None or s < best[1]:
-            best = (c, s)
-    c = best[0]
+        out[c] = cv_score(ls, ns)
+    return out
+
+
+def zone_select(bx, bay, y, g, kind, loss):
+    cands = P.STEP4_ZONE_GRIDS.value if kind == "grid" else P.STEP4_ZONE_SMOOTH_H.value
+    c = select(zone_scores(bx, bay, y, g, kind, loss), simplicity("zone_grid" if kind == "grid" else "zone_smooth_h"))
     z = zone_grid_fit(bx, bay, y, *c) if kind == "grid" else zone_smooth_fit(bx, bay, y, c)
     edge = c in (cands[0], cands[-1])
     return z, c, edge
@@ -455,15 +531,15 @@ def stage_fit(n):
         te = meta["state_ok"].to_numpy(bool) & (meta["fold"] == k).to_numpy()
         g, y = meta.loc[tr, "fold"].to_numpy(), y_all[tr]
         # bandwidth (two-stage inner CV, default hyper-parameters)
-        hs = {h: inner_cv_score("reg", F.loc[tr, BASE + dens_cols(h)].to_numpy(), y, g, P.STEP4_HGB_DEFAULT.value, seed)
+        hs = {h: inner_cv("reg", F.loc[tr, BASE + dens_cols(h)].to_numpy(), y, g, P.STEP4_HGB_DEFAULT.value, seed)
               for h in H_GRID}
-        h_best = min(hs, key=hs.get)
+        h_best = select(hs, simplicity("kernel_h"))
         cols = BASE + dens_cols(h_best)
         X = F.loc[tr, cols].to_numpy()
-        hps = {i: inner_cv_score("reg", X, y, g, hp, seed) for i, hp in enumerate(hp_grid())}
-        hp_best = hp_grid()[min(hps, key=hps.get)]
-        m = hgb("reg", seed, **hp_best).fit(X, y)
-        mgs = hgb("reg", seed, **hp_best).fit(np.column_stack([X, meta.loc[tr, "gs"].to_numpy()]), y)
+        hps = {i: inner_cv("reg", X, y, g, hp, seed) for i, hp in enumerate(hp_grid())}
+        hp_best = hp_grid()[pick_hgb(hps, hp_grid())]
+        m = check_stopped(hgb("reg", seed, **hp_best).fit(X, y))
+        mgs = check_stopped(hgb("reg", seed, **hp_best).fit(np.column_stack([X, meta.loc[tr, "gs"].to_numpy()]), y))
         oof.loc[te, "V"] = m.predict(F.loc[te, cols].to_numpy())
         oof.loc[te, "V_gs"] = mgs.predict(np.column_stack([F.loc[te, cols].to_numpy(), meta.loc[te, "gs"].to_numpy()]))
         bx, bay = F.loc[tr, "ball_x"].to_numpy(float), F.loc[tr, "ball_absy"].to_numpy(float)
@@ -484,7 +560,9 @@ def stage_fit(n):
         learned.append({"fold": k, "kernel_h": h_best, "kernel_h_at_edge": h_best in (H_GRID[0], H_GRID[-1]),
                         **{f"hp_{a}": b for a, b in hp_best.items()}, "n_iter": m.n_iter_,
                         "zone_grid": str(cg), "zone_grid_edge": eg, "zone_smooth_h": csm, "zone_smooth_edge": es,
-                        **{f"innerMSE_h{h:g}": s for h, s in hs.items()}})
+                        "selection_rule": P.SELECTION_RULE.value, **{f"innerMSE_h{h:g}": s.mean for h, s in hs.items()},
+                        **{f"innerMSE_se_h{h:g}": s.se for h, s in hs.items()},
+                        **{f"innerMSE_hp{i}": s.mean for i, s in hps.items()}, **{f"innerMSE_se_hp{i}": s.se for i, s in hps.items()}})
         log(f"fit fold {k}: h={h_best} hp={hp_best} iters={m.n_iter_} zone={cg} smooth={csm}")
     pd.DataFrame(learned).to_csv(opath("step4_learned.csv"), index=False)
     meta = pd.concat([meta, oof], axis=1)
@@ -537,7 +615,7 @@ def stage_a2(n):
         pr = np.full((len(meta), 3), np.nan)
         for k, md in models.items():
             tr, te = ok & (meta["fold"] != k).to_numpy(), ok & (meta["fold"] == k).to_numpy()
-            m = hgb("clf", seed, **P.STEP4_HGB_DEFAULT.value).fit(F.loc[tr, md["cols"]].to_numpy(), lab[tr])
+            m = check_stopped(hgb("clf", seed, **P.STEP4_HGB_DEFAULT.value).fit(F.loc[tr, md["cols"]].to_numpy(), lab[tr]))
             p = np.zeros((te.sum(), 3))
             p[:, m.classes_] = m.predict_proba(F.loc[te, md["cols"]].to_numpy())
             pr[te] = p
@@ -574,11 +652,11 @@ def stage_a2(n):
             tr, te = ok & (meta["fold"] != k).to_numpy(), ok & (meta["fold"] == k).to_numpy()
             X, g = F.loc[tr, md["cols"]].to_numpy(), meta.loc[tr, "fold"].to_numpy()
             if tag == "":
-                sc = {i: inner_cv_score("clf", X, lab[tr], g, hp, seed) for i, hp in enumerate(hp_grid())}
-                hp = hp_grid()[min(sc, key=sc.get)]
+                sc = {i: inner_cv("clf", X, lab[tr], g, hp, seed) for i, hp in enumerate(hp_grid())}
+                hp = hp_grid()[pick_hgb(sc, hp_grid())]
             else:
                 hp = P.STEP4_HGB_DEFAULT.value
-            m = hgb("clf", seed, **hp).fit(X, lab[tr])
+            m = check_stopped(hgb("clf", seed, **hp).fit(X, lab[tr]))
             p = np.zeros((te.sum(), 3))
             p[:, m.classes_] = m.predict_proba(F.loc[te, md["cols"]].to_numpy())
             P_[te] = p
@@ -1112,7 +1190,8 @@ def ols_pred(c, F, tgt):
 def motion_hp_grid():
     g = P.STEP4_MOTION_HGB_GRID.value
     cat = [MFEAT.index("role")]
-    return [dict(zip(g, v), categorical_features=cat) for v in itertools.product(*g.values())]
+    return [dict(zip(g, v), categorical_features=cat, max_iter=P.STEP4_MOTION_HGB_MAX_ITER.value)
+            for v in itertools.product(*g.values())]
 
 
 def motion_predict(mods, F):
@@ -1221,8 +1300,9 @@ def stage_motion_fit(n):
             trk = tr & np.isfinite(y_all)
             Ftr, y, g = M.loc[trk, MFEAT], y_all[trk], M.loc[trk, "fold"].to_numpy()
             X = Ftr.to_numpy()
-            sc = {i: inner_cv_score("reg", X, y, g, hp, seed) for i, hp in enumerate(motion_hp_grid())}
-            ib = min(sc, key=sc.get)
+            grid = motion_hp_grid()
+            ib, best_t, sc = pick_motion({i: inner_cv_curves(X, y, g, hp, seed) for i, hp in enumerate(grid)}, grid)
+            n_it = best_t[ib]
             ls, ns = [], []
             for kk in np.unique(g):
                 a, b_ = g != kk, g == kk
@@ -1231,20 +1311,23 @@ def stage_motion_fit(n):
                 ns.append(b_.sum())
             s_ols = float(np.average(ls, weights=ns))
             s_cv0 = float(np.average([np.mean(y[g == kk] ** 2) for kk in np.unique(g)], weights=ns))
-            if sc[ib] <= s_ols:
-                m = hgb("reg", seed, **motion_hp_grid()[ib]).fit(X, y)
+            if sc[ib].mean <= s_ols:
+                m = fit_iterations(X, y, grid[ib], n_it, seed)
                 mods[tgt] = ("hgb", m)
             else:
                 mods[tgt] = ("ols", ols_fit(Ftr, y, tgt))
             hp = motion_hp_grid()[ib]
-            rows.append({"fold": k, "target": tgt, "chosen": mods[tgt][0], "inner_mse_hgb": sc[ib],
+            rows.append({"fold": k, "target": tgt, "chosen": mods[tgt][0], "inner_mse_hgb": sc[ib].mean,
                          "inner_mse_ols": s_ols, "inner_mse_constvel": s_cv0 if tgt.startswith("d_") else np.nan,
                          "hgb_max_leaf_nodes": hp["max_leaf_nodes"], "hgb_min_samples_leaf": hp["min_samples_leaf"],
                          "hgb_leaf_at_edge": hp["max_leaf_nodes"] in (P.STEP4_MOTION_HGB_GRID.value["max_leaf_nodes"][0],
                                                                      P.STEP4_MOTION_HGB_GRID.value["max_leaf_nodes"][-1]),
                          "n_iter": getattr(mods[tgt][1], "n_iter_", np.nan), "n_train": int(trk.sum()),
-                         **{f"inner_mse_hgb_{i}": s for i, s in sc.items()}})
-            log(f"motion fit fold {k} {tgt}: hgb {sc[ib]:.4f} (hp {ib}) ols {s_ols:.4f} -> {mods[tgt][0]}")
+                         "selection_rule": P.SELECTION_RULE.value, **{f"inner_mse_hgb_{i}": s.mean for i, s in sc.items()},
+                         **{f"inner_se_hgb_{i}": s.se for i, s in sc.items()},
+                         **{f"inner_iter_hgb_{i}": t for i, t in best_t.items()}, "hgb_iterations_chosen": n_it})
+            log(f"motion fit fold {k} {tgt}: hgb {sc[ib].mean:.4f} (hp {ib}, {n_it} it) ols {s_ols:.4f} "
+                f"-> {mods[tgt][0]}")
         pr = motion_predict(mods, M.loc[te, MFEAT])
         P_ = M.loc[te, ["match_id", "event_id", "player_id"]].copy()
         for tgt in MT:
@@ -1391,9 +1474,9 @@ def stage_fit3(n):
         X = F.loc[tr, cols].to_numpy()
         g2 = P.STEP4_V2_HGB_GRID.value
         grid2 = [dict(zip(g2, v)) for v in itertools.product(*g2.values())]
-        hps = {i: inner_cv_score("reg", X, y, g, hp, seed) for i, hp in enumerate(grid2)}
-        hp_best = grid2[min(hps, key=hps.get)]
-        m = hgb("reg", seed, **hp_best).fit(X, y)
+        hps = {i: inner_cv("reg", X, y, g, hp, seed) for i, hp in enumerate(grid2)}
+        hp_best = grid2[pick_hgb(hps, grid2)]
+        m = check_stopped(hgb("reg", seed, **hp_best).fit(X, y))
         oof.loc[te, "V"] = m.predict(F.loc[te, cols].to_numpy())
         bx, bay = F.loc[tr, "ball_x"].to_numpy(float), F.loc[tr, "ball_absy"].to_numpy(float)
         zg, cg, eg = zone_select(bx, bay, y, g, "grid", mse)
@@ -1410,7 +1493,9 @@ def stage_fit3(n):
                          sd=F.loc[tr, cols].std().to_numpy())
         learned.append({"fold": k, **{f"hp_{a}": b for a, b in hp_best.items()}, "n_iter": m.n_iter_,
                         "hp_at_edge": any(hp_best[a] in (v[0], v[-1]) for a, v in g2.items()),
-                        "zone_grid": str(cg), "zone_grid_edge": eg, "zone_smooth_h": csm, "zone_smooth_edge": es})
+                        "zone_grid": str(cg), "zone_grid_edge": eg, "zone_smooth_h": csm, "zone_smooth_edge": es,
+                        "selection_rule": P.SELECTION_RULE.value, **{f"inner_mse_hp{i}": s.mean for i, s in hps.items()},
+                        **{f"inner_se_hp{i}": s.se for i, s in hps.items()}})
         log(f"fit3 fold {k}: hp={hp_best} iters={m.n_iter_} zone={cg} smooth={csm}")
     pd.DataFrame(learned).to_csv(opath("step4_v2_learned.csv"), index=False)
     pd.concat([meta, oof], axis=1).to_parquet(cpath("step4_fit3_real.parquet"))
@@ -2176,14 +2261,15 @@ def stage_v3fit(n):
         tr = trn & (meta["fold"] != k).to_numpy()
         te = meta["state_ok"].to_numpy(bool) & (meta["fold"] == k).to_numpy()
         g, y = meta.loc[tr, "fold"].to_numpy(), y_all[tr]
-        sr = {rr: inner_cv_score("reg", F3.loc[tr, v3_cols(rr)].to_numpy(), y, g, P.STEP4_HGB_DEFAULT.value, seed)
+        sr = {rr: inner_cv("reg", F3.loc[tr, v3_cols(rr)].to_numpy(), y, g, P.STEP4_HGB_DEFAULT.value, seed)
               for rr in V3F_RGRID}
-        rb = min(sr, key=sr.get)
+        rb = select(sr, simplicity("press_r"))
         cols = v3_cols(rb)
         X = F3.loc[tr, cols].to_numpy()
-        sh = {i: inner_cv_score("reg", X, y, g, hp, seed) for i, hp in enumerate(grid3)}
-        hb = grid3[min(sh, key=sh.get)]
-        m = hgb("reg", seed, **hb).fit(X, y)
+        sh = {i: inner_cv("reg", X, y, g, hp, seed) for i, hp in enumerate(grid3)}
+        ib = pick_hgb(sh, grid3)
+        hb = grid3[ib]
+        m = check_stopped(hgb("reg", seed, **hb).fit(X, y))
         oof[te] = m.predict(F3.loc[te, cols].to_numpy())
         for h in hyp.values():
             rk = (h["fold"] == k).to_numpy()
@@ -2194,8 +2280,10 @@ def stage_v3fit(n):
         learned.append({"fold": k, "press_r": rb, "press_r_at_edge": rb in (V3F_RGRID[0], V3F_RGRID[-1]),
                         **{f"hp_{a}": b for a, b in hb.items()}, "n_iter": m.n_iter_,
                         "hp_at_edge": any(hb[a] in (v[0], v[-1]) for a, v in g3.items()),
-                        "inner_mse_best": sh[min(sh, key=sh.get)],
-                        **{f"inner_mse_r{rr:g}": s for rr, s in sr.items()}})
+                        "inner_mse_best": min(s.mean for s in sh.values()), "inner_mse_chosen": sh[ib].mean,
+                        "selection_rule": P.SELECTION_RULE.value, **{f"inner_mse_r{rr:g}": s.mean for rr, s in sr.items()},
+                        **{f"inner_se_r{rr:g}": s.se for rr, s in sr.items()},
+                        **{f"inner_mse_hp{i}": s.mean for i, s in sh.items()}, **{f"inner_se_hp{i}": s.se for i, s in sh.items()}})
         log(f"v3fit fold {k}: r={rb} hp={hb} iters={m.n_iter_} ({time.perf_counter() - t0:.0f} s)")
     pd.DataFrame(learned).to_csv((OUTPUT_DIR / "step4_v3_learned.csv"), index=False)
     R = meta[["match_id", "event_id", "frame", "player_id", "fold", "state_ok", "y", "V", "Zgrid", "Zsmooth", "half_len"]].copy()
@@ -2650,7 +2738,7 @@ def write_md_v3(tabs, notes, fzj, lrn, bpass, t_rep):
          md_table(tabs["B_slopes"], d=5), "\nSD hypothetical / real, same executed passes:\n", md_table(tabs["B_sd"], d=4),
          "\nPermutation importance (mean |ΔV|), real held-out vs hypothetical success states:\n",
          md_table(tabs["B_imp"], d=6), "\nLearned per fold (`outputs/step4_v3_learned.csv`):\n",
-         md_table(lrn[[c for c in lrn.columns if not c.startswith("inner_mse_r")]], d=6),
+         md_table(lrn[[c for c in lrn.columns if not c.startswith(("inner_mse_", "inner_se_"))]], d=6),
          "\n### v3.7 B criteria\n", md_table(tabs["B"], d=6),
          f"\nB accepted (B1-B5 all pass): **{bpass}**.\n",
          f"\n_v3report runtime {t_rep:.0f} s._\n"]
@@ -5288,7 +5376,7 @@ def stage_altprep(n):
         oof, mtr = np.full(len(y), np.nan), np.full(len(y), np.nan)
         for k in sorted(R3["fold"].unique()):
             tr, te = ok & (R3["fold"] != k).to_numpy(), ok & (R3["fold"] == k).to_numpy()
-            m = hgb("reg", P.STEP4_SEED.value, **P.STEP4_HGB_DEFAULT.value).fit(Xr[tr], y[tr])
+            m = check_stopped(hgb("reg", P.STEP4_SEED.value, **P.STEP4_HGB_DEFAULT.value).fit(Xr[tr], y[tr]))
             oof[te], mtr[te] = m.predict(Xr[te]), y[tr].mean()
         r2 = 1 - np.nansum((y[ok] - oof[ok]) ** 2) / np.nansum((y[ok] - mtr[ok]) ** 2)
         wr.append({"W_s": W, "oof_r2": r2, "mean_y": y[ok].mean(), "sd_y": y[ok].std(),
@@ -5418,14 +5506,14 @@ def stage_altfit(n):
         tr = trn & (R3["fold"] != k).to_numpy()
         te = R3["state_ok"].to_numpy(bool) & (R3["fold"] == k).to_numpy()
         g, y = R3.loc[tr, "fold"].to_numpy(), y_all[tr]
-        sr = {rr: inner_cv_score("reg", R3.loc[tr, v3_cols(rr)].to_numpy(), y, g, P.STEP4_HGB_DEFAULT.value, seed)
+        sr = {rr: inner_cv("reg", R3.loc[tr, v3_cols(rr)].to_numpy(), y, g, P.STEP4_HGB_DEFAULT.value, seed)
               for rr in V3F_RGRID}
-        rb = min(sr, key=sr.get)
+        rb = select(sr, simplicity("press_r"))
         cols = v3_cols(rb)
         X = R3.loc[tr, cols].to_numpy()
-        sh = {i: inner_cv_score("reg", X, y, g, hp, seed) for i, hp in enumerate(grid3)}
-        hb = grid3[min(sh, key=sh.get)]
-        m = hgb("reg", seed, **hb).fit(X, y)
+        sh = {i: inner_cv("reg", X, y, g, hp, seed) for i, hp in enumerate(grid3)}
+        hb = grid3[pick_hgb(sh, grid3)]
+        m = check_stopped(hgb("reg", seed, **hb).fit(X, y))
         oof[te] = m.predict(R3.loc[te, cols].to_numpy())
         zg, cg, eg = zone_select(bx[tr], bay[tr], y, g, "grid", mse)
         zs, cs, es = zone_select(bx[tr], bay[tr], y, g, "smooth", mse)
@@ -5438,7 +5526,10 @@ def stage_altfit(n):
         learned.append({"W_s": W, "fold": k, "press_r": rb, "press_r_at_edge": rb in (V3F_RGRID[0], V3F_RGRID[-1]),
                         **{f"hp_{a}": b for a, b in hb.items()}, "n_iter": m.n_iter_,
                         "hp_at_edge": any(hb[a] in (v[0], v[-1]) for a, v in g3.items()),
-                        "zone_grid": str(cg), "zone_grid_edge": eg, "zone_smooth_h": cs, "zone_smooth_edge": es})
+                        "zone_grid": str(cg), "zone_grid_edge": eg, "zone_smooth_h": cs, "zone_smooth_edge": es,
+                        "selection_rule": P.SELECTION_RULE.value, **{f"inner_mse_r{rr:g}": s.mean for rr, s in sr.items()},
+                        **{f"inner_se_r{rr:g}": s.se for rr, s in sr.items()},
+                        **{f"inner_mse_hp{i}": s.mean for i, s in sh.items()}, **{f"inner_se_hp{i}": s.se for i, s in sh.items()}})
         log(f"altfit W {W}s fold {k}: r={rb} hp={hb} iters={m.n_iter_} ({time.perf_counter() - t0:.0f} s)")
     pd.DataFrame(learned).to_csv(OUTPUT_DIR / f"alt_learned_W{W}.csv", index=False)
     R = R3[["match_id", "event_id", "frame", "player_id", "fold", "state_ok", "y", "ball_x", "ball_absy"]].copy()
@@ -5561,7 +5652,8 @@ def stage_altreport(n):
            f"\n**H (pre-registered, W_main = {wj['W_main']} s): {'SUPPORTED' if bool(hm['H_supported']) else 'NOT SUPPORTED'}** "
            f"(c − c_SC = {hm['c_minus_cSC']:.3f} [{hm['dc_lo']:.3f}; {hm['dc_hi']:.3f}]; m_f = {hm['m_fail']:.5f} "
            f"[{hm['m_fail_lo']:.5f}; {hm['m_fail_hi']:.5f}]).\n",
-           "### ALT.4 V_alt learned per fold (`alt_learned_W*.csv`)\n", md_table(lrn),
+           "### ALT.4 V_alt learned per fold (`alt_learned_W*.csv`)\n",
+         md_table(lrn[[c for c in lrn.columns if not c.startswith(("inner_mse_", "inner_se_"))]]),
            "\n### ALT.5 Checks (`alt_checks.csv`)\n", md_table(ct),
            "\n### ALT.6 Validation (`alt_validation.csv`)\n", md_table(vt),
            "\n" + "\n".join(f"- W = {W} s: V_alt **{'VALIDATED' if a_ else 'NOT validated (provisional)'}** (A1, A2, A3)."
