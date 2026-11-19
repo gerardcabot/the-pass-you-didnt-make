@@ -17,11 +17,13 @@ implementation choices are the STEP5_V7_V74_* / O1_GEOM_FORM / TABLE_FIXED / O3_
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from analytics_cup import params as P
+from analytics_cup.config import cache_file
 
 KEYS = ["match_id", "event_id"]
 
@@ -57,13 +59,13 @@ def edge_check(ctx, name, grid, best):
     return at
 
 
-def extra(d):
+def extra(d, remap: dict[str, str] | None = None):
     """option columns not in d, aligned with the battery's (pass, option) order."""
     K = ["match_id", "event_id", "player_id"]
-    o = pd.read_parquet(P_CACHE / "step5v5_option_outputs.parquet", columns=K + ["dist"])
-    v = pd.read_parquet(P_CACHE / "step5v6_final_option_values.parquet",
+    o = pd.read_parquet(cache_file("step5v5_option_outputs", remap), columns=K + ["dist"])
+    v = pd.read_parquet(cache_file("step5v6_final_option_values", remap),
                         columns=K + ["P_exec", "p_ge", "V_success", "V_loss_dest", "V_feas"])
-    a = pd.read_parquet(P_CACHE / "step3v5_avail.parquet", columns=K + ["th_in", "th_v", "p_avail_oof"])
+    a = pd.read_parquet(cache_file("step3v5_avail", remap), columns=K + ["th_in", "th_v", "p_avail_oof"])
     o = o.merge(v, on=K, how="left", validate="one_to_one").merge(a, on=K, how="left", validate="one_to_one")
     n, Kk = d["n"], d["K"]
     R = lambda c: o[c].to_numpy(float).reshape(n, Kk)  # noqa: E731
@@ -82,7 +84,6 @@ def extra(d):
     return e
 
 
-P_CACHE = None
 O3_CACHE = {}  # penalty profile per risk form, shared by O3 / O3pen- / O3pen+
 
 
@@ -174,7 +175,7 @@ def o5_spec(d, ctx, knots_all):
     y = Dt[rr, ci]
     lc = d["ell"][rr, ci]
     sc = list(P.STEP5_V2_SITUATION.value)
-    sp_ = pd.read_parquet(P_CACHE / "step5v5_pass_outputs.parquet", columns=KEYS + sc)
+    sp_ = pd.read_parquet(cache_file("step5v5_pass_outputs", ctx.get("remap")), columns=KEYS + sc)
     assert (sp_[KEYS].to_numpy() == ps[KEYS].to_numpy()).all(), "pass order mismatch"
     sit = sp_[sc].to_numpy(float)
     assert np.isfinite(sit).all() and np.isfinite(y).all()
@@ -385,13 +386,11 @@ def _z():
 
 # ============================================================================ build
 def build(d, ctx):
-    global P_CACHE
-    P_CACHE = ctx["out"] / "cache"
     ctx.setdefault("learned", [])
     want = list(ctx.get("options") or P.STEP5_V7_V74_OPTIONS.value)
     known = set(P.STEP5_V7_V74_OPTIONS.value) | set(P.STEP5_V7_V74_SENS_SPECS.value)
     assert set(want) <= known, f"unknown option specs {set(want) - known}"
-    e = extra(d)
+    e = extra(d, ctx.get("remap"))
     ctx["log"](f"options: {want}; EV components reproduce EV_ev (max err {e['rep_err']:.1e})")
     sp = []
     for o in want:

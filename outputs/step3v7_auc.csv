@@ -1,0 +1,4 @@
+subset,model,n,auc
+all_executed,C7 C_final_cal (out-of-fold),15572,0.9008037555614368
+same_passes_as_skillcorner,C7 C_final_cal (out-of-fold),14730,0.9053158195151676
+same_passes_as_skillcorner,skillcorner_xpass,14730,0.9049323434539994

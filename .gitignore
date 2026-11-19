@@ -10,6 +10,7 @@ outputs/*
 !outputs/check_*.csv
 !outputs/step5_gate.md
 !outputs/step3v7_READY.md
+!outputs/step3v7_auc.csv
 !outputs/step3v9_crit1.csv
 !outputs/step3v9_crit2.csv
 !outputs/step5_v9_crit3.csv
@@ -57,3 +58,7 @@ outputs/step5_v76_blind_KEY
 # local workspace (private working repo, SkillCorner data, old projects)
 football/
 .DS_Store
+
+# data/download.py default targets
+data/opendata/
+data/pose/

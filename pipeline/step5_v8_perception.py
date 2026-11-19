@@ -26,9 +26,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "pipeline"))
 from analytics_cup import params as P  # noqa: E402
 
-OUT = ROOT / "outputs"
+from analytics_cup.config import OUTPUT_DIR, POSE_DERIVED_DIR as DER  # noqa: E402
+OUT = OUTPUT_DIR
 CACHE = OUT / "cache"
-from analytics_cup.config import POSE_DERIVED_DIR as DER  # noqa: E402
 KEYS = ["match_id", "event_id"]
 FPS = P.TRACKING_FPS.value
 MIDS = tuple(P.STEP5_V8_POSE_MATCHES.value)
@@ -73,8 +73,7 @@ def load_all():
     TD = np.column_stack([sD.pass_score(d, np.full(n, k)) for k in range(K)])
     T5 = np.column_stack([s5.pass_score(d, np.full(n, k)) for k in range(K)])
     # v7.6 population and disagreement pools (v8.0 4c)
-    cons = pd.read_csv(OUT / "step5_constants.csv").set_index("name")["value"]
-    nmin = {q: float(cons[f"STEP5_LEARNED_NMIN_passer_period_q{q:g}"]) for q in (0.5, 0.25)}
+    nmin = {q: P.learned_nmin(f"STEP5_LEARNED_NMIN_passer_period_q{q:g}") for q in (0.5, 0.25)}
     pid, per = ps["passer_id"].to_numpy(), ps["period"].to_numpy()
     cnt = pd.crosstab(pid, per)
     pset = cnt.index[(cnt.get(1, 0) >= nmin[0.5]) & (cnt.get(2, 0) >= nmin[0.5])].to_numpy()

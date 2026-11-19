@@ -22,9 +22,10 @@ from scipy.stats import rankdata
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from analytics_cup import params as P  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR  # noqa: E402
 
-CACHE = ROOT / "outputs" / "cache"
-OUT = ROOT / "outputs"
+CACHE = OUTPUT_DIR / "cache"
+OUT = OUTPUT_DIR
 KEYS = ["match_id", "event_id"]
 VARS = P.STEP5_VARIANTS.value
 VNAMES = [v[0] for v in VARS]
@@ -707,11 +708,13 @@ def v3_paths(tag):
 
 
 def stage_v2build(pass_path=V2_PASS, opt_path=V2_OPT, fmode=None, drop_offside=False, variants=None, loss_near=False,
-                  ev_final=None, supported_only=False, final_pq=None, sup_col=None, p_from_final=False):
+                  ev_final=None, supported_only=False, final_pq=None, sup_col=None, p_from_final=False,
+                  v1_ref: bool = True):
     """v2 build; with fmode / drop_offside it is the v3 build (fmode: 'norm' = f_oof / max per pass (main, v3.0b),
     'raw' = f_oof (S3), 'alt' = normalised p_exec_oof (S2); drop_offside removes offside non-chosen options).
     ev_final = ((name, EV column of the step 4 final file | None for zone), ...) is the v4 build: option set, f and EV
-    from the final file; supported_only restricts the option set to b4b-supported options (chosen kept)."""
+    from the final file; supported_only restricts the option set to b4b-supported options (chosen kept).
+    v1_ref False (final chain) skips the v1 reference columns pct_* / good_* (v1 step 5 outputs; D and exec unchanged)."""
     zone_v4 = ev_final is not None and any(c is None for _, c in ev_final)
     t0 = time.perf_counter()
     o, K, n_drop = load_options()
@@ -809,9 +812,11 @@ def stage_v2build(pass_path=V2_PASS, opt_path=V2_OPT, fmode=None, drop_offside=F
            "x": o["x"].to_numpy(float), "y": o["y"].to_numpy(float), "dx": dx.ravel(), "dy": dy.ravel(),
            "p": p.ravel(), "pi": pi.ravel(), "viable": ((p >= nv[VQMAIN][2][:, None]) & M).ravel(),
            "p_raw": p_raw.ravel(), "f": F.ravel(), "is_option": M.ravel(), "offside": off.ravel()}
-    v1p = pd.read_parquet(CACHE / "step5_pass_outputs.parquet", columns=KEYS + [f"pct_{v}_hinf" for v in VNAMES])
+    v1p = pd.read_parquet(CACHE / "step5_pass_outputs.parquet", columns=KEYS + [f"pct_{v}_hinf" for v in VNAMES]) \
+        if v1_ref else pd.DataFrame(columns=KEYS)
     v1o = pd.read_parquet(CACHE / "step5_option_outputs.parquet",
-                          columns=KEYS + ["player_id"] + [f"good_{v}_q{QMAIN:g}" for v in VNAMES])
+                          columns=KEYS + ["player_id"] + [f"good_{v}_q{QMAIN:g}" for v in VNAMES]) \
+        if v1_ref else pd.DataFrame(columns=KEYS + ["player_id"])
     vlist = [v for v in VARS if variants is None or v[0] in variants] if ev_final is None else [
         (nm, *(next(v for v in VARS if v[0] == "zone")[1:] if c is None else (c, None, None))) for nm, c in ev_final]
     for name, cs, cl, sg in vlist:
@@ -848,12 +853,15 @@ def stage_v2build(pass_path=V2_PASS, opt_path=V2_OPT, fmode=None, drop_offside=F
             opt[f"good2_{name}_q{q:g}"] = np.where(np.isfinite(oref) & M.ravel(), (EV.ravel() >= oref).astype(float),
                                                     np.nan)
         log(f"v2 variant {name} done ({time.perf_counter() - t0:.0f} s)")
-    out = out.merge(v1p, on=KEYS, how="left", validate="one_to_one")
+    if v1_ref:
+        out = out.merge(v1p, on=KEYS, how="left", validate="one_to_one")
     out["f_chosen"] = F[rr, ci_]
     if ev_final is not None:
         opt["supported"] = R("supported").astype(bool).ravel()
     out.to_parquet(pass_path)
-    oc = pd.DataFrame(opt).merge(v1o, on=KEYS + ["player_id"], how="left", validate="one_to_one")
+    oc = pd.DataFrame(opt)
+    if v1_ref:
+        oc = oc.merge(v1o, on=KEYS + ["player_id"], how="left", validate="one_to_one")
     oc = oc.merge(out[KEYS + ["period", "team_id", "possession_epv_for_start"]], on=KEYS, how="left")
     oc.to_parquet(opt_path)
     log(f"build {pass_path.name} done in {time.perf_counter() - t0:.0f} s; passes {n}, without OOF pi {(~out['pi_valid']).sum()}, "
@@ -1339,6 +1347,12 @@ def stage_v2cases():
 
 
 # ============================================================================================ v3 (pre-registered 19-10)
+def stage_v3final():
+    """final chain: the v3 main build (step5v3_pass / option_outputs, read by step4_value --stage v3report) without the
+    v1 reference columns."""
+    stage_v2build(V3_PASS, V3_OPT, fmode="norm", drop_offside=True, v1_ref=False)
+
+
 def stage_v3build():
     if not ONLY:
         stage_v2build(V3_PASS, V3_OPT, fmode="norm", drop_offside=True)
@@ -2222,6 +2236,15 @@ V5_HEAD = [
     "no observada. Hay copia a velocidad real y a cámara lenta (½). Se regeneran porque muestran los números v5.", ""]
 
 
+FINAL_VARS = tuple(tuple(v) for v in P.STEP5_FINAL_VARIANTS.value)
+
+
+def stage_final():
+    """final chain: the v5 main build (step5v5_pass / option_outputs) with STEP5_FINAL_VARIANTS and no v1 reference."""
+    stage_v2build(V5_PASS, V5_OPT, ev_final=FINAL_VARS, final_pq=P.STEP5_V5_FINAL_PQ.value, p_from_final=True,
+                  v1_ref=False)
+
+
 def stage_v5build():
     fp = P.STEP5_V5_FINAL_PQ.value
     if not ONLY or "main" in ONLY:
@@ -2625,7 +2648,7 @@ def spearman_(a_, b_):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", choices=("build", "report", "all", "diag", "v2build", "v2report", "v2cases", "v2all",
+    ap.add_argument("--stage", choices=("final", "v3final", "build", "report", "all", "diag", "v2build", "v2report", "v2cases", "v2all",
                                         "v3build", "v3report", "v3cases", "v3all", "v4build", "v4report", "v4cases", "v4all",
                                         "v5build", "v5report", "v5cases", "v5all", "v6build", "v6report", "v6all"),
                     default="all")
@@ -2636,6 +2659,10 @@ if __name__ == "__main__":
         stage_v6build()
     if a.stage in ("v6report", "v6all"):
         stage_v6report()
+    if a.stage == "final":
+        stage_final()
+    if a.stage == "v3final":
+        stage_v3final()
     if a.stage in ("v5build", "v5all"):
         stage_v5build()
     if a.stage in ("v5report", "v5all"):

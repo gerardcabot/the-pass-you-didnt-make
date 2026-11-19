@@ -26,10 +26,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "pipeline"))
 import step3v6_pass_success as v6  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR  # noqa: E402
 
 v4, v5, v3, v2, P = v6.v4, v6.v5, v6.v3, v6.v2, v6.P
 KEY = v6.KEY
-OUT = ROOT / "outputs"
+OUT = OUTPUT_DIR
 CC = OUT / "cache"
 SLIM = CC / "step3v6_diag_slim.pkl"
 DUMP = CC / "step3v6_diag_dump.parquet"

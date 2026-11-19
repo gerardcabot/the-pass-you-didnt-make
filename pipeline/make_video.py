@@ -12,6 +12,7 @@ Script: docs/video_script.md (adjustments to the draft are documented there).
 Every constant below is a [REGLA] of presentation (layout, timing, typography), not a modelling constant.
 Every number in the on-screen text is copied from docs/README_draft.md, which cites its source file.
 """
+import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import argparse
 from pathlib import Path
 
@@ -21,9 +22,10 @@ import matplotlib
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = Path(__file__).resolve().parents[1]
-FIG = ROOT / "outputs" / "figures"
-V8 = ROOT / "outputs" / "step5_v8_examples"
+from analytics_cup.config import OUTPUT_DIR
+
+FIG = OUTPUT_DIR / "figures"
+V8 = OUTPUT_DIR / "step5_v8_examples"
 
 # ---------------------------------------------------------------- configuration: [REGLA] presentation
 W, H, FPS = 1920, 1080, 30              # [REGLA] competition-friendly 1080p30

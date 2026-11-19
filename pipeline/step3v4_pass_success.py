@@ -2591,6 +2591,72 @@ def dest_err(g, cx, cy):
     return e.median(), e.quantile(.9)
 
 
+def write_pass_outputs(p, o, ex, oof_opts, full_pred, ctx):
+    """Per-pass diagnostic parquet (step3v4_pass_diag) and per-candidate output (step3v4_option_psuccess), the two files
+    read downstream; written by report4 and, without the A / B / Cmax / v2 / v3 columns, by the v7 final-chain path
+    (step3v7_pass_success.py --c7-outputs). Returns the diagnostic table."""
+    ex = ex.copy()
+    if "sc" not in ex:
+        ex["sc"] = ex["player_targeted_xpass_completion"]
+    if "cat" not in ex:
+        ex["cat"] = ctx["cat"].reindex(list(map(tuple, ex[KEY].to_numpy()))).to_numpy()
+    if "tband" not in ex:
+        ex["tband"] = pd.cut(ex["dist"], P.V2_TABLE_BANDS.value, labels=P.V2_TABLE_BAND_LABELS.value, right=False).astype(str)
+    rc = pd.read_parquet(CACHE / "step2_receptions.parquet")[KEY + ["x_rec_event", "y_rec_event", "rec_frame"]]
+    rcols = [c for c in ex.columns if c.startswith(("C_logmu_", "C_logodds_"))]
+    keep = (KEY + ["player_id", "fold", "succ", "traj_obs", "lofted_obs", "lofted_type", "cat", "tband", "dist", "is_header",
+                   "one_touch", "is_detected", "sc", "v2_p_cal", "v3_p_cal", "A_p_cal", "B_p_cal", "C_p_cal", "C_p_raw",
+                   "C_p_maxtraj_cal", "C_p_maxnode_cal", "C_p_outzero_cal", "C_p_centre_cal", "Cmax_p_cal", "p_hgb",
+                   "C_p_ground_raw", "C_p_lofted_raw", "C_p_ground_maxnode_raw", "C_p_lofted_maxnode_raw",
+                   "C_pteam_ground_raw", "C_pteam_lofted_raw", "C_pi_lofted", "C_exp_x", "C_exp_y", "C_mode_x", "C_mode_y",
+                   "C_post_x", "C_post_y", "C_maxnode_x", "C_maxnode_y", "C_exp_x_ground", "C_exp_y_ground",
+                   "C_exp_x_lofted", "C_exp_y_lofted", "C_q_rms", "C_q_entropy", "C_q_mass_inside_ground",
+                   "C_q_mass_inside_lofted", "C_n_nodes_inside_ground", "C_n_nodes_inside_lofted", "C_T_centre_ground",
+                   "C_T_centre_lofted", "C_tau_receiver", "C_tau_best_def", "C_time_margin", "C_land_x", "C_land_y",
+                   "C_land_T", "C_t_play", "C_n_att_reach", "C_n_def_reach", "C_p_first_touch_att_lofted",
+                   "C_p_second_ball", "v3_dest_x", "v3_dest_y"] + rcols)
+    diag = ex[[c for c in keep if c in ex.columns]].merge(p, on=KEY, how="left").merge(rc, on=KEY, how="left")
+    if AVAIL_PQ.exists():
+        av = pd.read_parquet(AVAIL_PQ)
+        av = av[av["is_receiver"]][KEY + ["p_avail_oof", "p_exec_oof", "th_in", "th_v", "th_disp", "in_speed", "dur_s"]]
+        diag = diag.merge(av.rename(columns={c: f"D_{c}" for c in av.columns if c not in KEY}), on=KEY, how="left")
+    diag["abs_err"] = (diag["succ"] - diag["C_p_cal"]).abs()
+    diag.to_parquet(OUTC / "step3v4_pass_diag.parquet", index=False)
+
+    # ---- per-candidate output (v3 columns + v4 additions)
+    out = o[["match_id", "event_id", "player_id", "is_receiver", "offside", "is_detected", "dist", "sc_xpass_completion"]].copy()
+    out["p"] = oof_opts["p_cal"]
+    out["p_raw_oof"] = oof_opts["p_raw"]
+    out["p_full"] = full_pred["p_cal"]
+    out["p_raw_full"] = full_pred["p_raw"]
+    out["p_meandest_cal_full"] = full_pred["p_cal"]  # v4: the model is already the (q-weighted) mean over destinations
+    out["p_mix_cal_full"] = full_pred["p_cal"]
+    out["p_maxtraj_cal_full"] = full_pred["p_maxtraj_cal"]
+    out["p_ground_raw_full"] = full_pred["p_ground_raw"]
+    out["p_lofted_raw_full"] = full_pred["p_lofted_raw"]
+    pil = full_pred["pi_lofted"]
+    out["pteam_raw_full"] = (1 - pil) * full_pred["pteam_ground_raw"] + pil * full_pred["pteam_lofted_raw"]
+    out["pi_lofted_full"] = pil
+    out["dest_x"], out["dest_y"] = full_pred["exp_x"], full_pred["exp_y"]
+    out["dest_t_run"] = np.nan
+    lofc = (pil * full_pred["p_lofted_raw"] > (1 - pil) * full_pred["p_ground_raw"]).to_numpy()
+    out["dest_T"] = np.where(lofc, full_pred["T_centre_lofted"], full_pred["T_centre_ground"])
+    out["dest_is_feet"] = False
+    out["traj"] = np.where(lofc, "lofted", "ground")
+    out["n_dest"] = full_pred["n_nodes_inside_ground"] + full_pred["n_nodes_inside_lofted"]
+    out["tau_receiver_full"], out["tau_best_def_full"] = full_pred["tau_receiver"], full_pred["tau_best_def"]
+    if AVAIL_PQ.exists():  # block D: choice-model probability and executability score per option
+        av = pd.read_parquet(AVAIL_PQ)[KEY + ["player_id", "p_avail_oof", "p_avail_full", "p_exec_oof", "p_exec_full"]]
+        out = out.merge(av, on=KEY + ["player_id"], how="left")
+    for c in ["p_maxnode_cal", "p_outzero_cal", "p_centre_cal", "p_cmax_cal", "mode_x", "mode_y", "post_x", "post_y",
+              "maxnode_x", "maxnode_y", "q_rms", "q_entropy", "land_x", "land_y", "t_play", "n_att_reach", "n_def_reach",
+              "p_first_touch_att_lofted", "p_second_ball"]:
+        if c in full_pred:
+            out[f"{c}_full"] = full_pred[c]
+    out.to_parquet(OUTC / "step3v4_option_psuccess.parquet", index=False)
+    return diag
+
+
 def report4(p, o, ex, fits, oof_opts, full_pred, learned, ctx, args):
     fC = fits[("C", "full", "all")]
     pt = param_table4(fits)
@@ -2768,59 +2834,10 @@ def report4(p, o, ex, fits, oof_opts, full_pred, learned, ctx, args):
                          "coef_full_fit": str(dict(zip(SB_FEATS, np.round(fC["second_ball"]["coef"], 3))))}])
     sbt.to_csv(OUT / "step3v4_second_ball.csv", index=False)
 
-    # ---- per-pass diagnostic parquet and worst cases
-    rcols = [c for c in ex.columns if c.startswith(("C_logmu_", "C_logodds_"))]
-    keep = (KEY + ["player_id", "fold", "succ", "traj_obs", "lofted_obs", "lofted_type", "cat", "tband", "dist", "is_header",
-                   "one_touch", "is_detected", "sc", "v2_p_cal", "v3_p_cal", "A_p_cal", "B_p_cal", "C_p_cal", "C_p_raw",
-                   "C_p_maxtraj_cal", "C_p_maxnode_cal", "C_p_outzero_cal", "C_p_centre_cal", "Cmax_p_cal", "p_hgb",
-                   "C_p_ground_raw", "C_p_lofted_raw", "C_p_ground_maxnode_raw", "C_p_lofted_maxnode_raw",
-                   "C_pteam_ground_raw", "C_pteam_lofted_raw", "C_pi_lofted", "C_exp_x", "C_exp_y", "C_mode_x", "C_mode_y",
-                   "C_post_x", "C_post_y", "C_maxnode_x", "C_maxnode_y", "C_exp_x_ground", "C_exp_y_ground",
-                   "C_exp_x_lofted", "C_exp_y_lofted", "C_q_rms", "C_q_entropy", "C_q_mass_inside_ground",
-                   "C_q_mass_inside_lofted", "C_n_nodes_inside_ground", "C_n_nodes_inside_lofted", "C_T_centre_ground",
-                   "C_T_centre_lofted", "C_tau_receiver", "C_tau_best_def", "C_time_margin", "C_land_x", "C_land_y",
-                   "C_land_T", "C_t_play", "C_n_att_reach", "C_n_def_reach", "C_p_first_touch_att_lofted",
-                   "C_p_second_ball", "v3_dest_x", "v3_dest_y"] + rcols)
-    diag = ex[[c for c in keep if c in ex.columns]].merge(p, on=KEY, how="left").merge(rc, on=KEY, how="left")
-    if AVAIL_PQ.exists():
-        av = pd.read_parquet(AVAIL_PQ)
-        av = av[av["is_receiver"]][KEY + ["p_avail_oof", "p_exec_oof", "th_in", "th_v", "th_disp", "in_speed", "dur_s"]]
-        diag = diag.merge(av.rename(columns={c: f"D_{c}" for c in av.columns if c not in KEY}), on=KEY, how="left")
-    diag["abs_err"] = (diag["succ"] - diag["C_p_cal"]).abs()
-    diag.to_parquet(OUTC / "step3v4_pass_diag.parquet", index=False)
+    # ---- per-pass diagnostic parquet and worst cases; per-candidate output
+    diag = write_pass_outputs(p, o, ex, oof_opts, full_pred, ctx)
     worst = diag.sort_values("abs_err", ascending=False).head(P.V3_WORST_N.value)
     worst.to_csv(OUT / "step3v4_worst_cases.csv", index=False)
-
-    # ---- per-candidate output (v3 columns + v4 additions)
-    out = o[["match_id", "event_id", "player_id", "is_receiver", "offside", "is_detected", "dist", "sc_xpass_completion"]].copy()
-    out["p"] = oof_opts["p_cal"]
-    out["p_raw_oof"] = oof_opts["p_raw"]
-    out["p_full"] = full_pred["p_cal"]
-    out["p_raw_full"] = full_pred["p_raw"]
-    out["p_meandest_cal_full"] = full_pred["p_cal"]  # v4: the model is already the (q-weighted) mean over destinations
-    out["p_mix_cal_full"] = full_pred["p_cal"]
-    out["p_maxtraj_cal_full"] = full_pred["p_maxtraj_cal"]
-    out["p_ground_raw_full"] = full_pred["p_ground_raw"]
-    out["p_lofted_raw_full"] = full_pred["p_lofted_raw"]
-    pil = full_pred["pi_lofted"]
-    out["pteam_raw_full"] = (1 - pil) * full_pred["pteam_ground_raw"] + pil * full_pred["pteam_lofted_raw"]
-    out["pi_lofted_full"] = pil
-    out["dest_x"], out["dest_y"] = full_pred["exp_x"], full_pred["exp_y"]
-    out["dest_t_run"] = np.nan
-    lofc = (pil * full_pred["p_lofted_raw"] > (1 - pil) * full_pred["p_ground_raw"]).to_numpy()
-    out["dest_T"] = np.where(lofc, full_pred["T_centre_lofted"], full_pred["T_centre_ground"])
-    out["dest_is_feet"] = False
-    out["traj"] = np.where(lofc, "lofted", "ground")
-    out["n_dest"] = full_pred["n_nodes_inside_ground"] + full_pred["n_nodes_inside_lofted"]
-    out["tau_receiver_full"], out["tau_best_def_full"] = full_pred["tau_receiver"], full_pred["tau_best_def"]
-    if AVAIL_PQ.exists():  # block D: choice-model probability and executability score per option
-        av = pd.read_parquet(AVAIL_PQ)[KEY + ["player_id", "p_avail_oof", "p_avail_full", "p_exec_oof", "p_exec_full"]]
-        out = out.merge(av, on=KEY + ["player_id"], how="left")
-    for c in ["p_maxnode_cal", "p_outzero_cal", "p_centre_cal", "p_cmax_cal", "mode_x", "mode_y", "post_x", "post_y",
-              "maxnode_x", "maxnode_y", "q_rms", "q_entropy", "land_x", "land_y", "t_play", "n_att_reach", "n_def_reach",
-              "p_first_touch_att_lofted", "p_second_ball"]:
-        out[f"{c}_full"] = full_pred[c]
-    out.to_parquet(OUTC / "step3v4_option_psuccess.parquet", index=False)
 
     # ---- reliability figure
     fig, ax = plt.subplots(figsize=(6, 6))
@@ -2949,7 +2966,7 @@ def final_md4(ex, fits, mt, vt3, vt2, ft_, ci, dc, pt, sbt):
 
 def main_cli():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", default="fit", choices=["diag", "aiter", "iter", "avail", "fit"])
+    ap.add_argument("--stage", default="fit", choices=["diag", "aiter", "iter", "avail", "fit", "next"])
     ap.add_argument("--timing", type=int, default=0)
     ap.add_argument("--maxiter-full", type=int, default=P.V4_MAXITER_FULL.value)
     ap.add_argument("--maxiter-fold", type=int, default=P.V4_MAXITER_FOLD.value)
@@ -2968,6 +2985,8 @@ def main_cli():
         avail_stage(args)
     elif args.stage == "iter":
         iter_stage(args)
+    elif args.stage == "next":
+        next_possession(v2.base_passes())
     else:
         fit_stage(args)
 

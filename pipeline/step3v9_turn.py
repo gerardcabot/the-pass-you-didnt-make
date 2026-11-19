@@ -27,8 +27,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "src"))
 from analytics_cup import params as P  # noqa: E402
+from analytics_cup.config import OUTPUT_DIR  # noqa: E402
 
-OUT = ROOT / "outputs"
+OUT = OUTPUT_DIR
 CC = OUT / "cache"
 from analytics_cup.config import POSE_DERIVED_DIR as DER  # noqa: E402
 TPKL, NPZ, LOG9 = CC / "step3v9_tmodel.pkl", CC / "step3v9_nodes.npz", OUT / "step3v9_run.log"

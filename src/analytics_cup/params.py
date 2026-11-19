@@ -11,7 +11,8 @@ Each entry is a `Param` with a tag and a one-line reason:
 Fit bounds are deliberately wide and physically generous: a fitted value that ends at a bound is reported as a
 model misspecification, the bound is not moved to hide it.
 """
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -323,6 +324,10 @@ STEP1C_CONTACT_RULE = Param("tie_learned", "REGLA", "contact-frame definition (d
                              "tie_learned (z * sqrt(2) * passer-ball distance noise sd, LEARNED) | impulse (argmax of the "
                              "ball's second difference, no constant); env AC_CONTACT_RULE overrides; comparison in "
                              "outputs/step3v5_contact_tol_*.csv (scripts/step1c_contact_tol.py)")
+STEP1C_BOOTSTRAP_RULE = Param("tie_fixed", "REGLA", "contact rule of the first step1c_decision_dataset run in "
+                               "run_all.py: tie_learned needs outputs/step3v5_contact_tol_noise.csv, which "
+                               "step1c_contact_tol.py learns from that run's step1c_passes (event flags only); "
+                               "step1c is then re-run with STEP1C_CONTACT_RULE")
 STEP1C_CONTACT_TIE_Z = Param(1.96, "REGLA", "tie_learned: two distances are tied when their difference is within z noise "
                              "sd of a difference (95 % two-sided)")
 STEP1C_CONTACT_FALLBACK = Param("match median", "LEARNED", "no ball / passer data in the window: contact = frame_end + "
@@ -732,6 +737,53 @@ STEP5_V4_FINAL_PQ = Param("step4_final_option_values.parquet", "REGLA",
 STEP5_V4_VARIANTS = Param((("ev", "EV"), ("ev_v2", "EV_v2"), ("ev_v4", "EV_v4"), ("ev_v4j", "EV_v4j"), ("zone", None)),
                           "REGLA", "(name, EV column of the final file); first = main; zone (None) = sensitivity (c), "
                                    "built from the step 4 zone columns with STEP5_V4_ZONE_FORM")
+# ---------------------------------------------------------------------------------------- final chain (v2 STEP 0.3, frozen 27-10-2026)
+# Run-time selections of v1.0 frozen as constants so the final chain no longer runs the historical versions that only
+# fed the selection. Each value was copied from the v1.0 artefacts (football/football-project/outputs, read-only).
+STEP4_FINAL_V_SUCCESS = Param("v3", "LEARNED",
+                              "frozen 27-10-2026: V_success variant picked at run time by the pre-registered BA rule of "
+                              "step4_value.py --stage jdrep (rule '2. BA rule, with v4j') over v2 (iii) / v3 / v4 / v4j; "
+                              "v1.0 cache/step4_final_option_values.parquet: V_success_variant = 'v3' on every row, "
+                              "V_success_validated = True (outputs/step5_gate.md v4.0 reads it as 'V_success = v3 "
+                              "(validated)'). Built by step4_value.py --stage final without the v4 / PT / OS / JD states")
+STEP4_FINAL_V_SUCCESS_COLS = Param({"v2 (iii)": "V_success_iii", "v3": "V_success_v3"}, "REGLA",
+                                   "frozen 27-10-2026: V_success variants kept in the final file (both from "
+                                   "step4_v3_option_values); v4 / v4j needed the v4 / JD states and fed only the rule")
+STEP4_FINAL_P_FROM_P5 = Param(True, "LEARNED",
+                              "frozen 27-10-2026: jdrep took p_step3 = clip(p5 / f) with p5 = the step 5 v3 p (= p_raw f), "
+                              "the branch e1 <= e2 of its p identity check (step4_value.py jdrep 'popt'); checked: the "
+                              "rebuilt p_step3 equals v1.0 cache/step4_final_option_values.p_step3 bit for bit")
+STEP5_LEARNED_NMIN = Param({
+    "STEP5_LEARNED_NMIN_passer_period_q0.25": 11.0,
+    "STEP5_LEARNED_NMIN_passer_period_q0.5": 21.0,
+    "STEP5_LEARNED_NMIN_passer_period_q0.75": 39.0,
+    "STEP5_LEARNED_NMIN_offball_period_q0.25": 154.0,
+    "STEP5_LEARNED_NMIN_offball_period_q0.5": 256.0,
+    "STEP5_LEARNED_NMIN_offball_period_q0.75": 395.0,
+    "STEP5_LEARNED_NMIN_passer_oddeven_q0.25": 9.0,
+    "STEP5_LEARNED_NMIN_passer_oddeven_q0.5": 25.0,
+    "STEP5_LEARNED_NMIN_passer_oddeven_q0.75": 44.0,
+    "STEP5_LEARNED_NMIN_offball_oddeven_q0.25": 125.0,
+    "STEP5_LEARNED_NMIN_offball_oddeven_q0.5": 295.0,
+    "STEP5_LEARNED_NMIN_offball_oddeven_q0.75": 407.0}, "LEARNED",
+    "frozen 27-10-2026: n_min per (player role, split, quantile STEP5_NMIN_QS), LEARNED by step5_gate.py --stage report "
+    "(v1 gate) and stored only in outputs/step5_constants.csv; values copied from the v1.0 "
+    "football/football-project/outputs/step5_constants.csv (same values as the tracked outputs/step5_constants.csv). "
+    "Main: passer_period_q0.5 = 21 (profiles, battery); offball_period_q0.5 = 256")
+
+
+def learned_nmin(name: str) -> float:
+    """n_min of STEP5_LEARNED_NMIN by its step5_constants.csv name (e.g. STEP5_LEARNED_NMIN_passer_period_q0.5)."""
+    return float(STEP5_LEARNED_NMIN.value[name])
+
+
+STEP5_FINAL_VARIANTS = Param((("ev", "EV"), ("ev_v2", "EV_v2"), ("zone", None)), "REGLA",
+                             "frozen 27-10-2026: STEP5_V4_VARIANTS without ev_v4 / ev_v4j (their V_success columns need "
+                             "the v4 / JD states). Main = ev (gate v12.0 section 1: D = D_ev with turn-time p); zone is a "
+                             "V1 truth of the battery (STEP5_V7_V1_TRUTHS_V73)")
+STEP5_FINAL_EV_V_SUCCESS = Param({"EV": "V_success", "EV_v2": "V_success_iii"}, "REGLA",
+                                 "EV column -> V_success column of the final file, for the EV rebuild checks of "
+                                 "step5_feasibility --stage v5 and step5_v9_turn --stage ev (STEP5_FINAL_VARIANTS)")
 STEP5_V4_ZONE_FORM = Param("f (p Zs_succ - (1-p) Zs_loss) + (1-f) (-Zs_loss at the non-offside destination nearest the "
                            "ball)", "REGLA", "zone baseline has no value at the passer's location: failure to execute is "
                                              "valued with the v3 S4 proxy (nearest destination to the ball)")
@@ -1372,4 +1424,77 @@ README_FIG1_EXCLUDE = Param([(2006363, "8_224"), (1959846, "8_38")], "REGLA",
                             "ranking. No per-pass fault indicator exists in outputs/cache (the 89-pass count of §3 was "
                             "a scratch count), so other faulty passes are not filtered: the GIF review covers them")
 README_GIF_FPS = Param(5, "TABLE_ONLY", "GIF playback rate of the FIGURE_1 clip (tracking is 10 fps -> half speed)")
+README_PROFILE_IDS = Param((133498, 9520), "REGLA",
+                           "frozen 27-10-2026 (was readme_figures.PROFILE_IDS): PLAYER_A, PLAYER_B of FIGURE_2 = the "
+                           "most-passing eligible player of two teams (docs/profile_spec.md); PLAYER_A's card is also "
+                           "copied to outputs/figures/profile_<id>.png")
+README_FIG1_RANK = Param(1, "REGLA", "frozen 27-10-2026 (was the --rank CLI default of readme_figures.py): FIGURE_1 = rank 1 "
+                                    "of the v2 rule (docs/notes/fig1_selection_rule.md); v1.0 "
+                                    "outputs/figures/fig1_case_selection.csv")
 README_FIG1_SIZE = Param((12.0, 7.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
+
+# ============================================================================================ data download (data/download.py)
+DATA_OPENDATA_URL = Param("https://github.com/SkillCorner/opendata.git", "GEOMETRY", "SkillCorner open data repository")
+DATA_OPENDATA_COMMIT = Param("4340d274572876239c154c90bc507a9b3250a656", "GEOMETRY",
+                             "the opendata version every result was computed on ('Refresh four matches to dynamic events "
+                             "v3'; docs/data_inventory.md)")
+DATA_LFS_POINTER = Param("version https://git-lfs", "GEOMETRY", "first bytes of a Git LFS pointer file (data not pulled)")
+DATA_POSE_URL = Param("https://huggingface.co/datasets/SkillCorner/opendata-bodypose/resolve/{revision}/raw/{name}",
+                      "GEOMETRY", "Hugging Face download URL of one pose file")
+DATA_POSE_REVISION = Param("a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a", "GEOMETRY",
+                           "SkillCorner/opendata-bodypose revision used for every pose result")
+DATA_POSE_FILES = Param({"1925299.jsonl.zip": (623408231, "0415665098d594fb5681815000f7a6312037788a3237910a9f41bb8de5c336a0"),
+                         "1996435.jsonl.zip": (644327811, "64bcab2be9776172d062521d9a97e0e6f391fc9cacb331f9e42a6fe88cf8434b")},
+                        "GEOMETRY", "pose files: (size in bytes, SHA-256) of the files the results were computed on; "
+                                    "both equal the Hugging Face X-Linked-Size / X-Linked-ETag at the revision (checked 26-10-2026)")
+DATA_DOWNLOAD_CHUNK = Param(1 << 20, "NUMERIC", "bytes per read while downloading and hashing")
+DATA_DOWNLOAD_TIMEOUT_S = Param(60, "NUMERIC", "socket timeout (s) of every pose download request")
+DATA_DOWNLOAD_RETRIES = Param(5, "NUMERIC", "attempts per pose file; each retry resumes the .part file with an HTTP Range request")
+DATA_DOWNLOAD_BACKOFF_S = Param(5, "NUMERIC", "wait (s) before retry k is k times this")
+
+# ============================================================================================ fast mode (run_all.py --fast)
+# Proves that the chain runs end to end in a clean environment. Nothing computed in fast mode is a result.
+FAST_ENV = Param("AC_FAST", "NUMERIC", "environment variable that run_all.py --fast sets to '1' in every stage; "
+                                       "activates FAST_OVERRIDES in this module")
+FAST_MATCHES = Param((1874553, 1886347, 1925299, 1996435), "NUMERIC",
+                     "fast-mode match subset: the two matches with body pose (= ORIENT_POSE_MATCHES), so the pose "
+                     "stage runs too, plus the two lowest match ids: step 4's inner CV by match needs >= 2 training "
+                     "matches per outer fold; run_all.py --fast points OPENDATA_DIR at a matches.json holding only these")
+FAST_OUTPUT_SUBDIR = Param("fast", "NUMERIC", "fast mode writes to outputs/<this>/ (cache in outputs/<this>/cache) "
+                                              "through OUTPUT_DIR, never to the real outputs/cache")
+FAST_SKIP_STAGES = Param(("video",), "NUMERIC", "run_all.py stages not run in fast mode: the v8 GIF and the video need "
+                                                "ffmpeg and are presentation only (they read OUTPUT_DIR, so fast mode "
+                                                "would not overwrite the tracked figures)")
+FAST_OVERRIDES = Param(dict(V2_N_FOLDS=3, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MAXITER_FOLD=10, V3_MAXITER_FULL=20,
+                            V3_MAXITER_FOLD=10, V3_BOOT_B=2, V3_BOOT_MAXITER=5, V3_MU_BOOT_B=2, V4_MAXITER_FULL=20,
+                            V4_MAXITER_FOLD=10, V4_MAXITER_ITER=10, V6_INNER_MAXITER=50, V6_BOOT_B=20,
+                            V8_SURF_BOOT_B=20, STEP4_HGB_MAX_ITER=50, STEP4_BOOT_B=20, STEP5_BOOT_B=20,
+                            STEP5_V3_FEAS_MAXITER=200, ORIENT_HGB_MAXITER=50, ORIENT_BOOT_B=20,
+                            ORIENT_SPREAD_MAXITER=300, STEP4_ALT_XG_MAXITER=200, STEP5_V7_REPS=10,
+                            STEP3_V9_M_DRAWS=64, STEP3_V9_BOOT_B=20, STEP5_PROFILE_SIM_REPS=20,
+                            STEP5_PROFILE_SIM_B=20, README_PROFILE_IDS=(26766, 287934)),
+                       "NUMERIC", "values that replace these constants when FAST_ENV is '1': 3 folds (step 4's leave-one-fold-out inner CV needs >= 2 training folds), "
+                                  "iteration caps and bootstrap / replicate counts cut so the chain runs in minutes; README_PROFILE_IDS = two "
+                                  "players that have a profile card in the FAST_MATCHES subset (the real ones are not in it)")
+
+
+def fast_mode() -> bool:
+    return os.environ.get(FAST_ENV.value) == "1"
+
+
+if fast_mode():
+    for _name, _value in FAST_OVERRIDES.value.items():
+        globals()[_name] = replace(globals()[_name], value=_value, why=globals()[_name].why + " [fast-mode override]")
+
+# ============================================================================================ v1.0 comparison (tools/compare_v1.py)
+COMPARE_V1_REF_DIR = Param("football/football-project/outputs", "TABLE_ONLY", "v1.0 reference outputs (read-only)")
+COMPARE_V1_PROFILE_RTOL = Param(3e-11, "NUMERIC", "max |difference| / max |value| per column of the profile tables on the same inputs: the "
+                                                  "measured drift across numpy 2.2.6 -> 2.4.6 (run_all.py docstring)")
+COMPARE_V1_RAW_ATOL = Param(1e-3, "NUMERIC", "absolute tolerance of p, p_turn, EV and D in a from-raw run (STEP 0.3 "
+                                             "Level 2): v1.0 ran on Windows and the step 3 fits end unconverged")
+COMPARE_V1_NN_ATOL = Param(1e-12, "NUMERIC", "b4b_nnq (1-NN distance ratio, sklearn): measured 2.1e-14 between the v1.0 "
+                                             "Windows run and macOS on the same inputs; b4b_supported identical")
+COMPARE_V1_FIT_ATOL = Param(1e-9, "NUMERIC", "P_exec (step5_feasibility --stage v5 logistic fits) and the EVs built on it: "
+                                             "measured 4.4e-10 between v1.0 (Windows) and macOS / numpy 2.4.6 / scipy "
+                                             "1.17.1 with the v1.0 code and the v1.0 input file; downstream exact checks "
+                                             "start from the v1.0 step5v5 / v5v6 final files")

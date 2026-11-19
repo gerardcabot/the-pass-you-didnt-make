@@ -4,6 +4,16 @@ Nothing in this folder is data: the repository does not redistribute any dataset
 point the code at them with environment variables or a local `.env` file (copy `.env.example`; `.env` is git-ignored).
 `src/analytics_cup/config.py` reads them and stops with a clear message if a required one is missing.
 
+**Automatic:** `.venv/bin/python data/download.py` does sections 1 and 2 below (clone + checkout of commit `4340d27`,
+`git lfs pull` if the tracking files are still LFS pointers, pose files from Hugging Face at revision `a62e1ec` with
+size and SHA-256 checked against `DATA_POSE_FILES` in `src/analytics_cup/params.py`) into `data/opendata/` and
+`data/pose/` (git-ignored; `--opendata`, `--pose` to choose), and writes `.env` if it does not exist. It is
+idempotent; `--dry-run` prints the plan without network or writes. The manual steps are below.
+
+**Fast mode:** `run_all.py --fast` links the `FAST_MATCHES` folders into `outputs/fast/opendata/` (with a reduced
+`matches.json`) and points `OPENDATA_DIR`, `OUTPUT_DIR` and `POSE_DERIVED_DIR` at `outputs/fast/` for every stage;
+the data folders above are only read.
+
 | Variable | Required | What |
 |---|---|---|
 | `OPENDATA_DIR` | yes | the `data/` folder of the SkillCorner opendata repo (contains `matches/<match_id>/...`) |
@@ -19,14 +29,14 @@ point the code at them with environment variables or a local `.env` file (copy `
     git lfs pull                  # the *_tracking_extrapolated.jsonl files are stored with Git LFS
 
 Then `OPENDATA_DIR=<clone>/data`. All 87 files of `data/` used in this project match commit `4340d27` by hash
-(`docs/data_inventory.md`). Check the loaders with `.venv\Scripts\python pipeline/step0_load_check.py`.
+(`docs/data_inventory.md`). Check the loaders with `.venv/bin/python pipeline/step0_load_check.py`.
 
 ## 2. SkillCorner x PySport body pose (2 matches: 1925299, 1996435)
 
 Hugging Face dataset `SkillCorner/opendata-bodypose` (<https://huggingface.co/datasets/SkillCorner/opendata-bodypose>),
 pinned at commit `a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a`:
 
-    .venv\Scripts\python -m pip install -U huggingface_hub   # download tool only; not needed by the pipeline
+    .venv/bin/python -m pip install -U huggingface_hub   # download tool only; not needed by the pipeline
     huggingface-cli download SkillCorner/opendata-bodypose --repo-type dataset --revision a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a --local-dir <POSE_DIR>
 
 `POSE_DIR` must contain `1925299.jsonl.zip` and `1996435.jsonl.zip` (~620-640 MB each; SHA-256 in the dataset's
