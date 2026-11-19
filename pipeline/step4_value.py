@@ -1834,111 +1834,51 @@ def _p8():
 
 
 def simulate_ll(par, R, ballp, play, mu=None, chunk=None, tail_sigmas=None, dt=None, want_team=True):
-    """v4.simulate4 arithmetic (rho_path = 1, as simulate8) + accumulators of the DEFENDER-control density by t/T bin
-    (NBC flight bins + 1 resting-ball bin): mass, mass*x, mass*y, mass*t of the ball position b(t) where it happens."""
+    """v4.simulate4 arithmetic (rho_path = 1, as simulate8; the same v4.Walk) + accumulators of the DEFENDER-control
+    density by t/T bin (NBC flight bins + 1 bin after T): mass, mass*x, mass*y, mass*t of the ball position b(t) where
+    it happens (the analytic tail at the row's last ball position and horizon)."""
     v4 = _p8().v4
     chunk = P.V2_CHUNK.value if chunk is None else chunk
     tail_sigmas = P.V2_TAIL_SIGMAS.value if tail_sigmas is None else tail_sigmas
     dt = v4.DT if dt is None else dt
     f32, EPS = np.float32, v4.EPS
     n, NB = len(R["opt"]), NBC + 1
-    tr, vmax, sig_ = f32(par["t_react"]), f32(par["v_max"]), par["sigma"]
-    beta = f32(np.pi / (np.sqrt(3.0) * sig_))
-    la, kd = par["lambda_att"], par["kappa_def"]
-    k = ballp["k_decel"]
-    c_apex = f32(ballp["apex_c"])
-    team = play["mode"] == "team"
-    if team:
-        (zf, wf), (zh, wh) = play["feet"], play["head"]
-        ha, hd = f32(par["h_att"]), f32(par["h_def"])
-    else:
-        zq, wq = play["all"]
     dtf = f32(dt)
     out = (np.zeros(n), np.zeros(n))
     for nm in ("m", "mx", "my", "mt"):
         ACC[nm] = np.zeros((n, NB))
     for s in range(0, n, chunk):
         sl = slice(s, min(s + chunk, n))
-        px, py = R["g_x"][sl], R["g_y"][sl]
-        qx = px + R["g_vx"][sl] * tr
-        qy = py + R["g_vy"][sl] * tr
-        att = R["g_att"][sl]
-        notatt = ~att
-        lam = (np.where(att, la, la * kd) * R["g_ok"][sl]).astype(f32)
-        m = len(px)
-        T = R["T"][sl]
-        lofted = R["traj"][sl] == 1
-        Dx, Dy = R["tx"][sl], R["ty"][sl]
-        b0x, b0y = R["bx"][sl], R["by"][sl]
-        dx, dy = Dx - b0x, Dy - b0y
-        tauD = tr + np.hypot(Dx - qx[:, 0], Dy - qy[:, 0]) / vmax
-        t_end = float(np.max(np.maximum(T, tauD + tail_sigmas * sig_)))
-        n_steps = int(np.ceil(t_end / dt))
-        if k > 1e-6:
-            den = (1 - np.exp(-k * T)).astype(f32)
-        S = np.ones(m, f32)
-        A = np.zeros(m, f32)
+        wk = v4.Walk(par, R, ballp, play, sl, dt, tail_sigmas)
+        m = wk.m
         mus = mu[sl].astype(f32)
         pr, pt = np.zeros(m, f32), np.zeros(m, f32)
         am, ax_, ay_, at_ = (np.zeros(m * NB) for _ in range(4))
-        rows = np.arange(m) * NB
-        Tm = np.maximum(T, f32(EPS))
-        any_lofted = bool(lofted.any())
-        ones = np.ones(m, f32)
-        for st in range(n_steps):
-            t = f32((st + 0.5) * dt)
-            if k > 1e-6:
-                fg = np.where(t < T, (1 - f32(np.exp(-k * t))) / np.maximum(den, f32(EPS)), f32(1))
-            else:
-                fg = np.minimum(t / Tm, f32(1))
-            frac = np.where(lofted, np.minimum(t / Tm, f32(1)), fg)
-            cx, cy = b0x + frac * dx, b0y + frac * dy
-            if any_lofted:
-                z = np.where(lofted & (t < T), f32(4) * c_apex * t * np.maximum(T - t, f32(0)), f32(0))
-                if team:
-                    sf = np.interp(z, zf, wf).astype(f32)
-                    sh = np.interp(z, zh, wh).astype(f32)
-                    w = (1 - ha) * sf + ha * sh
-                    wm = np.where(att, w[:, None], ((1 - hd) * sf + hd * sh)[:, None])
-                else:
-                    w = np.interp(z, zq, wq).astype(f32)
-                    wm = w[:, None]
-            else:
-                w = ones
-                wm = w[:, None]
-            dist = np.hypot(cx[:, None] - qx, cy[:, None] - qy)
-            tau = tr + dist / vmax
-            with np.errstate(over="ignore"):
-                a = f32(1) / (f32(1) + np.exp(beta * (tau - t)))
-            hz = lam * a * wm
-            H = hz.sum(1)
-            hr = hz[:, 0]
-            ar = a[:, 0] * w
-            e = np.exp(-H * (dtf / 2))
-            mm = np.exp(-mus * (A + ar * (dtf / 2)))
-            pr += S * mm * hr * dtf * e
+        Tm = wk.ball.Tm
+        for w in wk.steps():
+            ix, t = w.ix, w.t
+            mm = np.exp(-mus[ix] * (w.A_ix + w.ar * (dtf / 2)))
+            pr[ix] += w.S_ix * mm * w.hr * dtf * w.e
             if want_team:
-                pt += S * mm * (hz * att).sum(1) * dtf * e
-            inc = (S * mm * (hz * notatt).sum(1) * dtf * e).astype(float)
-            b = np.where(t < T, np.minimum((t / Tm * NBC).astype(int), NBC - 1), NBC)
-            fl = rows + b
+                pt[ix] += w.S_ix * mm * (w.hz * w.att_ix).sum(1) * dtf * w.e
+            inc = (w.S_ix * mm * (w.hz * ~w.att_ix).sum(1) * dtf * w.e).astype(float)
+            b = np.where(t < w.T_ix, np.minimum((t / Tm[ix] * NBC).astype(int), NBC - 1), NBC)
+            fl = ix * NB + b
             am += np.bincount(fl, inc, minlength=m * NB)
-            ax_ += np.bincount(fl, inc * cx, minlength=m * NB)
-            ay_ += np.bincount(fl, inc * cy, minlength=m * NB)
+            ax_ += np.bincount(fl, inc * w.cx, minlength=m * NB)
+            ay_ += np.bincount(fl, inc * w.cy, minlength=m * NB)
             at_ += np.bincount(fl, inc * float(t), minlength=m * NB)
-            S = S * np.exp(-H * dtf)
-            A = A + ar * dtf
-        mm = S * np.exp(-mus * A)
-        den2 = np.maximum(H + mus * ar, f32(EPS))
-        out[0][sl] = pr + mm * hr / den2
+        mm = wk.S * np.exp(-mus * wk.A)
+        den2 = np.maximum(wk.H_end + mus * wk.ar_end, f32(EPS))
+        out[0][sl] = pr + mm * wk.hr_end / den2
         if want_team:
-            out[1][sl] = pt + mm * (hz * att).sum(1) / den2
-        tail = (mm * (hz * notatt).sum(1) / den2).astype(float)
+            out[1][sl] = pt + mm * wk.att_end / den2
+        tail = (mm * wk.def_end / den2).astype(float)
         am, ax_, ay_, at_ = (x.reshape(m, NB) for x in (am, ax_, ay_, at_))
         am[:, NBC] += tail
-        ax_[:, NBC] += tail * Dx
-        ay_[:, NBC] += tail * Dy
-        at_[:, NBC] += tail * t_end
+        ax_[:, NBC] += tail * wk.cx_end
+        ay_[:, NBC] += tail * wk.cy_end
+        at_[:, NBC] += tail * wk.t_hor
         for nm, x in (("m", am), ("mx", ax_), ("my", ay_), ("mt", at_)):
             ACC[nm][sl] = x
     return out

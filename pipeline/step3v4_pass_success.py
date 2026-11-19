@@ -43,6 +43,7 @@ import pickle
 import sys
 import time
 import warnings
+from collections.abc import Iterator
 from pathlib import Path
 
 import matplotlib
@@ -872,103 +873,293 @@ def diag_stage(args):
 
 
 # ============================================================================================ simulation (v4)
+BALL_AFTER_T = P.V4_BALL_AFTER_T.value
+REST_EPS = P.V4_REST_EPS_M.value
+SURV_EPS = P.V4_SURVIVAL_EPS.value
+FLIGHT_K = P.V4_FLIGHT_K.value
+
+
+V10_BALL = {"after_T": "rest", "flight_k": "pass"}
+
+
+def ball_signature() -> dict:
+    """physics mode a C7 record was fitted under (fit caches are reused only under the same mode)."""
+    return {"after_T": BALL_AFTER_T, "flight_k": FLIGHT_K}
+
+
+def assert_ball(fits: dict, source: Path | str) -> dict:
+    """C7 records of `fits` must carry the current ball physics (records without a signature are v1.0)."""
+    other = {str(r["spec"].get("ball", V10_BALL)) for r in fits.values() if isinstance(r, dict) and "spec" in r}
+    other -= {str(ball_signature())}
+    if other:
+        raise RuntimeError(f"{source} holds C7 fits of another ball physics {other}; current {ball_signature()}")
+    return fits
+
+
+class BallPath:
+    """Ball position, height and in-play flag of one chunk of rows. Before T: the v4 flight (ground s(t) / d =
+    (1 - e^-kt) / (1 - e^-kT) with k = k_decel or, V4_FLIGHT_K 'free', the free-ball law ballp['roll'] started at the
+    speed that covers d in T; lofted uniform with z = 4 c t (T - t)). After T (V4_BALL_AFTER_T): 'rest' keeps the ball
+    at D; 'continue' rolls it on along the pass line from its speed at T (ground: the flight's; lofted: bounce_h of the
+    flight's horizontal speed) with the free-ball law measured from ball kinematics (v2.fit_roll), while a lofted ball
+    bounces with restitution bounce_z under gravity 8 c, and the ball is dead once it has left the pitch."""
+
+    def __init__(self, ballp: dict, R: dict, sl: slice, mode: str | None = None, rest_eps: float | None = None,
+                 flight_k: str | None = None) -> None:
+        f32 = np.float32
+        mode = BALL_AFTER_T if mode is None else mode
+        rest_eps = REST_EPS if rest_eps is None else rest_eps
+        flight_k = FLIGHT_K if flight_k is None else flight_k
+        assert mode in ("continue", "rest"), mode
+        assert flight_k in ("pass", "free"), flight_k
+        self.cont = mode == "continue"
+        self.k = float(ballp["k_decel"])
+        self.free = flight_k == "free"
+        self.c = f32(ballp["apex_c"])
+        self.T = R["T"][sl].astype(f32)
+        self.Tm = np.maximum(self.T, f32(EPS))
+        self.lofted = R["traj"][sl] == 1
+        self.bx, self.by = R["bx"][sl], R["by"][sl]
+        self.Dx, self.Dy = R["tx"][sl], R["ty"][sl]
+        self.dx, self.dy = self.Dx - self.bx, self.Dy - self.by
+        d = np.hypot(self.dx, self.dy)
+        self.ux = np.where(d > EPS, self.dx / np.maximum(d, f32(EPS)), 0).astype(f32)
+        self.uy = np.where(d > EPS, self.dy / np.maximum(d, f32(EPS)), 0).astype(f32)
+        if self.k > 1e-6:
+            self.den = (1 - np.exp(-self.k * self.T)).astype(f32)
+        d64, T64, Tm64 = d.astype(np.float64), self.T.astype(np.float64), self.Tm.astype(np.float64)
+        if self.free or self.cont:
+            if "roll" not in ballp:
+                raise KeyError("ballp has no free-ball rolling law: v2.ball_physics learns it only when "
+                               "V4_BALL_AFTER_T / V4_FLIGHT_K need it")
+            self.form, self.th = ballp["roll"]["form"], np.asarray(ballp["roll"]["theta"], float)
+        if self.free:
+            self.d = np.maximum(d64, EPS)
+            self.v0 = v2.roll_start_speed(self.form, self.th, d64, Tm64)
+        self.t_static = T64
+        self.rx, self.ry = self.Dx, self.Dy
+        if not self.cont:
+            return
+        self.ez = float(ballp["bounce_z"])
+        assert 0.0 <= self.ez < 1.0, self.ez
+        self.hl, self.hw = R["pitch_L"][sl] / 2, R["pitch_W"][sl] / 2
+        if self.free:
+            v_ground = v2.roll_speed(self.form, self.th, self.v0, Tm64)
+        elif self.k > 1e-6:
+            v_ground = d64 * self.k * np.exp(-self.k * T64) / np.maximum(1 - np.exp(-self.k * T64), EPS)
+        else:
+            v_ground = d64 / Tm64
+        self.vT = np.where(self.lofted, float(ballp["bounce_h"]) * d64 / Tm64, v_ground)
+        t_roll, roll = v2.roll_stop(self.form, self.th, self.vT, rest_eps)
+        t_bounce = np.where(self.lofted, T64 * self.ez / (1 - self.ez), 0.0)
+        self.t_static = T64 + np.maximum(t_roll, t_bounce)
+        self.rx = (self.Dx + self.ux * roll).astype(f32)
+        self.ry = (self.Dy + self.uy * roll).astype(f32)
+        self.vT = self.vT.astype(f32)
+
+    def bounce_z(self, tau: np.ndarray, T: np.ndarray) -> np.ndarray:
+        """height tau after the landing: bounce n lasts e^n T and peaks at e^2n c T^2 (restitution e, gravity 8 c)."""
+        e = self.ez
+        if e <= 0.0:
+            return np.zeros(len(tau), np.float32)
+        tau, T = tau.astype(np.float64), np.maximum(T.astype(np.float64), EPS)
+        x = 1 - tau * (1 - e) / (T * e)
+        on = x > 0
+        n = np.floor(np.log(np.where(on, x, 1.0)) / np.log(e)) + 1
+        start = T * e * (1 - e ** (n - 1)) / (1 - e)
+        tn = tau - start
+        return np.where(on, 4 * float(self.c) * tn * np.maximum(e ** n * T - tn, 0.0), 0.0).astype(np.float32)
+
+    def at(self, t: np.float32, ix: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        f32 = np.float32
+        T, Tm, lo = self.T[ix], self.Tm[ix], self.lofted[ix]
+        fly = t < T
+        if self.free:
+            fg = np.where(fly, v2.roll_disp(self.form, self.th, self.v0[ix], np.float64(t)) / self.d[ix], 1.0).astype(f32)
+        elif self.k > 1e-6:
+            fg = np.where(fly, (1 - f32(np.exp(-self.k * t))) / np.maximum(self.den[ix], f32(EPS)), f32(1))
+        else:
+            fg = np.minimum(t / Tm, f32(1))
+        frac = np.where(lo, np.minimum(t / Tm, f32(1)), fg)
+        cx, cy = self.bx[ix] + frac * self.dx[ix], self.by[ix] + frac * self.dy[ix]
+        z = np.where(lo & fly, f32(4) * self.c * t * np.maximum(T - t, f32(0)), f32(0))
+        if not self.cont:
+            return cx, cy, z, np.ones(len(ix), bool)
+        tau = np.maximum(t - T, f32(0))
+        s = v2.roll_disp(self.form, self.th, self.vT[ix].astype(np.float64), tau.astype(np.float64)).astype(f32)
+        cx = np.where(fly, cx, self.Dx[ix] + self.ux[ix] * s)
+        cy = np.where(fly, cy, self.Dy[ix] + self.uy[ix] * s)
+        z = np.where(fly | ~lo, z, self.bounce_z(tau, T))
+        live = fly | ((np.abs(cx) <= self.hl[ix]) & (np.abs(cy) <= self.hw[ix]))
+        return cx, cy, z, live
+
+
+class Walk:
+    """Competing-hazard time steps of one chunk of rows (receiver in column 0) with a PER-ROW horizon, so every row's
+    result is independent of the other rows of its chunk. A row stops after the step at which its ball is static (at
+    D for 'rest', at the end of the roll / bounces for 'continue') and either EVERY player is tail_sigmas
+    timing-sigmas past arrival at the ball's final point (hazards frozen from then on: the analytic tail is exact up to
+    the logistic tail) or nobody has controlled the ball with probability < SURV_EPS; 'continue' rows also stop once
+    the ball has left the pitch (no hazard after that). v1.0 stopped at the chunk's longest receiver-only horizon, so a
+    row's P depended on its chunk neighbours. The callers integrate the rest analytically (hazards of the last step).
+    delay: per-row arrival-clock advance (v9); rho_flight: defender in-flight hazard factor (v8 path term); keep_hz:
+    also keep every player's hazard at the row's last step (hz_end, per-player tails)."""
+
+    def __init__(self, par: dict, R: dict, ballp: dict, play: dict, sl: slice, dt: float, tail_sigmas: float,
+                 delay: np.ndarray | None = None, rho_flight: float = 1.0, mode: str | None = None,
+                 surv_eps: float | None = None, rest_eps: float | None = None, keep_hz: bool = False) -> None:
+        f32 = np.float32
+        mode = BALL_AFTER_T if mode is None else mode
+        surv_eps = SURV_EPS if surv_eps is None else surv_eps
+        rest_eps = REST_EPS if rest_eps is None else rest_eps
+        self.dt, self.dtf = dt, f32(dt)
+        self.tr, self.vmax, sig = f32(par["t_react"]), f32(par["v_max"]), par["sigma"]
+        self.beta = f32(np.pi / (np.sqrt(3.0) * sig))
+        la, kd = par["lambda_att"], par["kappa_def"]
+        self.qx = R["g_x"][sl] + R["g_vx"][sl] * self.tr
+        self.qy = R["g_y"][sl] + R["g_vy"][sl] * self.tr
+        self.att = R["g_att"][sl]
+        self.ok = R["g_ok"][sl]
+        self.lam = (np.where(self.att, la, la * kd) * self.ok).astype(f32)
+        self.m = len(self.qx)
+        self.team = play["mode"] == "team"
+        if self.team:
+            (self.zf, self.wf), (self.zh, self.wh) = play["feet"], play["head"]
+            self.ha, self.hd = f32(par["h_att"]), f32(par["h_def"])
+        else:
+            self.zq, self.wq = play["all"]
+        self.delay = None if delay is None else delay[sl].astype(f32)
+        self.rho = f32(rho_flight)
+        self.ball = BallPath(ballp, R, sl, mode, rest_eps)
+        self.cont, self.surv_eps = self.ball.cont, surv_eps
+        tau = self.tr + np.hypot(self.ball.rx[:, None] - self.qx, self.ball.ry[:, None] - self.qy) / self.vmax
+        t_all = np.where(self.ok > 0, tau, 0).max(1).astype(np.float64) + tail_sigmas * sig
+        if self.delay is not None:
+            t_all = t_all + np.maximum(-self.delay.astype(np.float64), 0.0)
+        self.n_static = self.steps_to(self.ball.t_static)
+        self.n_all = self.steps_to(np.maximum(self.ball.t_static, t_all))
+        self.S = np.ones(self.m, f32)
+        self.A = np.zeros(self.m, f32)
+        self.H_end, self.hr_end, self.ar_end = (np.zeros(self.m, f32) for _ in range(3))
+        self.att_end, self.def_end = np.zeros(self.m, f32), np.zeros(self.m, f32)
+        self.hz_end = np.zeros(self.qx.shape, f32) if keep_hz else None
+        self.cx_end, self.cy_end = self.ball.Dx.copy(), self.ball.Dy.copy()
+        self.t_hor = np.zeros(self.m)
+        self.n_steps = 0
+
+    def steps_to(self, t: np.ndarray) -> np.ndarray:
+        fin = np.isfinite(t)
+        return np.where(fin, np.ceil(np.where(fin, t, 0.0) / self.dt), np.inf)
+
+    def playability(self, z: np.ndarray, lo: np.ndarray, att: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        f32 = np.float32
+        w = np.ones(len(z), f32)
+        if not lo.any():
+            return w, w[:, None]
+        if self.team:
+            sf = np.interp(z, self.zf, self.wf).astype(f32)
+            sh = np.interp(z, self.zh, self.wh).astype(f32)
+            w = np.where(lo, (1 - self.ha) * sf + self.ha * sh, w).astype(f32)
+            wd = np.where(lo, (1 - self.hd) * sf + self.hd * sh, f32(1)).astype(f32)
+            return w, np.where(att, w[:, None], wd[:, None])
+        w = np.where(lo, np.interp(z, self.zq, self.wq), w).astype(f32)
+        return w, w[:, None]
+
+    def steps(self) -> Iterator["Walk"]:
+        f32 = np.float32
+        ix = np.arange(self.m)
+        qx, qy, att, ok, lam = self.qx, self.qy, self.att, self.ok, self.lam
+        dl = self.delay
+        st = 0
+        while len(ix):
+            t = f32((st + 0.5) * self.dt)
+            cx, cy, z, live = self.ball.at(t, ix)
+            T = self.ball.T[ix]
+            w, wm = self.playability(z, self.ball.lofted[ix], att)
+            dist = np.hypot(cx[:, None] - qx, cy[:, None] - qy)
+            tau = self.tr + dist / self.vmax
+            clock = t if dl is None else t + dl[:, None]
+            with np.errstate(over="ignore"):
+                a = f32(1) / (f32(1) + np.exp(self.beta * (tau - clock)))
+            hz = lam * a * wm
+            if self.cont:
+                hz = hz * live[:, None]
+            if self.rho != 1:
+                hz = np.where((t < T)[:, None] & ~att, hz * self.rho, hz)
+            H = hz.sum(1)
+            hr = hz[:, 0]
+            ar = a[:, 0] * w
+            self.ix, self.st, self.t, self.cx, self.cy, self.T_ix = ix, st, t, cx, cy, T
+            self.a, self.wm, self.hz, self.H, self.hr, self.ar, self.att_ix, self.ok_ix = a, wm, hz, H, hr, ar, att, ok
+            self.e = np.exp(-H * (self.dtf / 2))
+            self.S_ix, self.A_ix = self.S[ix], self.A[ix]
+            yield self
+            S_new = self.S_ix * np.exp(-H * self.dtf)
+            self.S[ix] = S_new
+            self.A[ix] = self.A_ix + ar * self.dtf
+            fin = (st + 1 >= self.n_static[ix]) & ((S_new < self.surv_eps) | (st + 1 >= self.n_all[ix]))
+            if self.cont:
+                fin = fin | ((t >= T) & ~live)
+            if fin.any():
+                fi = ix[fin]
+                self.H_end[fi], self.hr_end[fi], self.ar_end[fi] = H[fin], hr[fin], ar[fin]
+                self.att_end[fi] = (hz[fin] * att[fin]).sum(1)
+                self.def_end[fi] = (hz[fin] * ~att[fin]).sum(1)
+                if self.hz_end is not None:
+                    self.hz_end[fi] = hz[fin]
+                self.cx_end[fi], self.cy_end[fi] = cx[fin], cy[fin]
+                self.t_hor[fi] = (st + 1) * self.dt
+                keep = ~fin
+                ix, qx, qy, att, ok, lam = ix[keep], qx[keep], qy[keep], att[keep], ok[keep], lam[keep]
+                dl = None if dl is None else dl[keep]
+            st += 1
+        self.n_steps = st
+
+    def dense(self, cols: list[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+        G = np.zeros((self.m, self.n_steps), np.float32)
+        AA = np.zeros((self.m, self.n_steps), np.float32)
+        for st, (ix, g, aa) in enumerate(cols):
+            G[ix, st] = g
+            AA[ix, st] = aa
+        return G, AA
+
+
 def simulate4(par, R, ballp, play, mu=None, chunk=P.V2_CHUNK.value, tail_sigmas=P.V2_TAIL_SIGMAS.value, dt=DT,
               want_team=True):
     """v3.simulate (competing hazards, Spearman arrival for every player, receiver in column 0) with the playability
     of a lofted ball either common to everybody (play['mode'] == 'single', v3) or team specific ('team'):
-    w_T(z) = (1 - h_T) S_feet(z) + h_T S_head(z). mu None -> fit-mode chunks; else (P_receiver, P_team)."""
+    w_T(z) = (1 - h_T) S_feet(z) + h_T S_head(z); ball after T and per-row horizon: Walk / BallPath.
+    mu None -> fit-mode chunks; else (P_receiver, P_team)."""
     f32 = np.float32
     n = len(R["opt"])
-    tr, vmax, sig = f32(par["t_react"]), f32(par["v_max"]), par["sigma"]
-    beta = f32(np.pi / (np.sqrt(3.0) * sig))
-    la, kd = par["lambda_att"], par["kappa_def"]
-    k = ballp["k_decel"]
-    c_apex = f32(ballp["apex_c"])
-    team = play["mode"] == "team"
-    if team:
-        (zf, wf), (zh, wh) = play["feet"], play["head"]
-        ha, hd = f32(par["h_att"]), f32(par["h_def"])
-    else:
-        zq, wq = play["all"]
     dtf = f32(dt)
     out = [] if mu is None else (np.zeros(n), np.zeros(n))
     for s in range(0, n, chunk):
         sl = slice(s, min(s + chunk, n))
-        px, py = R["g_x"][sl], R["g_y"][sl]
-        qx = px + R["g_vx"][sl] * tr
-        qy = py + R["g_vy"][sl] * tr
-        att = R["g_att"][sl]
-        lam = (np.where(att, la, la * kd) * R["g_ok"][sl]).astype(f32)
-        m = len(px)
-        T = R["T"][sl]
-        lofted = R["traj"][sl] == 1
-        Dx, Dy = R["tx"][sl], R["ty"][sl]
-        b0x, b0y = R["bx"][sl], R["by"][sl]
-        dx, dy = Dx - b0x, Dy - b0y
-        tauD = tr + np.hypot(Dx - qx[:, 0], Dy - qy[:, 0]) / vmax
-        t_end = float(np.max(np.maximum(T, tauD + tail_sigmas * sig)))
-        n_steps = int(np.ceil(t_end / dt))
-        if k > 1e-6:
-            den = (1 - np.exp(-k * T)).astype(f32)
-        S = np.ones(m, f32)
-        A = np.zeros(m, f32)
+        wk = Walk(par, R, ballp, play, sl, dt, tail_sigmas)
         if mu is None:
-            G = np.zeros((m, n_steps), f32)
-            AA = np.zeros((m, n_steps), f32)
+            cols = []
         else:
             mus = mu[sl].astype(f32)
-            pr, pt = np.zeros(m, f32), np.zeros(m, f32)
-        Tm = np.maximum(T, f32(EPS))
-        any_lofted = bool(lofted.any())
-        ones = np.ones(m, f32)
-        for st in range(n_steps):
-            t = f32((st + 0.5) * dt)
-            if k > 1e-6:
-                fg = np.where(t < T, (1 - f32(np.exp(-k * t))) / np.maximum(den, f32(EPS)), f32(1))
-            else:
-                fg = np.minimum(t / Tm, f32(1))
-            frac = np.where(lofted, np.minimum(t / Tm, f32(1)), fg)
-            cx, cy = b0x + frac * dx, b0y + frac * dy
-            if any_lofted:
-                z = np.where(lofted & (t < T), f32(4) * c_apex * t * np.maximum(T - t, f32(0)), f32(0))
-                if team:
-                    sf = np.interp(z, zf, wf).astype(f32)
-                    sh = np.interp(z, zh, wh).astype(f32)
-                    w = (1 - ha) * sf + ha * sh
-                    wm = np.where(att, w[:, None], ((1 - hd) * sf + hd * sh)[:, None])
-                else:
-                    w = np.interp(z, zq, wq).astype(f32)
-                    wm = w[:, None]
-            else:
-                w = ones
-                wm = w[:, None]
-            dist = np.hypot(cx[:, None] - qx, cy[:, None] - qy)
-            tau = tr + dist / vmax
-            with np.errstate(over="ignore"):
-                a = f32(1) / (f32(1) + np.exp(beta * (tau - t)))
-            hz = lam * a * wm
-            H = hz.sum(1)
-            hr = hz[:, 0]
-            ar = a[:, 0] * w
-            e = np.exp(-H * (dtf / 2))
+            pr, pt = np.zeros(wk.m, f32), np.zeros(wk.m, f32)
+        for w in wk.steps():
+            ix = w.ix
             if mu is None:
-                G[:, st] = S * hr * dtf * e
-                AA[:, st] = A + ar * (dtf / 2)
+                cols.append((ix, w.S_ix * w.hr * dtf * w.e, w.A_ix + w.ar * (dtf / 2)))
             else:
-                mm = np.exp(-mus * (A + ar * (dtf / 2)))
-                pr += S * mm * hr * dtf * e
+                mm = np.exp(-mus[ix] * (w.A_ix + w.ar * (dtf / 2)))
+                pr[ix] += w.S_ix * mm * w.hr * dtf * w.e
                 if want_team:
-                    pt += S * mm * (hz * att).sum(1) * dtf * e
-            S = S * np.exp(-H * dtf)
-            A = A + ar * dtf
+                    pt[ix] += w.S_ix * mm * (w.hz * w.att_ix).sum(1) * dtf * w.e
         if mu is None:
-            out.append(dict(sl=sl, G=G, A=AA, S=S, A_end=A, h_end=hr, H_end=H, a_end=ar))
+            G, AA = wk.dense(cols)
+            out.append(dict(sl=sl, G=G, A=AA, S=wk.S, A_end=wk.A, h_end=wk.hr_end, H_end=wk.H_end, a_end=wk.ar_end))
         else:
-            mm = S * np.exp(-mus * A)
-            den2 = np.maximum(H + mus * ar, f32(EPS))
-            out[0][sl] = pr + mm * hr / den2
+            mm = wk.S * np.exp(-mus * wk.A)
+            den2 = np.maximum(wk.H_end + mus * wk.ar_end, f32(EPS))
+            out[0][sl] = pr + mm * wk.hr_end / den2
             if want_team:
-                out[1][sl] = pt + mm * (hz * att).sum(1) / den2
+                out[1][sl] = pt + mm * wk.att_end / den2
     return out
 
 

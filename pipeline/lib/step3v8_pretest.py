@@ -45,25 +45,12 @@ REACH_A = P.V8_REACH_LEVEL.value
 def simulate8(par, R, ballp, play, mu=None, chunk=P.V2_CHUNK.value, tail_sigmas=P.V2_TAIL_SIGMAS.value, dt=v4.DT,
               want_team=True):
     """v4.simulate4 + the v8 path term: defender hazards x rho_path while the ball is in flight (t < T).
-    rho_path absent or == 1 -> the v4 arithmetic exactly (same operations, same order). With EXTRA['on'] (prediction
-    mode only) it also returns per row: P(defender controls in flight), P(defender controls, any time), and the
-    lane-reach indicator max_{t<T} max_def a_j(t) w(z(t)) >= V8_REACH_LEVEL."""
+    rho_path absent or == 1 -> the v4 arithmetic exactly (same v4.Walk). With EXTRA['on'] (prediction mode only) it also
+    returns per row: P(defender controls in flight), P(defender controls, any time), and the lane-reach indicator
+    max_{t<T} max_def a_j(t) w(z(t)) >= V8_REACH_LEVEL."""
     rho = float(par.get("rho_path", 1.0))
-    path = rho != 1.0
-    rho32 = F32(rho)
     f32 = np.float32
     n = len(R["opt"])
-    tr, vmax, sig_ = f32(par["t_react"]), f32(par["v_max"]), par["sigma"]
-    beta = f32(np.pi / (np.sqrt(3.0) * sig_))
-    la, kd = par["lambda_att"], par["kappa_def"]
-    k = ballp["k_decel"]
-    c_apex = f32(ballp["apex_c"])
-    team = play["mode"] == "team"
-    if team:
-        (zf, wf), (zh, wh) = play["feet"], play["head"]
-        ha, hd = f32(par["h_att"]), f32(par["h_def"])
-    else:
-        zq, wq = play["all"]
     dtf = f32(dt)
     out = [] if mu is None else (np.zeros(n), np.zeros(n))
     ext = EXTRA["on"] and mu is not None
@@ -71,95 +58,43 @@ def simulate8(par, R, ballp, play, mu=None, chunk=P.V2_CHUNK.value, tail_sigmas=
         EXTRA.update(pdf_flight=np.zeros(n), pdf_all=np.zeros(n), reach=np.zeros(n))
     for s in range(0, n, chunk):
         sl = slice(s, min(s + chunk, n))
-        px, py = R["g_x"][sl], R["g_y"][sl]
-        qx = px + R["g_vx"][sl] * tr
-        qy = py + R["g_vy"][sl] * tr
-        att = R["g_att"][sl]
-        lam = (np.where(att, la, la * kd) * R["g_ok"][sl]).astype(f32)
-        m = len(px)
-        T = R["T"][sl]
-        lofted = R["traj"][sl] == 1
-        Dx, Dy = R["tx"][sl], R["ty"][sl]
-        b0x, b0y = R["bx"][sl], R["by"][sl]
-        dx, dy = Dx - b0x, Dy - b0y
-        tauD = tr + np.hypot(Dx - qx[:, 0], Dy - qy[:, 0]) / vmax
-        t_end = float(np.max(np.maximum(T, tauD + tail_sigmas * sig_)))
-        n_steps = int(np.ceil(t_end / dt))
-        if k > 1e-6:
-            den = (1 - np.exp(-k * T)).astype(f32)
-        S = np.ones(m, f32)
-        A = np.zeros(m, f32)
+        wk = v4.Walk(par, R, ballp, play, sl, dt, tail_sigmas, rho_flight=rho)
+        m = wk.m
         if mu is None:
-            G = np.zeros((m, n_steps), f32)
-            AA = np.zeros((m, n_steps), f32)
+            cols = []
         else:
             mus = mu[sl].astype(f32)
             pr, pt = np.zeros(m, f32), np.zeros(m, f32)
         if ext:
             pf, pa_, rc = np.zeros(m), np.zeros(m), np.zeros(m)
-            notatt = ~att
-        Tm = np.maximum(T, f32(EPS))
-        any_lofted = bool(lofted.any())
-        ones = np.ones(m, f32)
-        for st in range(n_steps):
-            t = f32((st + 0.5) * dt)
-            if k > 1e-6:
-                fg = np.where(t < T, (1 - f32(np.exp(-k * t))) / np.maximum(den, f32(EPS)), f32(1))
-            else:
-                fg = np.minimum(t / Tm, f32(1))
-            frac = np.where(lofted, np.minimum(t / Tm, f32(1)), fg)
-            cx, cy = b0x + frac * dx, b0y + frac * dy
-            if any_lofted:
-                z = np.where(lofted & (t < T), f32(4) * c_apex * t * np.maximum(T - t, f32(0)), f32(0))
-                if team:
-                    sf = np.interp(z, zf, wf).astype(f32)
-                    sh = np.interp(z, zh, wh).astype(f32)
-                    w = (1 - ha) * sf + ha * sh
-                    wm = np.where(att, w[:, None], ((1 - hd) * sf + hd * sh)[:, None])
-                else:
-                    w = np.interp(z, zq, wq).astype(f32)
-                    wm = w[:, None]
-            else:
-                w = ones
-                wm = w[:, None]
-            dist = np.hypot(cx[:, None] - qx, cy[:, None] - qy)
-            tau = tr + dist / vmax
-            with np.errstate(over="ignore"):
-                a = f32(1) / (f32(1) + np.exp(beta * (tau - t)))
-            hz = lam * a * wm
-            if path:  # v8 path term: in-flight defender hazards scaled by rho_path
-                hz = np.where((t < T)[:, None] & ~att, hz * rho32, hz)
-            H = hz.sum(1)
-            hr = hz[:, 0]
-            ar = a[:, 0] * w
-            e = np.exp(-H * (dtf / 2))
+        for w in wk.steps():
+            ix = w.ix
             if mu is None:
-                G[:, st] = S * hr * dtf * e
-                AA[:, st] = A + ar * (dtf / 2)
-            else:
-                mm = np.exp(-mus * (A + ar * (dtf / 2)))
-                pr += S * mm * hr * dtf * e
-                if want_team:
-                    pt += S * mm * (hz * att).sum(1) * dtf * e
-                if ext:
-                    inc = (S * mm * (hz * notatt).sum(1) * dtf * e).astype(float)
-                    fl = t < T
-                    pf += np.where(fl, inc, 0.0)
-                    pa_ += inc
-                    rc = np.maximum(rc, np.where(fl, (a * wm * notatt * R["g_ok"][sl]).max(1), 0.0))
-            S = S * np.exp(-H * dtf)
-            A = A + ar * dtf
-        if mu is None:
-            out.append(dict(sl=sl, G=G, A=AA, S=S, A_end=A, h_end=hr, H_end=H, a_end=ar))
-        else:
-            mm = S * np.exp(-mus * A)
-            den2 = np.maximum(H + mus * ar, f32(EPS))
-            out[0][sl] = pr + mm * hr / den2
+                cols.append((ix, w.S_ix * w.hr * dtf * w.e, w.A_ix + w.ar * (dtf / 2)))
+                continue
+            mm = np.exp(-mus[ix] * (w.A_ix + w.ar * (dtf / 2)))
+            pr[ix] += w.S_ix * mm * w.hr * dtf * w.e
             if want_team:
-                out[1][sl] = pt + mm * (hz * att).sum(1) / den2
+                pt[ix] += w.S_ix * mm * (w.hz * w.att_ix).sum(1) * dtf * w.e
+            if ext:
+                notatt = ~w.att_ix
+                inc = (w.S_ix * mm * (w.hz * notatt).sum(1) * dtf * w.e).astype(float)
+                fl = w.t < w.T_ix
+                pf[ix] += np.where(fl, inc, 0.0)
+                pa_[ix] += inc
+                rc[ix] = np.maximum(rc[ix], np.where(fl, (w.a * w.wm * notatt * w.ok_ix).max(1), 0.0))
+        if mu is None:
+            G, AA = wk.dense(cols)
+            out.append(dict(sl=sl, G=G, A=AA, S=wk.S, A_end=wk.A, h_end=wk.hr_end, H_end=wk.H_end, a_end=wk.ar_end))
+        else:
+            mm = wk.S * np.exp(-mus * wk.A)
+            den2 = np.maximum(wk.H_end + mus * wk.ar_end, f32(EPS))
+            out[0][sl] = pr + mm * wk.hr_end / den2
+            if want_team:
+                out[1][sl] = pt + mm * wk.att_end / den2
             if ext:
                 EXTRA["pdf_flight"][sl] = pf
-                EXTRA["pdf_all"][sl] = pa_ + (mm * (hz * notatt).sum(1) / den2).astype(float)
+                EXTRA["pdf_all"][sl] = pa_ + (mm * wk.def_end / den2).astype(float)
                 EXTRA["reach"][sl] = (rc >= REACH_A).astype(float)
     return out
 
@@ -187,7 +122,7 @@ def stage_slim(_a):
 
 def load_slim8():
     with open(SLIM8, "rb") as fh:
-        return pickle.load(fh)
+        return v4.assert_ball(pickle.load(fh), SLIM8)
 
 
 def setup():
@@ -328,10 +263,11 @@ def stage_checks(a):
     rows = []
     # synthetic: receiver far, one defender on the lane; in-flight P(def) vs a fine-step reference
     par = dict(t_react=0.33, v_max=3.2, sigma=0.32, lambda_att=0.78, kappa_def=9.7)
-    ballp = {"k_decel": 0.0, "apex_c": 1.0}
+    ballp = {"k_decel": 0.0, "apex_c": 1.0, "bounce_h": 1.0, "bounce_z": 0.0, "roll": {"form": "E", "theta": [1.0]}}
     play = {"mode": "single", "all": (np.array([0.0, 10.0]), np.array([1.0, 1.0]))}
     Rs = {"opt": np.array([0]), "T": np.array([1.0], F32), "traj": np.array([0]), "tx": np.array([20.0], F32),
-          "ty": np.array([0.0], F32), "bx": np.array([0.0], F32), "by": np.array([0.0], F32)}
+          "ty": np.array([0.0], F32), "bx": np.array([0.0], F32), "by": np.array([0.0], F32),
+          "pitch_L": np.array([105.0]), "pitch_W": np.array([68.0])}
     pl = {"x": [20.0, 10.0], "y": [8.0, 0.5], "att": [True, False]}
     for c_, v_ in [("x", pl["x"]), ("y", pl["y"])]:
         Rs["g_" + c_] = np.array([v_], F32)

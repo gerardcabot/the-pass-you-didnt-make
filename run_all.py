@@ -206,6 +206,9 @@ def resolve(p: str, fast: bool = False) -> Path:
         return POSE_DERIVED_DIR / p.split("/", 1)[1]
     if fast and p.startswith(f"{O}/"):
         return FAST_OUT / p[len(O) + 1:]
+    if p.startswith(f"{O}/"):
+        from analytics_cup.config import OUTPUT_DIR
+        return OUTPUT_DIR / p[len(O) + 1:]
     return ROOT / p
 
 

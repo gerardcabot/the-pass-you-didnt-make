@@ -192,9 +192,10 @@ def lattice(o, ball, trajs, reach, step):
 
 def row_features(R, o, PA, scal=None):
     """Per-row factor columns (raw; standardised in design()) and closing variants at the destination."""
-    oc = {c: o[c].to_numpy() for c in ["pidx", "col", "bx", "by", "vx", "vy", "x", "y"] + PASS_FACTORS + ["press_closing"]}
+    oc = {c: o[c].to_numpy() for c in ["pidx", "col", "bx", "by", "vx", "vy", "x", "y", "pitch_L", "pitch_W"]
+          + PASS_FACTORS + ["press_closing"]}
     opt = R["opt"]
-    for c in ["pidx", "col", "bx", "by"]:
+    for c in ["pidx", "col", "bx", "by", "pitch_L", "pitch_W"]:
         R[c] = oc[c][opt]
     vx, vy = np.nan_to_num(oc["vx"][opt]), np.nan_to_num(oc["vy"][opt])
     dx, dy = R["tx"] - R["bx"], R["ty"] - R["by"]

@@ -98,6 +98,41 @@ V2_GROUND_K_DECEL = Param(None, "LEARNED", "ground-ball deceleration shape s(t)/
                                            "squares on the tracked ball path of completed ground passes")
 V2_LOFT_APEX_C = Param(None, "LEARNED", "lofted apex H = c T^2 (median regression through the origin of the "
                                         "tracked max z on T^2); gravity without drag predicts c = g/8 = 1.23")
+V2_LOFT_BOUNCE = Param(dict(bounce_h=None, bounce_z=None), "LEARNED",
+                       "landing of a lofted ball (impact model with restitution coefficients, Cross 2002 Am. J. Phys. "
+                       "70:482): horizontal speed after / before the landing (bounce_h) and vertical restitution "
+                       "sqrt(first bounce apex / flight apex) (bounce_z), medians over lofted passes whose tracked ball "
+                       "lands before the next possession (step3v2 fit_bounce; match-bootstrap 95% interval logged)")
+V2_FREE_ROLL = Param(dict(form=None, theta=None), "LEARNED",
+                     "free-ball rolling law, least squares on the tracked position of ground balls with no player "
+                     "within the touch reach (whole matches, step3v2 fit_roll; no pass outcome): E dv/dt = -k v, "
+                     "C = -mu (Coulomb rolling resistance, ASTM G194 concept), EC, Q = -c v^2 (quadratic aerodynamic "
+                     "drag, Goff & Carre 2009 Am. J. Phys. 77:1020), QC = -c v^2 - mu; the simplest form E is kept "
+                     "unless others beat it out of match (second half of each run predicted from its first half, "
+                     "match folds, match-bootstrap interval below 0), then the best of those. Fixed during the C7 fit")
+V2_ROLL_BOOT_B = Param(50, "NUMERIC", "match-bootstrap replicates of the selected rolling-law parameters (interval "
+                                      "reported only)")
+V2_ROLL_BISECT_ITERS = Param(60, "NUMERIC", "bisection steps for the start speed of a free-ball flight (speed "
+                                            "resolution 40 m/s / 2^60)")
+V2_ROLL_TOUCH_Q = Param(0.95, "REGLA", "touch reach = this quantile of the ball-player distance at possession starts "
+                                       "(detected ball); a free ball has nobody nearer; sensitivity 0.90 and 0.99")
+V2_ROLL_TRIM_FRAMES = Param(4, "REGLA", "frames dropped at both ends of a free-ball run (non-causal smoothing of "
+                                        "+-0.3-0.4 s, kick / touch); sensitivity 2 and 6")
+V2_ROLL_DETECTED_ONLY = Param(True, "REGLA", "free-ball runs use detected ball frames only (extrapolated frames are "
+                                             "model output, not measurement); sensitivity False")
+V2_ROLL_MIN_FRAMES = Param(10, "REGLA", "minimum kept run length (frames after trimming, 1 s)")
+V2_ROLL_V0_GRID = Param((0.25, 40.0), "NUMERIC", "start-speed grid (step, max m/s) of the per-run fit for the forms "
+                                                 "without a closed form; half the step moves QC (c, mu) from (0.0360, "
+                                                 "0.469) to (0.0356, 0.491), inside the match-bootstrap interval "
+                                                 "(0.017-0.052, 0.07-0.81) (2026-11-16)")
+V2_BOUNCE_FALLBACK = Param(dict(bounce_h=1.0, bounce_z=0.0), "REGLA",
+                           "no-impact limit of the landing model, used (and logged) only for a coefficient that "
+                           "fit_bounce cannot learn (no landing observed, or a non-physical median e_h <= 0 / e_z >= 1): "
+                           "the ball keeps its horizontal speed and does not rebound")
+V2_BOUNCE_WINDOW_FRAMES = Param((2, 5), "REGLA",
+                                "frames (lo, hi) after / before the landing frame between which the horizontal speeds "
+                                "are measured, outside the +-0.3-0.4 s non-causal smoothing of the tracked ball; "
+                                "sensitivity (1, 4) and (3, 6)")
 # ---- interception / control model (Spearman time-to-intercept + competing hazards), maximum likelihood
 V2_PHYS_START = Param(dict(t_react=0.7, v_max=5.0, sigma=0.45, lambda_att=4.3, kappa_def=1.0, sigma_run=0.5,
                            h_reach=2.0, kappa_loft=1.0, g_toward=0.0, g_perp=0.0), "NUMERIC",
@@ -114,10 +149,37 @@ V2_RUN_STEP_M = Param(1.0, "NUMERIC", "spacing (m) of candidate destinations alo
                                       "against 0.5 m on a sample")
 V2_K_PLAYERS = Param(16, "NUMERIC", "players simulated per row: the receiver + the 15 others nearest to the ball "
                                     "segment (parameter-free geometry); vs all 21 on 2 matches: max |dP| 0.0098, mean 1e-5 (K=10: max 0.31)")
-V2_TAIL_SIGMAS =Param(3.0, "NUMERIC", "numerical integration runs until every row's ball has arrived and its "
-                                       "receiver is 3 timing-sigmas past arrival; the rest is integrated "
-                                       "analytically with frozen hazards (checked against a long horizon)")
-V2_CHUNK = Param(6000, "NUMERIC", "rows per vectorised chunk (memory)")
+V2_TAIL_SIGMAS =Param(3.0, "NUMERIC", "numerical integration of a row runs until its ball is static and every "
+                                       "player is 3 timing-sigmas past arrival at the ball's final point (or "
+                                       "V4_SURVIVAL_EPS); the rest is integrated analytically with frozen hazards "
+                                       "(checked against a long horizon). v1.0: receiver only, chunk maximum")
+V2_CHUNK = Param(6000, "NUMERIC", "rows per vectorised chunk (memory); results do not depend on it (per-row "
+                                  "horizon, tests/test_ball_continuation.py)")
+BALL_ENV = Param("AC_BALL_AFTER_T", "NUMERIC", "environment variable that selects V4_BALL_AFTER_T for a separate "
+                                               "refit run (READY_physics_continue.md); unset = the value below")
+V4_BALL_AFTER_T = Param(os.environ.get(BALL_ENV.value, "rest"), "REGLA",
+                        "ball after the flight time T: 'continue' = the ball keeps moving along the pass line from its "
+                        "speed at T (ground: the flight's; lofted: lands at D, keeps bounce_h of its horizontal speed "
+                        "and bounces with restitution bounce_z under the learned apex gravity 8 c) under the free-ball "
+                        "rolling law V2_FREE_ROLL measured from ball kinematics; nobody can control it once it has left "
+                        "the pitch. 'rest' = v1.0 (ball waits at D). Stays 'rest' unless the full C7 refit with "
+                        "'continue' passes the pre-registered gate docs/physics_continue_gate.md")
+V4_FLIGHT_K = Param("pass", "REGLA",
+                    "deceleration of the in-flight ground ball: 'pass' = k_decel (v1.0, endpoint-normalised least "
+                    "squares on tracked completed ground passes), 'free' = the free-ball law V2_FREE_ROLL started at "
+                    "the speed that covers d in T (one ball, one law before and after T); sensitivity 'free'. On the "
+                    "tracked flights of completed ground passes (detected frames, second half predicted from the "
+                    "first) the free-ball QC law beats k_decel: rmse 1.47 vs 2.35 m, difference -0.88 [-0.99; -0.76] "
+                    "(match bootstrap, outputs/phys_pretest/inflight_check.py); kept 'pass' until a refit decides")
+PHYS_GATE_BOOT_B = Param(2000, "NUMERIC", "match-bootstrap replicates of tools/physics_gate.py "
+                                          "(docs/physics_continue_gate.md)")
+PHYS_GATE_SEED = Param(20261116, "NUMERIC", "seed of the physics gate bootstrap (pre-registered)")
+V4_REST_EPS_M = Param(0.05, "NUMERIC", "a continued ball counts as at rest once its remaining roll is below this "
+                                       "distance (m); integration horizon only, checked against half of it")
+V4_SURVIVAL_EPS = Param(1e-4, "NUMERIC", "a row's integration stops once its ball is static and the probability "
+                                         "that nobody has controlled it is below this; the rest is integrated "
+                                         "analytically with frozen hazards (error bounded by it); checked against a "
+                                         "tenth of it")
 V2_MAXITER_FULL = Param(600, "NUMERIC", "Nelder-Mead iterations cap, full-data fit (convergence logged)")
 V2_MAXITER_FOLD = Param(150, "NUMERIC", "Nelder-Mead iterations cap per CV fold (warm start at the full fit, as v1)")
 V2_NM_SIMPLEX_STEP = Param(0.3, "NUMERIC", "initial Nelder-Mead simplex step in log-parameter space")
