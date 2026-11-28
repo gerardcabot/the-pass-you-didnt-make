@@ -62,3 +62,6 @@ football/
 # data/download.py default targets
 data/opendata/
 data/pose/
+*.egg-info/
+build/
+dist/

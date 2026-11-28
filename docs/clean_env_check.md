@@ -7,7 +7,7 @@ the author's `.env`, `outputs/` or caches.
 ## Requirements
 
 - Python 3.11 and [uv](https://docs.astral.sh/uv/) (the README's installer). `pip` works too:
-  `python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
+  `python3.11 -m venv .venv && .venv/bin/pip install -e ".[test]"`.
 - `git`. `git-lfs` is optional: without it `data/download.py` fetches the 20 tracking files over HTTPS from GitHub and
   checks each against the size and SHA-256 of its LFS pointer.
 - About 5 GB of disk (opendata 2.0 GB, pose 1.3 GB, venv, `outputs/fast/`) and network access to github.com,
@@ -17,12 +17,13 @@ the author's `.env`, `outputs/` or caches.
 
 ```
 git clone <repo-url> tpydm && cd tpydm
-uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+uv venv --python 3.11 .venv && uv pip install -e ".[test]"
 .venv/bin/python data/download.py              # opendata at 4340d27 + pose at a62e1ec, SHA-256 checked; writes .env
 .venv/bin/python -m pytest -q tests            # unit and smoke tests
 OMP_NUM_THREADS=3 .venv/bin/python run_all.py --fast
 AC_TEST_FAST_OUTPUTS=outputs/fast .venv/bin/python -m pytest -q tests/test_fast_to_api.py
-PYTHONPATH=src .venv/bin/python - <<'EOF'
+AC_TEST_FRESH_VENV=1 .venv/bin/python -m pytest -q tests/test_packaging.py
+.venv/bin/python - <<'EOF'
 from analytics_cup import evaluate_possession
 t = evaluate_possession(1925299, event_id="8_8", outputs="outputs/fast", opendata="outputs/fast/opendata")
 print(t[["event_id", "pass_number", "passer_name", "receiver_name", "chosen", "p_success", "ev", "pi", "d_pass"]])

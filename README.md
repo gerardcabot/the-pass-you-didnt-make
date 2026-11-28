@@ -89,11 +89,11 @@ population mean, and the median rank interval spans 76 % of the table.
 Python 3.11 (3.11.15 tested). `data/download.py` fetches the pinned data, which is not redistributed (`data/README.md`).
 
 ```
-uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt
-.venv/bin/python data/download.py      # pinned data (SHA-256) and .env
-.venv/bin/python -m pytest tests       # smoke and unit tests
-.venv/bin/python run_all.py --fast     # 4 matches, outputs/fast/
-.venv/bin/python run_all.py            # final chain from raw data, ~14-15 h on one CPU (--dry-run: per stage)
+uv venv --python 3.11 .venv && uv pip install -e ".[test]"
+.venv/bin/python data/download.py      # pinned data, .env
+.venv/bin/python -m pytest tests
+.venv/bin/python run_all.py --fast     # 4 matches
+.venv/bin/python run_all.py            # final chain, ~14-15 h on one CPU (--dry-run: per stage)
 .venv/bin/python tools/compare_v1.py   # compare with the v1.0 outputs (READY_step0_3.md)
 ```
 `--fast` cuts folds, iterations and replicates (`FAST_*`) to prove the code runs: its numbers are not results.

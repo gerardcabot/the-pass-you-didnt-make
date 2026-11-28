@@ -225,18 +225,26 @@ def plot_pass(match_id: int, event_id: str, *, table: pd.DataFrame | None = None
 
 
 def _cache_dir(outputs: str | Path | None) -> Path:
-    """<outputs>/cache; the default (config.OUTPUT_DIR) is imported only when needed, because importing config
-    requires OPENDATA_DIR."""
+    """<outputs>/cache, which must exist. The default is OUTPUT_DIR (environment or `.env`, see analytics_cup.paths)
+    and needs no other variable."""
     if outputs is None:
-        from .config import OUTPUT_DIR
-        outputs = OUTPUT_DIR
-    return Path(outputs) / "cache"
+        from .paths import output_dir
+        outputs = output_dir()
+        source = f"OUTPUT_DIR resolves to {outputs}"
+    else:
+        source = f"outputs={outputs}"
+    cache = Path(outputs) / "cache"
+    if not cache.is_dir():
+        raise FileNotFoundError(f"{cache} is not a folder ({source}): pass outputs=<the output folder of a run_all.py "
+                                f"run>, set OUTPUT_DIR, or run run_all.py")
+    return cache
 
 
 def _opendata_dir(opendata: str | Path | None) -> Path:
+    """The SkillCorner open data folder (holds matches.json and matches/<id>/): the parameter, else OPENDATA_DIR."""
     if opendata is None:
-        from .config import OPENDATA_DIR
-        opendata = OPENDATA_DIR
+        from .paths import required
+        opendata = required("OPENDATA_DIR", alternative=", or pass opendata=<that folder>")
     return Path(opendata)
 
 
@@ -431,7 +439,8 @@ def _possessions(opendata: Path, match_id: int) -> pd.DataFrame:
     """event_id, frame_start, frame_end, possession_id of every player_possession event (params.API_POSSESSION_RULE)."""
     path = _match_dir(opendata, match_id) / f"{match_id}_dynamic_events.csv"
     if not path.is_file():
-        raise FileNotFoundError(f"{path} is missing: possessions come from the dynamic events (data/download.py)")
+        raise FileNotFoundError(f"{path} is missing: possessions come from the dynamic events; pass opendata=<the "
+                                f"opendata data/ folder>, set OPENDATA_DIR or run data/download.py")
     return _possessions_at(path, _mtimes([path]))
 
 

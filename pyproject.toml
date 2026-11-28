@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "analytics-cup"
+version = "2.0.0.dev0"
+description = "The Pass You Didn't Make: how good was each pass, out of every pass the player on the ball could have made (Analytics Cup 2.0)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE.md"]
+dependencies = [
+    "numpy==2.4.6",
+    "pandas==2.2.2",
+    "scipy==1.17.1",
+    "matplotlib==3.11.2",
+    "mplsoccer==1.8.1",
+    "scikit-learn==1.9.1",
+    "statsmodels==0.15.0",
+    "pyarrow==26.0.0",
+    "pillow==12.3.0",
+    "imageio==2.37.0",
+    "imageio-ffmpeg==0.6.0",
+    "orjson==3.11.9",
+    "psutil==7.2.2",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.1.1"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
