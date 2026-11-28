@@ -1574,6 +1574,9 @@ DATA_OPENDATA_COMMIT = Param("4340d274572876239c154c90bc507a9b3250a656", "GEOMET
                              "the opendata version every result was computed on ('Refresh four matches to dynamic events "
                              "v3'; docs/data_inventory.md)")
 DATA_LFS_POINTER = Param("version https://git-lfs", "GEOMETRY", "first bytes of a Git LFS pointer file (data not pulled)")
+DATA_OPENDATA_MEDIA_URL = Param("https://media.githubusercontent.com/media/SkillCorner/opendata/{commit}/{path}", "GEOMETRY",
+                                "GitHub download URL of one Git LFS file of the opendata repository at a commit; used "
+                                "when git-lfs is not installed (size and SHA-256 checked against the pointer file)")
 DATA_POSE_URL = Param("https://huggingface.co/datasets/SkillCorner/opendata-bodypose/resolve/{revision}/raw/{name}",
                       "GEOMETRY", "Hugging Face download URL of one pose file")
 DATA_POSE_REVISION = Param("a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a", "GEOMETRY",
@@ -1597,9 +1600,11 @@ FAST_MATCHES = Param((1874553, 1886347, 1925299, 1996435), "NUMERIC",
                      "matches per outer fold; run_all.py --fast points OPENDATA_DIR at a matches.json holding only these")
 FAST_OUTPUT_SUBDIR = Param("fast", "NUMERIC", "fast mode writes to outputs/<this>/ (cache in outputs/<this>/cache) "
                                               "through OUTPUT_DIR, never to the real outputs/cache")
-FAST_SKIP_STAGES = Param(("video",), "NUMERIC", "run_all.py stages not run in fast mode: the v8 GIF and the video need "
-                                                "ffmpeg and are presentation only (they read OUTPUT_DIR, so fast mode "
-                                                "would not overwrite the tracked figures)")
+FAST_SKIP_COMMANDS = Param(("pipeline/step5_v8_perception.py --stage anim", "pipeline/make_video.py"), "NUMERIC",
+                           "run_all.py commands (labels) not run in fast mode: the v8 GIF and the video need ffmpeg "
+                           "and are presentation only (they read OUTPUT_DIR, so fast mode would not overwrite the "
+                           "tracked figures); the v8 per-pass head-scan table (--stage stats) runs, because "
+                           "evaluate_pass reads it (API_PERCEPTION_FILE)")
 FAST_OVERRIDES = Param(dict(V2_N_FOLDS=3, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MAXITER_FOLD=10, V3_MAXITER_FULL=20,
                             V3_MAXITER_FOLD=10, V3_BOOT_B=2, V3_BOOT_MAXITER=5, V3_MU_BOOT_B=2, V4_MAXITER_FULL=20,
                             V4_MAXITER_FOLD=10, V4_MAXITER_ITER=10, V6_INNER_MAXITER=50, V6_BOOT_B=20,

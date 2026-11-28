@@ -28,8 +28,8 @@ re-runs everything downstream of it. --force ignores the stamps of the selected 
 --matches N: only the step-3 v7 fit supports a debug subset (--debug-matches N, written to the debug folder so the final
 cache is not overwritten); other commands are skipped with a note.
 
---fast: every stage except FAST_SKIP_STAGES, with AC_FAST=1 (params.py replaces the constants in FAST_OVERRIDES),
-OPENDATA_DIR = outputs/fast/opendata (matches.json with FAST_MATCHES only, match folders linked (or copied where symlinks
+--fast: every command except FAST_SKIP_COMMANDS (so every file analytics_cup.evaluate reads is written), with AC_FAST=1
+(params.py replaces the constants in FAST_OVERRIDES), OPENDATA_DIR = outputs/fast/opendata (matches.json with FAST_MATCHES only, match folders linked (or copied where symlinks
 are not allowed) to the real ones), OUTPUT_DIR = outputs/fast and POSE_DERIVED_DIR = outputs/fast/cache/pose_derived.
 The real outputs are not touched. Without --fast, AC_FAST is removed from the environment of every stage.
 
@@ -154,6 +154,7 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("step3v9_turn.py", ["--stage", "summary"], outs=[f"{C}/step3v9_option_p.parquet", f"{O}/step3v9_crit1.csv",
                                                              f"{O}/step3v9_crit2.csv"], minutes=1),
             cmd("step5_v9_turn.py", ["--stage", "ev"], outs=[f"{C}/step5v9_pass_outputs.parquet", f"{C}/step5v9_option_outputs.parquet",
+                                                         f"{C}/step5v9_final_option_values.parquet",
                                                          f"{O}/step5_v9_crit4.csv"], minutes=5),
         ]),
         ("battery", [
@@ -264,6 +265,10 @@ def label(c: Cmd) -> str:
     return " ".join([f"{k}={v}" for k, v in c["env"].items()] + [f"pipeline/{c['script']}"] + c["args"])
 
 
+def fast_skipped(c: Cmd) -> bool:
+    return label(c) in P.FAST_SKIP_COMMANDS.value
+
+
 CODE_PATHS = ("run_all.py", "pipeline", "src", "tools")
 Settings = dict[str, str]
 
@@ -357,7 +362,6 @@ def main() -> None:
     if a.fast:
         os.environ["POSE_DERIVED_DIR"] = env["POSE_DERIVED_DIR"]
         stages = build_stages(P.FAST_OVERRIDES.value["V2_N_FOLDS"])
-        sel = [s for s in sel if s not in P.FAST_SKIP_STAGES.value]
         print(f"FAST MODE (not results): matches {P.FAST_MATCHES.value}, outputs in {FAST_OUT}")
     t_start = time.time()
     total, n_run, n_skip, fails = 0.0, 0, 0, []
@@ -372,6 +376,10 @@ def main() -> None:
         for c in cmds:
             upstream = list(done)
             done.append(c)
+            if a.fast and fast_skipped(c):
+                print(f"   [skip:fast] {label(c)}  (FAST_SKIP_COMMANDS)")
+                n_skip += 1
+                continue
             if a.matches:
                 if not c["debug_flag"]:
                     print(f"   [no quick mode] {label(c)}")

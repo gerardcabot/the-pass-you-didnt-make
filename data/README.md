@@ -5,7 +5,8 @@ point the code at them with environment variables or a local `.env` file (copy `
 `src/analytics_cup/config.py` reads them and stops with a clear message if a required one is missing.
 
 **Automatic:** `.venv/bin/python data/download.py` does sections 1 and 2 below (clone + checkout of commit `4340d27`,
-`git lfs pull` if the tracking files are still LFS pointers, pose files from Hugging Face at revision `a62e1ec` with
+`git lfs pull` if the tracking files are still LFS pointers (without git-lfs: an HTTPS download of each file from
+GitHub, checked against the size and SHA-256 of its pointer), pose files from Hugging Face at revision `a62e1ec` with
 size and SHA-256 checked against `DATA_POSE_FILES` in `src/analytics_cup/params.py`) into `data/opendata/` and
 `data/pose/` (git-ignored; `--opendata`, `--pose` to choose), and writes `.env` if it does not exist. It is
 idempotent; `--dry-run` prints the plan without network or writes. The manual steps are below.

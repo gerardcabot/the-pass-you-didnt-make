@@ -92,7 +92,7 @@ Python 3.11 (3.11.15 tested). `data/download.py` fetches the pinned data, which 
 uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python data/download.py      # pinned data (SHA-256) and .env
 .venv/bin/python -m pytest tests       # smoke and unit tests
-.venv/bin/python run_all.py --fast     # 2 matches, outputs/fast/
+.venv/bin/python run_all.py --fast     # 4 matches, outputs/fast/
 .venv/bin/python run_all.py            # final chain from raw data, ~14-15 h on one CPU (--dry-run: per stage)
 .venv/bin/python tools/compare_v1.py   # compare with the v1.0 outputs (READY_step0_3.md)
 ```
