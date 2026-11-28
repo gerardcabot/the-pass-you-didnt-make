@@ -13,7 +13,7 @@ Data paths come from .env / environment variables (see .env.example and data/REA
 Final chain. STAGES holds only the commands that produce the v1.0 numbers, in dependency order. The run-time selections
 that v1.0 made by running the historical versions (v2-v6 step-3 fits, step-4 v4 / PT / OS / JD, step-5 v1-v4 builds) are
 frozen as dated params.py constants (STEP4_FINAL_V_SUCCESS, STEP4_FINAL_P_FROM_P5, STEP5_LEARNED_NMIN,
-STEP5_FINAL_VARIANTS, README_PROFILE_IDS, README_FIG1_RANK, plus the earlier LEARNED V4_AVAIL_*, STEP1C_CONTACT_WINDOW,
+STEP5_FINAL_VARIANTS, README_PROFILE_IDS, README_FIG1_CASE, plus the earlier LEARNED V4_AVAIL_*, STEP1C_CONTACT_WINDOW,
 STEP5_PROFILE_CI_FORM / MIN_MATCHES); the historical scripts stay in pipeline/ (or archive/) for the record.
 Step 3 = C7 only (step3v7_pass_success --c7-outputs); step 4 = v1 / v2 / v3 + --stage final; step 5 = --stage v3final /
 final. Report stages write generated files (outputs/step4_value_results.md, *.csv) and never the hand-curated
@@ -179,7 +179,8 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("build_profiles.py", ["--ci-form", "percentile"], outs=[f"{O}/profiles/profiles_Dturn_percentile.csv"], minutes=1),
         ]),
         ("figures", [
-            cmd("readme_figures.py", ["--stage", "select"], outs=[f"{O}/figures/fig1_case_selection.csv"], minutes=1),
+            cmd("readme_figures.py", ["--stage", "select"], outs=[f"{O}/figures/fig1_case_selection.csv",
+                                                               f"{O}/figures/fig1_case_choice.csv"], minutes=1),
             cmd("readme_figures.py", ["--stage", "fig1"], outs=[f"{O}/figures/fig1_case.png", f"{O}/figures/fig1_case.gif"],
                 minutes=1),
             cmd("readme_figures.py", ["--stage", "fig2"], outs=[f"{O}/figures/fig2_profiles.png",

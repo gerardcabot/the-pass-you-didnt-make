@@ -38,8 +38,8 @@ block at the top of the script ([REGLA] of presentation). Verification frames (d
 each scene, plus one inside the scene 4→5 fade): `outputs/figures/video_frames/`.
 
 Adjustments to the draft table:
-- **Scene 1 case**: `fig1_case.gif` (the README Figure 1 case, chosen by the pre-set rule v2, rank 1 in
-  `fig1_case_selection.csv`) instead of a v8 example, so scenes 1–3 tell one consistent story with Figure 1. Played at
+- **Scene 1 case**: `fig1_case.gif` (the README Figure 1 case: rank 1 of the pre-set rule v2 in v1.0, frozen
+  by rule v3 while within run-to-run noise of rank 1, `fig1_case_choice.csv`) instead of a v8 example, so scenes 1–3 tell one consistent story with Figure 1. Played at
   1.5× slow motion up to the last frame before the decision; the option lines then cross-fade in.
 - **Scene 2**: no new overlay (no simulated interception run drawn): the full `fig1_case.png` already labels every
   option with P (with and without turn time). The subtitle uses the README numbers: AUC 0.905 = SkillCorner xPass;

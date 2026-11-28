@@ -22,9 +22,10 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
   O5 vs Dturn player Spearman 0.98; 100 profiled;
     12 CIs exclude the mean; rank width median 0.76  outputs/profiles/profiles_Dturn.csv
   bootstrap coverage 0.50-0.86, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
-  Figure 1 case: 1 424 / 15 572 eligible, rank 1 of
-    turn-time regret (rule v2, 22-10) ............. outputs/figures/fig1_case_selection.csv (pipeline/readme_figures.py,
-    EV 0.087 / 0.058 / 0.082, P 0.62 -> 0.36 ........ docs/notes/fig1_selection_rule.md)
+  Figure 1 case: frozen 1899585 8_414 (rule v3, 28-11;
+    v1.0 rank 1 of the turn-time regret, kept while
+    within run-to-run noise of rank 1) ............. outputs/figures/fig1_case_choice.csv, fig1_case_selection.csv
+    EV 0.087 / 0.058 / 0.082, P 0.62 -> 0.36 (v1.0)  (pipeline/readme_figures.py, docs/notes/fig1_selection_rule.md)
 ```
 
 ## Placeholders resolved on 22-10-2026

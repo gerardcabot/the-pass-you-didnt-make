@@ -22,3 +22,30 @@ The draw is still computed and kept as the `superseded_random_draw` row of `outp
 - Ties: larger P drop of `best_noturn` (`p_step3_v5 - p_turn`), then `(match_id, event_id)` ascending.
 - The top 5 are rendered to `outputs/figures/fig1_candidates/` (GIF + PNG). FIGURE_1 uses rank 1 unless the owner
   picks another after viewing the GIFs.
+
+# Rule v3 (28-11-2026): frozen case, checked against the run-to-run noise
+
+**Reason.** Rank 1 of rule v2 changed between runs: 1899585 / 8_414 in v1.0 (regret 0.0235, rank 2 at 0.0218) and
+1996435 / 8_445 in the 11-19 run (0.0220, rank 2 = 8_414 at 0.0210). The two regrets swap inside the noise that a code
+or refit change puts on every pass, so argmax picks one of them by chance.
+
+**Noise.** Over the 1 684 passes with a regret > 0 in the v1.0 run or the 11-19 run (each run with its own bests,
+regret 0 where they coincide), the change d of the regret between the runs has an SD that grows with the mean regret
+m: SD(d) = `README_FIG1_NOISE_SCALE` * m ^ `README_FIG1_NOISE_POWER` (0.00876 * m ^ 0.367; power = OLS slope of
+log|d| on log m, scale = root mean square of d / m ^ power, so the heavy tails count; 6.2 % of the standardised
+changes fall beyond ±1.96). Restricting to the 1 135 pairs with the same two bests in both runs drops the passes that
+moved most and gives a smaller SD at the top (0.0147 * m ^ 0.540: 0.0019 vs 0.0022 at m = 0.022), so the
+all-pass fit is used. Code: `tools/fig1_regret_noise.py --ref <v1.0 outputs> --new <run>` (prints both fits).
+
+**Rule.** FIGURE_1 = `README_FIG1_CASE` (1899585 / 8_414, the v1.0 rank 1 that the README caption and the video
+describe) unless
+- it is no longer eligible (best option changes with turn time, orientation available, not a known fault), or
+- rank 1's regret exceeds it beyond the noise: one run's deviation has SD SD(d) / sqrt(2), the two passes are taken
+  as independent, so the gap has SD sqrt(SD(m_1)^2 + SD(m_case)^2) / sqrt(2), and the frozen case is dropped when
+  gap / SD > z = 1.645 (one-sided, `STEP5_CI_LEVEL`; H0: rank 1 is not better than the frozen case).
+
+Otherwise FIGURE_1 = rank 1 of rule v2 and `select` prints a warning: the caption and the narration must be re-read.
+The decision and its numbers are written to `outputs/figures/fig1_case_choice.csv` (`selected_by`, `frozen_rank`,
+`gap_to_top`, `gap_sd`, `gap_z`, `frozen_check`); `fig1_case_selection.csv` keeps its v2 content and format. On the
+11-19 run: gap 0.0010 = 0.49 SD, frozen case kept; rank 3 is 0.0062 below rank 1 (3.0 SD), so only ranks 1 and 2
+are inside the noise.

@@ -1,0 +1,98 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+import readme_figures as F
+from analytics_cup import params as P
+
+LEVEL = P.STEP5_CI_LEVEL.value
+SCALE, POWER = P.README_FIG1_NOISE_SCALE.value, P.README_FIG1_NOISE_POWER.value
+
+
+def ranked(regrets: list[float], ids: list[str]) -> pd.DataFrame:
+    e = pd.DataFrame({"match_id": 1, "event_id": ids, "regret": regrets, "P_drop_best0": 0.1,
+                      "best_turn": 10, "best_noturn": 11, "passer_id": 5, "chosen_player": 10})
+    return F.rank_v2(e, [])[0]
+
+
+def test_noise_fit_recovers_a_known_power_law():
+    rng = np.random.default_rng(0)
+    m = rng.uniform(1e-4, 3e-2, 20000)
+    d = rng.normal(0.0, 0.015 * m ** 0.55)
+    scale, power = F.fit_regret_noise(d, m)
+    assert power == pytest.approx(0.55, abs=0.02)
+    assert scale == pytest.approx(0.015, rel=0.05)
+
+
+def test_noise_fit_needs_changes():
+    with pytest.raises(ValueError):
+        F.fit_regret_noise(np.zeros(10), np.ones(10))
+
+
+def test_frozen_case_is_kept_when_its_gap_to_rank_1_is_inside_the_noise():
+    r = ranked([0.0220, 0.0210, 0.0158], ["a", "b", "c"])
+    ch = F.choose_case(r, (1, "b"), LEVEL, SCALE, POWER)
+    assert (ch["event_id"], ch["selected_by"], ch["frozen_rank"]) == ("b", "frozen_case", 2)
+    sd = np.hypot(F.regret_sd(0.0220, SCALE, POWER), F.regret_sd(0.0210, SCALE, POWER)) / np.sqrt(2)
+    assert ch["gap_sd"] == pytest.approx(sd)
+    assert ch["gap_z"] == pytest.approx(0.0010 / sd)
+    assert ch["z_crit"] == pytest.approx(1.6449, abs=1e-4)
+
+
+def test_rank_1_is_used_when_the_frozen_case_is_clearly_below_it():
+    r = ranked([0.0220, 0.0210, 0.0100], ["a", "b", "c"])
+    ch = F.choose_case(r, (1, "c"), LEVEL, SCALE, POWER)
+    assert (ch["event_id"], ch["selected_by"], ch["frozen_rank"]) == ("a", "rank1_fallback", 3)
+    assert ch["gap_z"] > ch["z_crit"]
+
+
+def test_rank_1_is_used_when_the_frozen_case_is_not_eligible():
+    r = ranked([0.0220, 0.0210], ["a", "b"])
+    ch = F.choose_case(r, (1, "zz"), LEVEL, SCALE, POWER)
+    assert (ch["event_id"], ch["selected_by"]) == ("a", "rank1_fallback")
+    assert np.isnan(ch["frozen_rank"])
+
+
+def test_rule_v3_is_stable_where_argmax_flips_under_the_measured_noise():
+    rng = np.random.default_rng(1)
+    truth = np.array([0.0222, 0.0219, 0.0159, 0.0129])
+    ids = ["frozen", "rival", "c", "d"]
+    kept, argmax_frozen = 0, 0
+    n = 2000
+    for _ in range(n):
+        reg = np.maximum(truth + rng.normal(0.0, F.regret_sd(truth, SCALE, POWER) / np.sqrt(2)), 0.0)
+        r = ranked(list(reg), ids)
+        kept += F.choose_case(r, (1, "frozen"), LEVEL, SCALE, POWER)["event_id"] == "frozen"
+        argmax_frozen += r.iloc[0]["event_id"] == "frozen"
+    assert kept / n >= LEVEL - 3 * np.sqrt(LEVEL * (1 - LEVEL) / n)
+    assert argmax_frozen / n < 0.7
+
+
+def test_regret_table_and_v2_ranking_on_two_passes():
+    o = pd.DataFrame({
+        "match_id": 1, "event_id": ["e1"] * 3 + ["e2"] * 3, "player_id": [10, 11, 12, 10, 11, 12],
+        "is_option": True, "EV": [0.05, 0.03, 0.01, 0.02, 0.04, 0.01],
+        "EV_noturn": [0.04, 0.06, 0.01, 0.02, 0.05, 0.01],
+        "p_turn": [0.8, 0.4, 0.2, 0.5, 0.6, 0.2], "p_step3_v5": [0.8, 0.7, 0.2, 0.5, 0.6, 0.2]})
+    ps = pd.DataFrame({"match_id": 1, "event_id": ["e1", "e2"], "D_ev": [0.0, 0.0], "best_player_ev": [10, 11],
+                       "passer_id": 5, "chosen_player": 12})
+    po = pd.DataFrame({"match_id": 1, "event_id": ["e1", "e2"], "face_n": [0.1, 0.2], "R": 1.0})
+    e, common = F.regret_table(o, ps, po)
+    assert common["share_best_matches_pipeline"] == 1.0 and common["n_best_changes"] == 1
+    assert list(e["event_id"]) == ["e1"]
+    assert e["regret"].iloc[0] == pytest.approx(0.05 - 0.03)
+    assert e["P_drop_best0"].iloc[0] == pytest.approx(0.3)
+    r, n_excl = F.rank_v2(e, [(1, "e1")])
+    assert (len(r), n_excl) == (0, 1)
+
+
+def test_full_regret_table_keeps_passes_whose_bests_coincide():
+    o = pd.DataFrame({"match_id": 1, "event_id": ["e1"] * 2 + ["e2"] * 2, "player_id": [10, 11, 10, 11],
+                      "is_option": True, "EV": [0.05, 0.03, 0.02, 0.04], "EV_noturn": [0.04, 0.06, 0.02, 0.05],
+                      "p_turn": 0.5, "p_step3_v5": 0.6})
+    ps = pd.DataFrame({"match_id": 1, "event_id": ["e1", "e2"], "D_ev": 0.0, "best_player_ev": [10, 11],
+                       "passer_id": 5, "chosen_player": 10})
+    po = pd.DataFrame({"match_id": 1, "event_id": ["e1", "e2"], "face_n": 0.1, "R": 1.0})
+    e, common = F.regret_table(o, ps, po, eligible_only=False)
+    assert list(e["event_id"]) == ["e1", "e2"] and common["n_eligible_v1"] == 1
+    assert e["regret"].tolist() == pytest.approx([0.02, 0.0])
