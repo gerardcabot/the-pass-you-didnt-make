@@ -1635,3 +1635,39 @@ COMPARE_V1_FIT_ATOL = Param(1e-9, "NUMERIC", "P_exec (step5_feasibility --stage 
                                              "measured 4.4e-10 between v1.0 (Windows) and macOS / numpy 2.4.6 / scipy "
                                              "1.17.1 with the v1.0 code and the v1.0 input file; downstream exact checks "
                                              "start from the v1.0 step5v5 / v5v6 final files")
+
+# ============================================================================================ public API (analytics_cup.evaluate)
+# evaluate_pass / evaluate_possession read the frozen chain's cached outputs (no refit). Every file and column choice
+# follows the frozen headline (STEP5_PROFILE_SCORE_COL = Dturn: D_ev of the v9 world, P with turn time).
+API_PASS_FILE = Param("step5v9_pass_outputs", "REGLA", "per-pass D, EV of the chosen and of the typical option and the "
+                                                       "support verdict of the headline (v9 world)")
+API_OPTION_FILE = Param("step5v9_option_outputs", "REGLA", "per-option EV, pi (typical-player choice probability), option "
+                                                           "set and viability of the headline (v9 world)")
+API_VALUE_FILE = Param("step5v9_final_option_values", "REGLA", "per-option P with turn time (p_step3 = p_turn), P without "
+                                                               "turn time (p_step3_v5), f, V_success, V_loss_dest, V_feas")
+API_DEST_FILE = Param("step4_hyp3_options", "REGLA", "hypothetical reception point (dest_x_v2, dest_y_v2) of the success "
+                                                     "states V_success is evaluated in; its row order is opt_row")
+API_STATE_GLOB = Param("step4_v3_states_succ_iii_f*.parquet", "REGLA",
+                       "success states per outer fold (opt_row, nn_def_d): nn_def_d = distance from the reception point to "
+                       "the nearest defender once every player is advanced to the ball's arrival (step 4 v3 states)")
+API_TURN_FILE = Param("step3v9_nodes.npz", "REGLA", "turn-delay quadrature nodes per option (mid-quantiles of the release "
+                                                    "delay, s); the API reports their mean = expected delay")
+API_TURN_VARIANT = Param("main", "REGLA", "nodes variant of the headline P (STEP3_V9_SENS sensitivities: point, press)")
+API_PERCEPTION_FILE = Param("step5_v8_perpass.csv", "REGLA", "per-pass head-scan flags of the pose matches at the main v8 "
+                                                             "configuration (STEP5_V8_FOV_DEG, STEP5_V8_SCAN_T_S, "
+                                                             "STEP5_V8_HEAD_COVERAGE); missing for the other matches")
+API_PLAYERS_FILE = Param("step1c_players", "REGLA", "every player at the decision frame, attacking frame (plot only)")
+API_EV_VARIANT = Param("ev", "REGLA", "headline EV variant of the pass and option files (STEP5_FINAL_VARIANTS main, gate "
+                                      "v12.0 section 1)")
+API_POSSESSION_RULE = Param("a possession is a maximal run of player_possession events (dynamic events, `index` order) "
+                            "of one team in one period, broken before any event with a game interruption before it "
+                            "(game_interruption_before not empty); numbered from 1 per match", "REGLA",
+                            "SkillCorner's first/last_player_possession_in_team_possession flags enclose possession losses "
+                            "(match 1874553: one flagged possession of team 866 holds three possession_loss ends)")
+API_PRIORITY_PRESETS = Param({"ev": {"ev": 1.0}}, "REGLA",
+                             "named weight sets for the priorities argument of evaluate_*; only dimensions with values may "
+                             "carry weight (analytics_cup.dimensions); add presets when a dimension is validated")
+API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E00", chosen="#009E73", best="#E69F00",
+                            pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
+                            label_offset_m=3.0),
+                       "TABLE_ONLY", "plot_pass display: the palette of pipeline/step5_animate.COL and README FIGURE_1")
