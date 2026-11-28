@@ -1530,6 +1530,17 @@ STEP3_V9_LAYER = Param("main: inner block (theta_C + option layer) refitted in-f
 STEP3_V9_SENS = Param(("press", "point", "no_refit"), "REGLA",
                       "sensitivities: press = T learned only on passes with nearest-opponent distance at contact <= "
                       "its training median; point = point facing, no spread; no_refit = STEP3_V9_LAYER sens")
+LEAK_MATCHES = Param(ORIENT_POSE_MATCHES.value, "REGLA",
+                     "matches of the leak sensitivity (pipeline/step3v9_leak.py): the two pose matches of the "
+                     "16-11-2026 measurement (football/leak_measure_2026-11-16), kept so the stage reproduces it; the "
+                     "lag variants need tracking only (stage p: 4.4 min for both on a clone of the 11-19 run)")
+LEAK_LAGS = Param((2, 4, 6), "REGLA",
+                  "frames between the state and the contact in the lag variants: SkillCorner's tracking is smoothed "
+                  "non-causally over about +-300-400 ms (3-4 frames), so 4 covers the half-window and 2 / 6 bracket it "
+                  "(16-11-2026 measurement: lag 4 excess dP +0.0037 [+0.0026; +0.0050], corr(D, D_lag4) 0.991)")
+LEAK_REPRO_ATOL = Param(1e-9, "NUMERIC",
+                        "the current-state rebuild of step3v9_leak.py must reproduce step1c_players x, y, vx, vy within "
+                        "this (16-11-2026: 2.8e-13, float rounding); raises otherwise")
 STEP5_V9_MIN_K = Param(3, "REGLA", "min options in the set for a within-pass Spearman(EV, p) (same as STEP5_V10_MIN_K)")
 STEP5_V9_P_COL = Param("p_turn", "REGLA", "step 5 v9 option P = OOF C7 with turn delay (scripts/step3v9_turn.py)")
 STEP5_V9_WORLD_SENS = Param("truths and agents' risk axis rebuilt with p_turn (EV_ev, EV_zone, EV_alt with p_turn)",

@@ -192,6 +192,12 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("step5_v8_perception.py", ["--stage", "anim"], outs=[f"{O}/step5_v8_examples/ej3_1925299_8_170.gif"], minutes=2),
             cmd("make_video.py", outs=[f"{O}/figures/video_1min.mp4"], minutes=2),
         ]),
+        ("leak", [  # sensitivity of the option P / D to states taken LEAK_LAGS frames before the contact (2 matches)
+            cmd("step3v9_leak.py", ["--stage", "p"], outs=[f"{C}/step3v9_leak_states.parquet", f"{C}/step3v9_leak_p.parquet",
+                                                         f"{C}/step3v9_leak_p_checks.csv"], minutes=5),
+            cmd("step3v9_leak.py", ["--stage", "summary"], outs=[f"{O}/step3v9_leak_summary.csv",
+                                                               f"{O}/step3v9_leak_checks.csv"], minutes=0.5),
+        ]),
     ]
 
 
