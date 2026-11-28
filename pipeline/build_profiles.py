@@ -12,6 +12,10 @@ Components (owner decision 22-10-2026)
               option rows whose EV is >= the OOF conditional (1 - q) quantile
   execution   exec_turn (real - EV of the chosen option). Shown, flagged: no per-player signal (v5 G2 FAIL)
 
+Agreement: player-level Spearman of the decision and sensitivity means over the profiled passers, Fisher-z interval
+with the Bonett-Wright variance (1 + r^2 / 2) / (n - 3) at STEP5_CI_LEVEL -> profiles_<score>_sens_agreement.csv
+(the README's "player-level Spearman with D"; main CI form only).
+
 Uncertainty: STEP5_PROFILE_CI_FORM (t_cluster: CR1 ratio SE over match clusters, t_{m-1}); rank interval by
 STEP5_PROFILE_RANK_FORM. Eligibility: >= n_min passes in both halves (learned, as the v7 battery) and >=
 STEP5_PROFILE_MIN_MATCHES matches.
@@ -120,6 +124,23 @@ def player_names():
     from analytics_cup.loaders import load_match, match_ids, players_table
     rows = [players_table(load_match(m))[["player_id", "short_name", "team_id", "role"]] for m in match_ids()]
     return pd.concat(rows).drop_duplicates("player_id").rename(columns={"player_id": "passer_id"})
+
+
+def sens_agreement(tab: pd.DataFrame, level: float) -> pd.DataFrame:
+    """Player-level Spearman(dec_mean, sens_mean) with a Fisher-z (Bonett-Wright) interval."""
+    from scipy.stats import norm, spearmanr
+    d = tab[["dec_mean", "sens_mean"]].dropna()
+    n = len(d)
+    if n < 4:
+        raise ValueError(f"need >= 4 profiled players with both means, got {n}")
+    r = float(spearmanr(d["dec_mean"], d["sens_mean"])[0])
+    lo = hi = r
+    if abs(r) < 1:
+        z, se = np.arctanh(r), np.sqrt((1 + r ** 2 / 2) / (n - 3))
+        q = norm.ppf(0.5 + level / 2)
+        lo, hi = float(np.tanh(z - q * se)), float(np.tanh(z + q * se))
+    return pd.DataFrame([{"score": "dec_mean", "sensitivity": "sens_mean", "n_players": n, "spearman": r,
+                          "ci_lo": lo, "ci_hi": hi, "ci_level": level, "ci_form": "Fisher z, Bonett-Wright variance"}])
 
 
 COMPS = [  # key, title, prefix, active (ranked), note key
@@ -247,6 +268,10 @@ def main():
               f"({tab.dec_mean.mean():.5f}): {int(((tab.dec_ci_lo > tab.dec_mean.mean()) | (tab.dec_ci_hi < tab.dec_mean.mean())).sum())}")
     if a.ci_form != P.STEP5_PROFILE_CI_FORM.value:
         return
+    agr = sens_agreement(tab, cl)
+    agr.to_csv(out / f"profiles_{a.score_col}_sens_agreement.csv", index=False)
+    print(f"player-level Spearman({a.score_col}, {a.sens_col}) = {agr.spearman.iloc[0]:.3f} "
+          f"[{agr.ci_lo.iloc[0]:.3f}; {agr.ci_hi.iloc[0]:.3f}], {agr.n_players.iloc[0]} players")
     notes = {"dec": f"population reliability {rel} (v9 battery, period split)",
              "sens": "O5 recomputed with the turn-time P; not ranked",
              "risk": "v9 P; positive = riskier than the typical choice; beside, never inside, the score",

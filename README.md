@@ -43,7 +43,7 @@ at all.
 same situation (each option's EV weighted by a learned choice model, out of fold), with the turn-time P(success).
 D credits risk: when a player chooses a riskier option, the model's EV rises, and whether real outcomes support that premium is undetermined.
 Two companions are reported: **O5**, the same score compared with passes of the same success probability
-(risk-neutral; player-level Spearman with D 0.98), as a sensitivity, and the player's **risk taking**, shown beside
+(risk-neutral; player-level Spearman with D 0.98, `outputs/profiles/profiles_Dturn_sens_agreement.csv`), as a sensitivity, and the player's **risk taking**, shown beside
 the score and never folded into it.
 
 ## Validation

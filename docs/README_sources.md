@@ -19,8 +19,9 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
   risk bias D - Dturn 0.002 [-0.080; 0.084] ........ outputs/step5_v9_crit3.csv (main)
   loss point MAE gap 0.0009 [0.0008; 0.0011], 1 567  outputs/step4v10_L2.csv (all, V3 model)
   v11: MDE80 0.0013 vs tau_model 0.0007, NO_CONCLOENT outputs/step5_v11_verdict_combined.csv (main, trim)
-  O5 vs Dturn player Spearman 0.98; 100 profiled;
-    12 CIs exclude the mean; rank width median 0.76  outputs/profiles/profiles_Dturn.csv
+  O5 vs Dturn player Spearman 0.98 [0.97; 0.99] ... outputs/profiles/profiles_Dturn_sens_agreement.csv (build_profiles.py)
+  100 profiled; 12 CIs exclude the mean;
+    rank width median 0.76 ......................... outputs/profiles/profiles_Dturn.csv
   bootstrap coverage 0.50-0.86, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
   Figure 1 case: frozen 1899585 8_414 (rule v3, 28-11;
     v1.0 rank 1 of the turn-time regret, kept while
