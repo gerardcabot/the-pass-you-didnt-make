@@ -1,9 +1,10 @@
 # Final run: pi' (block D + receiver-pressure spline) as the reference of D
 
-Branch `feature/v2-pi-receiver-context` (base `feature/v2-fast-to-api` 1f9e79c). The adopted change of the pi' stage-2
-gate (`football/pi_receiver_context_2026-11-28/stage2/GATE.md`, ADOPT pi'(K7)) is now a pipeline stage. This file is
-the single full run of the branch: one fresh APFS clone of the 11-19 run as `OUTPUT_DIR`, then a comparison of the
-README numbers with the 11-19 baseline.
+Branch `feature/v2-packaging` (pi' commit 17a8a54, packaging 24d964b, then the four pre-run fixes of section 0b, last
+code commit 2089240; launch at the tip of the branch). The adopted change of the pi' stage-2 gate
+(`football/pi_receiver_context_2026-11-28/stage2/GATE.md`, ADOPT pi'(K7)) is now a pipeline stage. This file is the
+single full run of the branch: one fresh APFS clone of the 11-19 run as `OUTPUT_DIR`, then a comparison of the README
+numbers with the 11-19 baseline.
 
 ## 0. What changed
 
@@ -19,6 +20,20 @@ README numbers with the 11-19 baseline.
 
 `step5_gate.py` lines 51 / 135 (`load_options`, `stage_build`) read `p_avail_oof` only for the v1 build (`--stage
 build`, not in the final chain); the final chain's pi is `STEP5_V2_CHOICE_COL` in `stage_v2build`, now `choice_probs`.
+
+## 0b. Pre-run fixes on `feature/v2-packaging` (one commit each)
+
+| commit | piece | check on a clone of the 11-19 run |
+|---|---|---|
+| 2d857f0 | FIGURE_1 rule v3: `README_FIG1_CASE` = (1899585, 8_414), the v1.0 rank 1 the README caption and the video describe, kept while eligible and while rank 1 does not exceed it in a one-sided test at `STEP5_CI_LEVEL` (per-run SD of a regret m = 0.00876 m^0.367 / sqrt(2), LEARNED from v1.0 vs 11-19 by `tools/fig1_regret_noise.py`); else rank 1 + WARNING. New output `figures/fig1_case_choice.csv`; `docs/notes/fig1_selection_rule.md` | gap to rank 1 (1996435 8_445) 0.00105 = 0.49 SD, case kept; rank 3 at 3.0 SD; `fig1_case_selection.csv` byte-identical to BASE |
+| d600e48 | O5 vs D player-level Spearman as a declared output `profiles/profiles_Dturn_sens_agreement.csv` (Fisher z, Bonett-Wright), cited by the README (998 words) | 0.981 [0.969; 0.988], 100 players |
+| 28b82af | stage group `leak` (last): `step3v9_leak.py --stage p / summary`, `LEAK_MATCHES` (pose matches), `LEAK_LAGS` (2, 4, 6), outputs `cache/step3v9_leak_{states,p}.parquet`, `cache/step3v9_leak_p_checks.csv`, `step3v9_leak_summary.csv`, `step3v9_leak_checks.csv` | 4.5 min; lag 4 excess +0.0037 [+0.0025; +0.0049] (excess_opt +0.0038 [+0.0026; +0.0050]), corr(D, D_lag4) 0.992; 16-11: +0.0037 [+0.0026; +0.0050], 0.991 |
+| 2089240 | `step0_load_check.py`: flag count without the pandas downcasting FutureWarning | `step0_load_check.csv` byte-identical to BASE with FutureWarning as error |
+
+After the run: if `figures/fig1_case_choice.csv` says `selected_by = rank1_fallback` (a WARNING line in the log),
+FIGURE_1 is no longer the case the README caption and `make_video.py` scene 3 describe. Even when the case is kept,
+its caption numbers are v1.0's (P 0.62 -> 0.36, EV 0.087 -> 0.058, best 0.082; the 11-19 run gives 0.62 -> 0.37,
+0.087 -> 0.060, 0.081): re-read them from the new `fig1_case.png`.
 
 ## 1. Builder check (D1a from the pipeline vs the pretest), 11-19 run outputs, read-only via APFS clone
 
@@ -46,20 +61,20 @@ Real-data check of the stage itself on a clone of BASE (after re-running `step3v
 ## 2. Run (zsh)
 
 ```zsh
-WT=~/Desktop/z_repos/the-pass-you-didnt-make/.claude/worktrees/agent-a386398954a110be3   # or a checkout of the branch
+WT=~/Desktop/z_repos/the-pass-you-didnt-make/.claude/worktrees/agent-aca5441bf47c0e17c   # or a checkout of the branch
 cd $WT
-git log --oneline -1                     # the pi' commit; commit nothing during the run (stamps record the code state)
+git log --oneline -1                     # the READY commit (tip of feature/v2-packaging); commit nothing during the run
 source ~/Desktop/z_repos/the-pass-you-didnt-make/.venv/bin/activate
 cp ~/Desktop/z_repos/the-pass-you-didnt-make/.env .                                    # untracked; OPENDATA_DIR, POSE_DIR
 export OMP_NUM_THREADS=3
-python -m pytest -q tests                                                                # 165 passed, 3 skipped
+python -m pytest -q tests                                                                # 193 passed, 5 skipped
 
 BASE=~/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_run_20261119
 RUN=~/Desktop/z_repos/tpydm_run_pictx
 cp -cR "$BASE" "$RUN"                     # APFS clone (copy-on-write); BASE stays untouched
 unset AC_BALL_AFTER_T AC_SELECTION_RULE AC_FAST AC_PI_CTX
 export OUTPUT_DIR="$RUN" CACHE_DIR="$RUN/cache"
-python run_all.py --dry-run | tail -1                                                    # 67 to run, 0 skipped
+python run_all.py --dry-run | tail -1                                                    # 69 to run, 0 skipped
 mkdir -p "$RUN/logs"
 caffeinate -dimsu python run_all.py 2>&1 | tee "$RUN/logs/pictx_$(date +%Y%m%d_%H%M).log"
 ```
@@ -79,6 +94,7 @@ No `--force`: the clone's stamps were written under another code state, so every
 | s3v9 | 63 (5 folds x 11-13) | ~65 |
 | battery | 72 (v9 main 13, sens 14, v7.4 45) | ~72 |
 | profiles, figures, video | 3 | ~3 |
+| leak (new, last) | - | ~5 (4.5 measured on a clone of BASE) |
 | total | ~14 h of compute (the stamps span 68 h because the run was paused 11-17 05:33 .. 11-19) | ~15-16 h |
 
 ## 4. Monitor and resume
@@ -87,6 +103,8 @@ No `--force`: the clone's stamps were written under another code state, so every
 tail -f "$RUN/logs/"pictx_*.log
 grep -h "== stage\|\[run \]\|FAILED\|pictx" "$RUN/logs/"pictx_*.log
 column -s, -t < "$RUN/step5_pi_ctx_checks.csv" | less -S                                # after s4
+grep -h "FIGURE_1\|WARNING" "$RUN/logs/"pictx_*.log                                        # after figures
+column -s, -t < "$RUN/step3v9_leak_summary.csv" | less -S                              # after leak
 ```
 
 If it stops, re-launch the same command with the same environment and code: commands with a fresh stamp under the
@@ -149,7 +167,7 @@ print('options', len(m), '| corr pi base vs pictx', round(np.corrcoef(m.loc[r, '
 
 README numbers to re-read against BASE (each with its 95 % interval): reliability of D (period split-half, README
 0.52 [0.40; 0.68]; `step5_v9_crit3c_v4.csv` / `step5_v9_main_v4v5.csv`), the battery's risk-bias paired difference
-(0.002 [-0.080; 0.084]; `step5_v9_crit3.csv`), O5 vs D player Spearman (0.98; `step5_v74_summary.csv`), the profile
+(0.002 [-0.080; 0.084]; `step5_v9_crit3.csv`), O5 vs D player Spearman (0.98 [0.97; 0.99]; `profiles/profiles_Dturn_sens_agreement.csv`), the profile
 counts (100 players, 12 with an interval excluding the population mean, median rank interval 76 %;
 `profiles/profiles_Dturn.csv`). Expected direction from the gate: reliability up (stage 2: 0.524 -> 0.578, paired +0.054
 [0.011, 0.126]), player Spearman D vs D' about 0.97, pass-level corr about 0.99. A README number has changed when the
@@ -157,13 +175,22 @@ new estimate falls outside the baseline's 95 % interval (or vice versa); P, EV, 
 read pi and should move only by the robust-selection changes of the base branch. The blind-review numbers are not
 re-run.
 
-## 6. Checks already run on this branch
+## 6. Checks already run on this branch (at 2089240)
 
-- `python -m pytest -q tests`: 165 passed, 3 skipped.
-- `run_all.py --fast` (outputs/fast pointed at a scratch folder): 62 commands run, 2 skipped (`FAST_SKIP_COMMANDS`),
-  12.3 min wall (data..s5 3.5 min incl. pictx 31 s; pose..figures 8.8 min). `pose_extract.py` could not run here: the
-  raw pose zips live on the external drive of `.env`'s `POSE_DIR`, which was not mounted; its outputs were copied from
-  BASE's `pose_derived` and stamped by hand, then the chain continued. In the fast tree, `pi` of step5v5 and step5v9
-  equals `p_avail_ctx_oof` renormalised over M (max |diff| 2e-16) and differs from block D by up to 0.32;
-  `AC_TEST_FAST_OUTPUTS=outputs/fast pytest tests/test_fast_to_api.py`: 7 passed (`evaluate_possession` on every fast
-  match). Mount the pose drive before the full run: `pose_extract.py` reads the raw zips.
+- `python -m pytest -q tests`: 193 passed, 5 skipped (each of the four fix commits also green on its own).
+- `run_all.py --dry-run` with `OUTPUT_DIR` on a fresh APFS clone of BASE: 69 to run, 0 skipped (67 + the 2 leak
+  commands).
+- `run_all.py --fast` from an empty scratch folder (outputs/fast symlinked to it): 67 commands, 64 run by run_all,
+  2 skipped (`FAST_SKIP_COMMANDS`), 16.1 min wall (data..s5 4.4 min; pose..leak 11.7 min, of which leak 3.0 min).
+  `pose_extract.py` could not run: the pose drive (`.env` `POSE_DIR`) was not mounted; its two npz were copied from an
+  earlier fast tree and the command stamped by hand, then the chain continued. In fast mode FIGURE_1 falls back to rank
+  1 with the WARNING (1899585 is not a fast match), which exercises the fallback path.
+  `AC_TEST_FAST_OUTPUTS=outputs/fast pytest tests/test_fast_to_api.py`: 7 passed. Mount the pose drive before the full
+  run: `pose_extract.py` reads the raw zips.
+- Self-review (`/code-review high` on 24d964b..2089240): 10 findings; fixed before the commits were finalised: option
+  geometry of every option from the lagged passer, per-run noise (/ sqrt 2) with a one-sided test, noise fitted on all
+  passes (the same-bests subset underestimates it), `fig1_case_selection.csv` column order (byte-identical to BASE again),
+  `excess_opt` over the option set beside the 16-11 `excess`, empty-subset rows, Spearman = 1 interval, linter
+  suppressions and type hints. Not changed: no tolerance on the recomputed baseline P vs `step3v9_opts` (it is
+  recorded in `step3v9_leak_checks.csv`: max 3.3e-4, mean 1.3e-6 on BASE; a declared cut would be arbitrary and the
+  stamps already force fresh upstream files).
