@@ -829,6 +829,78 @@ STEP5_V2_CASE_STRATA = Param((("decision high", 4), ("decision low", 4), ("ahoga
 STEP5_V2_CASE_TAIL = Param(0.10, "TABLE_ONLY", "decision high / low cases are drawn from the top / bottom decile of D")
 STEP5_V2_CASE_SEED = Param(20261019, "REGLA", "seed of the G4 case draw (= STEP5_SEED)")
 
+# ---------------------------------------------------------------------------------------- pi' (receiver context, 28-11)
+PI_CTX_ENV = Param("AC_PI_CTX", "NUMERIC", "environment variable that sets PI_CTX for a sensitivity run ('1' = pi', '0' "
+                                           "= block-D pi as in v1.0); unset = the value below")
+PI_CTX_VALUES = Param(("0", "1"), "NUMERIC", "accepted values of PI_CTX_ENV (checked at import)")
+_PI_CTX_SETTING = os.environ.get(PI_CTX_ENV.value, "1")
+if _PI_CTX_SETTING not in PI_CTX_VALUES.value:
+    raise ValueError(f"{PI_CTX_ENV.value}={_PI_CTX_SETTING!r} is not one of {PI_CTX_VALUES.value}")
+PI_CTX = Param(_PI_CTX_SETTING == "1", "REGLA",
+               "reference pi of D = pi' (block D + restricted cubic spline of receiver pressure D1a, step5_gate.py "
+               "--stage pictx, column PI_CTX_COL) instead of block D alone (STEP5_V2_CHOICE_COL), in step5_gate "
+               "--stage final and step5_v9_turn --stage ev, so the battery, profiles, figures and evaluate_possession "
+               "read it through their pi column. Adopted 28-11-2026 by the pre-registered pi' stage-2 gate "
+               "(football/pi_receiver_context_2026-11-28/stage2/GATE.md, outside the repo): nested out-of-match choice "
+               "LL over M +0.040 [0.032, 0.048] (dev, 15 matches), holdout +0.031 [0.019, 0.045] (REPLICATED); battery "
+               "recovery under pi' agents not worse; V4 period reliability 0.524 -> 0.578 (paired +0.054 [0.011, "
+               "0.126]). A normative choice of reference: D credits a choice only beyond what a typical passer does "
+               "given the receiver's pressure; it does not change that D punishes cautious passers. Sensitivity: "
+               "AC_PI_CTX=0 (the v1.0 pi)")
+PI_CTX_STATES = Param("ii2", "REGLA",
+                      "hypothetical success state whose nn_def_d (distance from the option's destination dest_x_v2 / "
+                      "dest_y_v2 to the nearest defender, receiver at the destination) gives D1a: 'ii2' = players "
+                      "advanced at constant velocity for dest_T_v2 (step4_value --stage v2, hypo3), the builder the gate "
+                      "was run with (11-19 run outputs, same K = 7 spline and LOFO machinery): Spearman 0.9992 with the "
+                      "pretest's D1a, median |diff| 0.03 m; paired dLL (ii2 - pretest D1a) dev -0.0001 [-0.0004, "
+                      "+0.0002], holdout -0.0003 [-0.0009, +0.0003]. Sensitivity 'iii' = learned motion "
+                      "(step4_v3_states_succ_iii): defenders end closer (median 4.2 m vs 6.6 m), dLL over block D dev "
+                      "+0.057 [0.046, 0.068], holdout +0.047 [0.031, 0.066], paired over ii2 +0.017 [0.014, 0.021]; "
+                      "not adopted because the battery and reliability criteria of the gate were not run with it")
+PI_CTX_STATE_FILES = Param({"ii2": "step4_hyp_ii2_succ.parquet", "iii": "step4_v3_states_succ_iii_f*.parquet"},
+                           "REGLA", "cache files of PI_CTX_STATES: ii2 keyed by (match_id, event_id, player_id); iii "
+                                    "per fold, keyed by opt_row = row of step4_hyp3_options.parquet")
+PI_CTX_FLOOR_M = Param(0.1, "REGLA",
+                       "floor (m) of nn_def_d in D1a = -log(max(nn_def_d, floor)): the floor block D applies to passer "
+                       "pressure (step3v2 pass_features, log(max(dn, 0.1))); 29 of 155 750 ii2 options are below it. "
+                       "Sensitivity no floor (stage-1 S2, linear D1a): dLL dev +0.0177 vs +0.0178, holdout +0.0151 vs "
+                       "+0.0150")
+PI_CTX_KNOT_Q = Param({3: (0.10, 0.50, 0.90), 4: (0.05, 0.35, 0.65, 0.95), 5: (0.05, 0.275, 0.50, 0.725, 0.95),
+                       6: (0.05, 0.23, 0.41, 0.59, 0.77, 0.95), 7: (0.025, 0.1833, 0.3417, 0.50, 0.6583, 0.8167, 0.975)},
+                      "REGLA", "knot positions of the D1a restricted cubic spline (linear beyond the boundary knots, K "
+                               "knots -> K - 1 columns, step3v4 ns_basis): Harrell's quantiles for K knots (Regression "
+                               "Modeling Strategies, 2nd ed., table 2.3) of D1a over the chosen options of each fit's "
+                               "training rows; every column standardised by mean / SD over those options")
+PI_CTX_KNOTS = Param(7, "LEARNED",
+                     "knot count, LEARNED by the stage-2 pretest and frozen 28-11-2026 like the other run-time "
+                     "selections: argmax of the mean out-of-match choice LL over M, leave-one-fold-out over the pipeline "
+                     "folds on the 15 dev matches (holdout untouched), candidates K = 3-7 at PI_CTX_KNOT_Q plus K = 10 at "
+                     "V4_AVAIL_KNOT_QUANTILES, ties -> fewer knots; K = 7 in every nested outer fold and dev-wide (LL_M "
+                     "K3 -1.4595, K4 -1.4491, K5 -1.4435, K6 -1.4407, K7 -1.4384, K10 -1.4392; linear -1.4606; block D "
+                     "-1.4784)")
+PI_CTX_MAXITER = Param(2000, "NUMERIC", "L-BFGS-B iteration cap of the first phase of a pi' fit (as block D, step3v4 "
+                                        "clogit_fit); the fit is finished by Newton steps (PI_CTX_NEWTON_MAX)")
+PI_CTX_GTOL = Param(1e-6, "NUMERIC",
+                    "a pi' fit has converged when max |gradient| of the mean NLL per pass <= this (the conditional-logit "
+                    "NLL is convex, so this is the optimum). L-BFGS-B's success flag is not used: after a warm restart it "
+                    "can stop on the relative reduction of f on the flat spline ridge (tests/test_pi_ctx.py data: 1.4e-4 "
+                    "nats/pass short of a BFGS reference at gtol 1e-10)")
+PI_CTX_NEWTON_MAX = Param(50, "NUMERIC",
+                          "damped Newton steps (exact Hessian, Armijo backtracking) after L-BFGS-B; --stage pictx raises "
+                          "when max |gradient| is still above PI_CTX_GTOL after this many. Replaces the pretest's warm "
+                          "restarts: on the 11-19 inputs (fold 0 training rows) four L-BFGS-B restarts of 2000 iterations "
+                          "left max |gradient| 9e-5 to 4e-4 with the NLL still falling 4e-5 to 3e-4 per restart")
+PI_CTX_ARMIJO = Param(1e-4, "NUMERIC", "sufficient-decrease constant of the Newton line search (Nocedal & Wright 2006, "
+                                        "ch. 3)")
+PI_CTX_REPRO_ATOL = Param(1e-12, "NUMERIC",
+                          "max |block-D refit - p_avail_oof| --stage pictx accepts (it raises above): the refit uses "
+                          "the avail stage's frame, scalings (step3v4 avail_scaling), design, folds and optimiser, so it "
+                          "can differ only by floating-point summation order (pretest rebuild: 0)")
+PI_CTX_FILE = Param("step5_pi_ctx", "REGLA", "stem of the --stage pictx outputs: cache/<stem>.parquet (per block-D "
+                                             "option: p_avail_oof, nn_def_d, d1a, PI_CTX_COL) and <stem>_checks.csv")
+PI_CTX_COL = Param("p_avail_ctx_oof", "REGLA", "pi' column: out-of-fold choice probability over every teammate of the "
+                                               "pass (as p_avail_oof); stage_v2build renormalises it over M")
+
 # ---------------------------------------------------------------------------------------- step 5 v3 (pre-registered 19-10)
 STEP5_V3_OFFSIDE_RULE = Param("options with offside=True are not options (EV max, pi weights, support, viable); the "
                               "chosen option is always kept; offside-kept = sensitivity S1", "REGLA",
@@ -1646,8 +1718,8 @@ COMPARE_V1_FIT_ATOL = Param(1e-9, "NUMERIC", "P_exec (step5_feasibility --stage 
 # follows the frozen headline (STEP5_PROFILE_SCORE_COL = Dturn: D_ev of the v9 world, P with turn time).
 API_PASS_FILE = Param("step5v9_pass_outputs", "REGLA", "per-pass D, EV of the chosen and of the typical option and the "
                                                        "support verdict of the headline (v9 world)")
-API_OPTION_FILE = Param("step5v9_option_outputs", "REGLA", "per-option EV, pi (typical-player choice probability), option "
-                                                           "set and viability of the headline (v9 world)")
+API_OPTION_FILE = Param("step5v9_option_outputs", "REGLA", "per-option EV, pi (typical-player choice probability: pi' when "
+                                                           "PI_CTX), option set and viability of the headline (v9 world)")
 API_VALUE_FILE = Param("step5v9_final_option_values", "REGLA", "per-option P with turn time (p_step3 = p_turn), P without "
                                                                "turn time (p_step3_v5), f, V_success, V_loss_dest, V_feas")
 API_DEST_FILE = Param("step4_hyp3_options", "REGLA", "hypothetical reception point (dest_x_v2, dest_y_v2) of the success "

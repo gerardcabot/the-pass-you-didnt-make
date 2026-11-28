@@ -21,7 +21,8 @@ of step1c_decision_dataset and the option set of step2_option_set; (2) P with tu
 step3v7_fits.pkl / step3v8_v7slim.pkl, the orientation model (orient_model.pkl, orient_spread.pkl) and the turn-delay
 model step3v9_tmodel.pkl, through step3v9_turn.nodes_for and the fold simulation; (3) the hypothetical success, loss and
 non-execution states of step4_value --stage v3states (motion models step4_motion_model_f*.pkl) valued with
-step4_models_v3.pkl; (4) f from step5_feasibility --stage v5; (5) pi from the step 3 block D choice model; (6) the
+step4_models_v3.pkl; (4) f from step5_feasibility --stage v5; (5) pi from the step 3 block D choice model, plus the
+receiver-pressure spline of step5_gate --stage pictx when params.PI_CTX is on; (6) the
 support references (out-of-fold HGB quantile regressions of step5_gate.stage_v2build), which are refitted per run and
 not stored. Every one of these models is fitted per outer fold of matches, so a new match must be assigned a fold, or
 the five fold models averaged, and the references refitted; that is a separate, validated piece of work rather than a
@@ -68,7 +69,8 @@ a pass that cannot be executed; ev = p_executable (p_success v_success + (1 - p_
 v_not_executed; pi = typical-player choice probability; d_if_chosen = ev - ev_typical (the D this option would have
 scored); is_best_ev = highest ev of the option set; viable = p_success p_executable above the viability line;
 turn_delay_s = expected release delay of the passer's turn towards this option; def_dist_at_reception = distance (m)
-from the reception point to the nearest defender once every player is advanced to the ball's arrival."""
+from the reception point to the nearest defender once every player is advanced to the ball's arrival by the learned
+motion (step 4 iii states); pi' conditions on the constant-velocity distance instead (params.PI_CTX_STATES)."""
 
 BASE_COLUMNS = PASS_COLUMNS + OPTION_COLUMNS
 

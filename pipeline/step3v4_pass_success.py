@@ -2134,6 +2134,15 @@ def avail_frame(p, o, PA):
     return f.sort_values(KEY + ["player_id"]).reset_index(drop=True)
 
 
+def avail_scaling(f: pd.DataFrame) -> tuple[np.ndarray, dict[str, tuple[float, float]]]:
+    """Knots of the log-distance spline and the passer-state scalings of avail_design, from the chosen options."""
+    c = f[f["is_receiver"].to_numpy(bool)]
+    scal = {"press": (float(c["press_log_dist"].mean()), float(c["press_log_dist"].std())),
+            "dur": (float(np.log(c["dur_s"].clip(lower=0.1)).mean()), float(np.log(c["dur_s"].clip(lower=0.1)).std()))}
+    knots = np.quantile(np.log(c["dist"].clip(lower=0.5)), P.V4_AVAIL_KNOT_QUANTILES.value)
+    return knots, scal
+
+
 def avail_design(f, knots, scal, part="all"):
     """Columns: angular von Mises-type terms (cos k theta) whose concentration depends linearly on the passer state;
     natural-spline log distance (+ interactions). part 'nodist' drops the distance terms (executability score)."""
@@ -2266,9 +2275,7 @@ def avail_stage(args):
     d1.to_csv(OUTPUT_DIR / "step3v4_D1_angles.csv", index=False)
     log("D1\n" + d1.round(3).to_string())
     # ---------------- D2 conditional logit, 5 grouped folds (+ full fit)
-    scal = {"press": (float(c["press_log_dist"].mean()), float(c["press_log_dist"].std())),
-            "dur": (float(np.log(c["dur_s"].clip(lower=0.1)).mean()), float(np.log(c["dur_s"].clip(lower=0.1)).std()))}
-    knots = np.quantile(np.log(c["dist"].clip(lower=0.5)), P.V4_AVAIL_KNOT_QUANTILES.value)
+    knots, scal = avail_scaling(f)
     X, cols = avail_design(f, knots, scal)
     Xn, cols_n = avail_design(f, knots, scal, part="nodist")
     Xd, cols_d = X[:, [cols.index(x) for x in cols if x.startswith("dist_spline")]], [x for x in cols if x.startswith("dist_spline")]
@@ -2340,7 +2347,7 @@ def avail_stage(args):
     pfull, _ = softmax_grp(X @ beta, grp)
     pexec_full, _ = softmax_grp(Xn @ beta[[cols.index(x) for x in cols_n]], grp)
     av = f[KEY + ["player_id", "oidx", "is_receiver", "fold", "th_in", "th_v", "th_disp", "in_speed", "dur_s",
-                  "passer_speed", "one_touch"]].assign(p_avail_oof=oof["full"], p_avail_full=pfull,
+                  "passer_speed", "one_touch", "press_log_dist", "dist"]].assign(p_avail_oof=oof["full"], p_avail_full=pfull,
                                                        p_exec_oof=ex_oof, p_exec_full=pexec_full,
                                                        p_avail_distonly_oof=oof["distance_only"])
     av.to_parquet(AVAIL_PQ, index=False)

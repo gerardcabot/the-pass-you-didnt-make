@@ -108,10 +108,11 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("step3v7_auc.py", outs=[f"{O}/step3v7_auc.csv"], minutes=0.1),
             cmd("lib/step3v8_pretest.py", ["--stage", "slim"], outs=[f"{C}/step3v8_v7slim.pkl"], minutes=1),
         ]),
-        ("s4", [  # step 4 v1 / v2 / v3, the step 5 v3 build its report reads, and the final per-option file
+        ("s4", [  # step 4 v1 / v2 / v3, the step 5 v3 build its report reads, the final per-option file and pi'
             cmd("step4_value.py", ["--stage", "all"], outs=[f"{C}/step4_option_values.parquet"], minutes=5),
             cmd("step4_value.py", ["--stage", "v2"], outs=[f"{C}/step4_fit3_real.parquet", f"{C}/step4_hyp3_options.parquet",
-                                                       f"{C}/step4_models3.pkl"]),
+                                                       f"{C}/step4_models3.pkl",
+                                                       f"{C}/{P.PI_CTX_STATE_FILES.value['ii2']}"]),
             cmd("step5_feasibility.py", outs=[f"{C}/step5v3_feas.parquet"], minutes=2),
             cmd("step5_gate.py", ["--stage", "v3final"], outs=[f"{C}/step5v3_option_outputs.parquet"], minutes=6),
             cmd("step4_value.py", ["--stage", "v3phys"], outs=[f"{C}/step4_v3_lossloc_f0.parquet"], minutes=4),
@@ -123,6 +124,8 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("step4_value.py", ["--stage", "v3report"], outs=[f"{C}/step4_v3_option_values.parquet",
                                                              f"{O}/step4_v3_constants.csv"]),
             cmd("step4_value.py", ["--stage", "final"], outs=[f"{C}/step4_final_option_values.parquet"], minutes=0.1),
+            cmd("step5_gate.py", ["--stage", "pictx"], outs=[f"{C}/{P.PI_CTX_FILE.value}.parquet",
+                                                         f"{O}/{P.PI_CTX_FILE.value}_checks.csv"], minutes=5),
         ]),
         ("s5", [  # execution probability, step 5 build, two-sided target (EV_alt, a battery truth)
             cmd("step5_feasibility.py", ["--stage", "v5"], outs=[f"{O}/step5_v5_feas_chosen.csv",
@@ -290,10 +293,11 @@ def code_state() -> Settings:
 
 
 def run_settings(env: dict[str, str]) -> Settings:
-    """Everything besides the command line that changes a command's results: the effective SELECTION_RULE and
-    V4_BALL_AFTER_T, every other AC_* switch in the stage environment, and the code state."""
-    own = (P.SELECTION_ENV.value, P.BALL_ENV.value)
+    """Everything besides the command line that changes a command's results: the effective SELECTION_RULE,
+    V4_BALL_AFTER_T and PI_CTX, every other AC_* switch in the stage environment, and the code state."""
+    own = (P.SELECTION_ENV.value, P.BALL_ENV.value, P.PI_CTX_ENV.value)
     return {"SELECTION_RULE": P.SELECTION_RULE.value, "V4_BALL_AFTER_T": P.V4_BALL_AFTER_T.value,
+            "PI_CTX": P.PI_CTX.value,
             **{k: v for k, v in sorted(env.items()) if k.startswith("AC_") and k not in own}, **code_state()}
 
 

@@ -71,7 +71,8 @@ def stage_ev(_a):
     g["event_id"] = g["event_id"].astype(dt)
     g.to_parquet(CACHE / V9F)
     C.to_csv(OUT / "step5_v9_ev_checks.csv", index=False)
-    G.stage_v2build(V9_PASS, V9_OPT, ev_final=G.FINAL_VARS, final_pq=V9F, p_from_final=True, v1_ref=False)
+    G.stage_v2build(V9_PASS, V9_OPT, ev_final=G.FINAL_VARS, final_pq=V9F, p_from_final=True, v1_ref=False,
+                    pi_ctx=P.PI_CTX.value)
     crit4()
 
 

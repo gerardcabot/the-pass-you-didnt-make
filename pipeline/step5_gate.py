@@ -4,6 +4,8 @@ Stages:
   build   per-pass outputs for every variant and every kernel width -> outputs/cache/step5_pass_outputs.parquet
   report  bootstrap gate (G1-G3), correlations with SkillCorner, case list (G4) -> outputs/step5_*.csv, step5_gate.md
   all     both
+  pictx   pi' = block D + restricted cubic spline of receiver pressure (PI_CTX_*), 5-fold OOF -> outputs/cache/
+          step5_pi_ctx.parquet; with PI_CTX on, --stage final and step5_v9_turn --stage ev take pi from it
 
 The pre-registered criteria are at the top of outputs/step5_gate.md (written before this script was run); this script
 only rewrites the part below the RESULTS marker. Constants: STEP5_ block of src/analytics_cup/params.py.
@@ -12,6 +14,7 @@ import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import argparse
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -707,23 +710,179 @@ def v3_paths(tag):
     return CACHE / f"step5{tag}_pass_outputs.parquet", CACHE / f"step5{tag}_option_outputs.parquet"
 
 
+# ============================================================================================ pi' (receiver context)
+@dataclass(frozen=True)
+class CtxFit:
+    beta: np.ndarray
+    knots: np.ndarray
+    mu: np.ndarray
+    sd: np.ndarray
+    newton_steps: int
+
+
+def pi_ctx_d1a(nn_def_d: np.ndarray) -> np.ndarray:
+    """Receiver pressure D1a = -log(max(nn_def_d, PI_CTX_FLOOR_M))."""
+    return -np.log(np.maximum(nn_def_d, P.PI_CTX_FLOOR_M.value))
+
+
+def ctx_columns(x: np.ndarray, fit: CtxFit) -> np.ndarray:
+    import step3v4_pass_success as v4
+    return (np.column_stack(v4.ns_basis(x, fit.knots)) - fit.mu) / fit.sd
+
+
+def clogit_converged(X: np.ndarray, grp: np.ndarray, ch: np.ndarray, x0: np.ndarray) -> tuple[np.ndarray, int]:
+    """Conditional logit: L-BFGS-B from x0 (PI_CTX_MAXITER iterations), then damped Newton steps with the exact
+    Hessian until max |gradient| <= PI_CTX_GTOL; raises after PI_CTX_NEWTON_MAX steps. Returns (beta, Newton steps)."""
+    from scipy.optimize import minimize
+    import step3v4_pass_success as v4
+    b = minimize(v4.clogit_nll, x0, args=(X, grp, ch, None), jac=True, method="L-BFGS-B",
+                 options={"maxiter": P.PI_CTX_MAXITER.value}).x
+    f, g = v4.clogit_nll(b, X, grp, ch)
+    for n in range(P.PI_CTX_NEWTON_MAX.value + 1):
+        if np.max(np.abs(g)) <= P.PI_CTX_GTOL.value:
+            return b, n
+        if n == P.PI_CTX_NEWTON_MAX.value:
+            break
+        _, _, pr, gi, xbar = v4.clogit_nll(b, X, grp, ch, per_pass=True)
+        Xc = X - xbar[gi]
+        H = (Xc * pr[:, None]).T @ Xc / len(xbar)
+        step = np.linalg.lstsq(H, g, rcond=None)[0]
+        t, slope = 1.0, float(g @ step)
+        f_new, g_new = v4.clogit_nll(b - step, X, grp, ch)
+        while f_new > f - P.PI_CTX_ARMIJO.value * t * slope:
+            t /= 2
+            if t < np.finfo(float).eps:
+                raise RuntimeError(f"pi' Newton line search found no decrease at max |gradient| "
+                                   f"{np.max(np.abs(g)):.2e}")
+            f_new, g_new = v4.clogit_nll(b - t * step, X, grp, ch)
+        b, f, g = b - t * step, f_new, g_new
+    raise RuntimeError(f"pi' fit not converged after {P.PI_CTX_NEWTON_MAX.value} Newton steps: max |gradient| "
+                       f"{np.max(np.abs(g)):.2e} > {P.PI_CTX_GTOL.value}")
+
+
+def fit_pi_ctx(X: np.ndarray, d1a: np.ndarray, grp: np.ndarray, ch: np.ndarray, rows: np.ndarray,
+               quantiles: tuple[float, ...], b_block: np.ndarray | None = None) -> CtxFit:
+    """Block D + restricted cubic spline of d1a fitted on `rows` (whole passes with finite d1a): knots at these
+    quantiles of d1a over the chosen options of `rows`, columns standardised over them; started at the block-D fit
+    b_block (fitted here when None) with the spline coefficients at 0."""
+    import step3v4_pass_success as v4
+    ref = rows & ch
+    knots = np.quantile(d1a[ref], quantiles)
+    E = np.column_stack(v4.ns_basis(d1a[rows], knots))
+    cref = ch[rows]
+    mu, sd = E[cref].mean(0), E[cref].std(0)
+    Xd = np.hstack([X[rows], (E - mu) / sd])
+    if b_block is None:
+        b_block, _, _ = v4.clogit_fit(X[rows], grp[rows], ch[rows])
+    beta, steps = clogit_converged(Xd, grp[rows], ch[rows], np.r_[b_block, np.zeros(E.shape[1])])
+    return CtxFit(beta, knots, mu, sd, steps)
+
+
+def pi_ctx_oof(X: np.ndarray, d1a: np.ndarray, grp: np.ndarray, ch: np.ndarray, fold: np.ndarray,
+               quantiles: tuple[float, ...]) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
+    """Out of fold over `fold`: the block-D refit (as step3v4 avail_stage) and pi' (fit_pi_ctx on the training passes
+    whose every option has a finite d1a, started at that fold's block-D fit); passes without d1a keep block D.
+    Returns (block D, pi', one check row per fold)."""
+    import step3v4_pass_success as v4
+    ok = pd.Series(np.isfinite(d1a)).groupby(grp).transform("all").to_numpy(bool)
+    p_pi, p_ctx = np.zeros(len(grp)), np.zeros(len(grp))
+    rows = []
+    for fo in np.unique(fold):
+        tr, te = fold != fo, fold == fo
+        b_pi, _, conv = v4.clogit_fit(X[tr], grp[tr], ch[tr])
+        p_pi[te], _ = v4.softmax_grp(X[te] @ b_pi, grp[te])
+        p_ctx[te] = p_pi[te]
+        t2, e2 = tr & ok, te & ok
+        fit = fit_pi_ctx(X, d1a, grp, ch, t2, quantiles, b_pi)
+        Xe = np.hstack([X[e2], ctx_columns(d1a[e2], fit)])
+        p_ctx[e2], _ = v4.softmax_grp(Xe @ fit.beta, grp[e2])
+        row = {"fold": int(fo), "block_d_converged": conv, "ctx_newton_steps": fit.newton_steps,
+               "n_test_pass": int(ch[te].sum()), "n_test_pass_ctx": int((ch & e2).sum()),
+               **{f"knot{j}": k for j, k in enumerate(fit.knots)},
+               **{f"b_ctx{j}": b for j, b in enumerate(fit.beta[X.shape[1]:])}}
+        m = ch & te & ok
+        row.update(ll_block_d=float(np.mean(np.log(p_pi[m]))), ll_ctx=float(np.mean(np.log(p_ctx[m]))))
+        rows.append(row)
+        log(f"pictx fold {fo}: block D converged {conv}, pi' Newton steps {row['ctx_newton_steps']}, OOF mean log "
+            f"p(chosen) {row['ll_block_d']:.5f} -> {row['ll_ctx']:.5f}")
+    return p_pi, p_ctx, pd.DataFrame(rows)
+
+
+def pi_ctx_nn() -> pd.DataFrame:
+    """nn_def_d of the PI_CTX_STATES hypothetical success state per option (match_id, event_id, player_id)."""
+    name = P.PI_CTX_STATE_FILES.value[P.PI_CTX_STATES.value]
+    if "*" not in name:
+        return pd.read_parquet(CACHE / name, columns=KEYS + ["player_id", "nn_def_d"])
+    op = pd.read_parquet(CACHE / "step4_hyp3_options.parquet", columns=KEYS + ["player_id"])
+    st = pd.concat([pd.read_parquet(f, columns=["opt_row", "nn_def_d"]) for f in sorted(CACHE.glob(name))])
+    if not st["opt_row"].is_unique:
+        raise RuntimeError(f"{name}: an option row appears in more than one fold file")
+    return op.iloc[st["opt_row"].to_numpy()].reset_index(drop=True).assign(nn_def_d=st["nn_def_d"].to_numpy())
+
+
+def stage_pictx() -> None:
+    """pi' = block D + spline of receiver pressure, 5-fold OOF with the pipeline folds -> cache/<PI_CTX_FILE>.parquet
+    (PI_CTX_COL per block-D option) and <PI_CTX_FILE>_checks.csv, whatever PI_CTX (the switch only picks the file
+    choice_probs reads). Refuses to write when an option has no nn_def_d in the PI_CTX_STATES file or the block-D refit
+    does not reproduce p_avail_oof (PI_CTX_REPRO_ATOL)."""
+    import step3v4_pass_success as v4
+    t0 = time.perf_counter()
+    f = pd.read_parquet(CACHE / P.STEP5_V3_FEAS_AVAIL_PQ.value)
+    f["pass_i"] = f.groupby(KEYS, sort=False).ngroup()
+    knots, scal = v4.avail_scaling(f)
+    X, _ = v4.avail_design(f, knots, scal)
+    f = f.merge(pi_ctx_nn(), on=KEYS + ["player_id"], how="left", validate="one_to_one")
+    d1a = pi_ctx_d1a(f["nn_def_d"].to_numpy(float))
+    miss = int((~np.isfinite(d1a)).sum())
+    if miss:
+        raise RuntimeError(f"{miss} block-D options have no nn_def_d in {P.PI_CTX_STATE_FILES.value[P.PI_CTX_STATES.value]}")
+    ch = f["is_receiver"].to_numpy(bool)
+    q = P.PI_CTX_KNOT_Q.value[P.PI_CTX_KNOTS.value]
+    log(f"pictx: {len(f)} options, {int(ch.sum())} passes, D1a from {P.PI_CTX_STATES.value}, {P.PI_CTX_KNOTS.value} "
+        f"knots; D uses it: {P.PI_CTX.value}")
+    p_pi, p_ctx, tab = pi_ctx_oof(X, d1a, f["pass_i"].to_numpy(), ch, f["fold"].to_numpy(), q)
+    err = float(np.max(np.abs(p_pi - f["p_avail_oof"].to_numpy())))
+    if not err <= P.PI_CTX_REPRO_ATOL.value:
+        raise RuntimeError(f"block-D refit does not reproduce p_avail_oof: max |diff| {err:.3e}")
+    summary = {"max |block-D refit - p_avail_oof|": err,
+               f"options with nn_def_d below the floor ({P.PI_CTX_FLOOR_M.value} m)":
+                   int((f["nn_def_d"] < P.PI_CTX_FLOOR_M.value).sum()),
+               "OOF mean log p(chosen), block D": float(np.mean(np.log(p_pi[ch]))),
+               "OOF mean log p(chosen), pi'": float(np.mean(np.log(p_ctx[ch]))),
+               "max |sum over the pass - 1|, pi'": float(np.max(np.abs(
+                   pd.Series(p_ctx).groupby(f["pass_i"].to_numpy()).sum() - 1.0)))}
+    log("pictx folds:\n" + tab.round(5).to_string() + "\n" + "\n".join(f"  {k}: {v}" for k, v in summary.items()))
+    out = f[KEYS + ["player_id", "is_receiver", "fold", "p_avail_oof", "nn_def_d"]].assign(
+        d1a=d1a, **{P.PI_CTX_COL.value: p_ctx})
+    out.to_parquet(CACHE / f"{P.PI_CTX_FILE.value}.parquet", index=False)
+    pd.concat([tab.assign(check="fold"), pd.DataFrame([{"check": k, "value": v} for k, v in summary.items()])],
+              ignore_index=True).to_csv(OUT / f"{P.PI_CTX_FILE.value}_checks.csv", index=False)
+    log(f"pictx done in {time.perf_counter() - t0:.0f} s")
+
+
+def choice_probs(pi_ctx: bool) -> pd.DataFrame:
+    """Raw typical-player choice probability pi_raw per option (stage_v2build renormalises it over M): pi' of
+    --stage pictx when pi_ctx, else STEP5_V2_CHOICE_COL of the step 3 option file."""
+    src, col = ((CACHE / f"{P.PI_CTX_FILE.value}.parquet", P.PI_CTX_COL.value) if pi_ctx else
+                (CACHE / "step3v7_option_psuccess.parquet", P.STEP5_V2_CHOICE_COL.value))
+    return pd.read_parquet(src, columns=KEYS + ["player_id", col]).rename(columns={col: "pi_raw"})
+
+
 def stage_v2build(pass_path=V2_PASS, opt_path=V2_OPT, fmode=None, drop_offside=False, variants=None, loss_near=False,
                   ev_final=None, supported_only=False, final_pq=None, sup_col=None, p_from_final=False,
-                  v1_ref: bool = True):
+                  v1_ref: bool = True, pi_ctx: bool = False):
     """v2 build; with fmode / drop_offside it is the v3 build (fmode: 'norm' = f_oof / max per pass (main, v3.0b),
     'raw' = f_oof (S3), 'alt' = normalised p_exec_oof (S2); drop_offside removes offside non-chosen options).
     ev_final = ((name, EV column of the step 4 final file | None for zone), ...) is the v4 build: option set, f and EV
     from the final file; supported_only restricts the option set to b4b-supported options (chosen kept).
-    v1_ref False (final chain) skips the v1 reference columns pct_* / good_* (v1 step 5 outputs; D and exec unchanged)."""
+    v1_ref False (final chain) skips the v1 reference columns pct_* / good_* (v1 step 5 outputs; D and exec unchanged).
+    pi_ctx True takes pi from pi' (--stage pictx, choice_probs) instead of block D."""
     zone_v4 = ev_final is not None and any(c is None for _, c in ev_final)
     t0 = time.perf_counter()
     o, K, n_drop = load_options()
     ox = pd.read_parquet(CACHE / "step2c_options.parquet", columns=KEYS + ["player_id", "x", "y"])
     o = o.merge(ox, on=KEYS + ["player_id"], how="left", validate="one_to_one")
-    pav_full = pd.read_parquet(CACHE / "step3v7_option_psuccess.parquet",
-                               columns=KEYS + ["player_id", P.STEP5_V2_CHOICE_COL.value]).rename(
-        columns={P.STEP5_V2_CHOICE_COL.value: "pi_raw"})
-    o = o.merge(pav_full, on=KEYS + ["player_id"], how="left", validate="one_to_one")
+    o = o.merge(choice_probs(pi_ctx), on=KEYS + ["player_id"], how="left", validate="one_to_one")
     if fmode is not None:
         fe = pd.read_parquet(V3_FEAS, columns=KEYS + ["player_id", "f_oof", "f_alt"])
         o = o.merge(fe, on=KEYS + ["player_id"], how="left", validate="one_to_one")
@@ -2242,7 +2401,7 @@ FINAL_VARS = tuple(tuple(v) for v in P.STEP5_FINAL_VARIANTS.value)
 def stage_final():
     """final chain: the v5 main build (step5v5_pass / option_outputs) with STEP5_FINAL_VARIANTS and no v1 reference."""
     stage_v2build(V5_PASS, V5_OPT, ev_final=FINAL_VARS, final_pq=P.STEP5_V5_FINAL_PQ.value, p_from_final=True,
-                  v1_ref=False)
+                  v1_ref=False, pi_ctx=P.PI_CTX.value)
 
 
 def stage_v5build():
@@ -2648,7 +2807,7 @@ def spearman_(a_, b_):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", choices=("final", "v3final", "build", "report", "all", "diag", "v2build", "v2report", "v2cases", "v2all",
+    ap.add_argument("--stage", choices=("final", "v3final", "pictx", "build", "report", "all", "diag", "v2build", "v2report", "v2cases", "v2all",
                                         "v3build", "v3report", "v3cases", "v3all", "v4build", "v4report", "v4cases", "v4all",
                                         "v5build", "v5report", "v5cases", "v5all", "v6build", "v6report", "v6all"),
                     default="all")
@@ -2663,6 +2822,8 @@ if __name__ == "__main__":
         stage_final()
     if a.stage == "v3final":
         stage_v3final()
+    if a.stage == "pictx":
+        stage_pictx()
     if a.stage in ("v5build", "v5all"):
         stage_v5build()
     if a.stage in ("v5report", "v5all"):
