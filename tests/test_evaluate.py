@@ -16,6 +16,8 @@ from conftest import ROOT
 
 V, Q, QV = P.API_EV_VARIANT.value, P.STEP5_SUPPORT_Q_MAIN.value, P.STEP5_V2_VIABLE_Q_MAIN.value
 RUN_ENV = "AC_TEST_RUN_OUTPUTS"
+PRETEST_DIMS_ENV = "AC_TEST_PRETEST_DIMS"
+HALF = {1: 52.5, 2: 53.0}
 
 
 @dataclass
@@ -72,7 +74,15 @@ def build_tree(root: Path) -> Tree:
         cache / f"{P.API_VALUE_FILE.value}.parquet")
     dest = o[E.OKEYS].sort_values("match_id", ascending=False, kind="stable").reset_index(drop=True)
     dest["dest_x_v2"], dest["dest_y_v2"] = 10.0 + np.arange(len(dest)), -5.0 - np.arange(len(dest))
+    dest["ball_x"] = np.where(dest["event_id"] == "8_1", -3.0, 4.0)
+    dest["ball_y"] = np.where(dest["event_id"] == "8_1", 7.0, -2.0)
     dest.to_parquet(cache / f"{P.API_DEST_FILE.value}.parquet")
+    nn = np.r_[0.05, rng.uniform(0.5, 15.0, len(o) - 1)]
+    ctx = o[E.OKEYS].assign(nn_def_d=nn.astype(np.float32))
+    ctx["d1a"] = -np.log(np.maximum(ctx["nn_def_d"].to_numpy(float), P.PI_CTX_FLOOR_M.value))
+    ctx.iloc[::-1].to_parquet(cache / f"{P.PI_CTX_FILE.value}.parquet")
+    meta = [dict(match_id=m, event_id=f"8_{k}", half_len=h) for m, h in HALF.items() for k in range(3)]
+    pd.DataFrame(meta).to_parquet(cache / f"{P.API_GOAL_FILE.value}.parquet")
     st = pd.DataFrame({"opt_row": np.arange(len(dest)), "nn_def_d": 1.0 + np.arange(len(dest))})
     stem = P.API_STATE_GLOB.value.replace("*.parquet", "")
     st.iloc[::2].to_parquet(cache / f"{stem}0.parquet")
@@ -116,7 +126,8 @@ def tree(tmp_path: Path) -> Tree:
 
 def test_one_row_per_teammate_with_the_documented_columns(tree):
     t = E.evaluate_pass(1, "8_1", outputs=tree.outputs, opendata=tree.opendata)
-    assert list(t.columns) == E.BASE_COLUMNS + ["dim_ev", "priority_score", "is_best_priority"]
+    assert list(t.columns) == E.BASE_COLUMNS + ["dim_ev", "dim_receiver_pressure", "dim_progression",
+                                                "priority_score", "is_best_priority", "ev_cost"]
     assert len(t) == len(MATES) and t["receiver_id"].tolist() == list(MATES)
     assert t["passer_name"].unique().tolist() == ["P1"] and t["receiver_name"].tolist() == ["P2", "P3", "P4"]
     assert t["receiver_number"].tolist() == list(MATES)
@@ -283,32 +294,110 @@ def test_priorities_validate_their_dimensions(tree):
     with pytest.raises(ValueError, match="unknown priority preset"):
         E.evaluate_pass(1, "8_1", priorities="attack", outputs=tree.outputs)
     with pytest.raises(ValueError, match="placeholder"):
-        E.evaluate_pass(1, "8_1", priorities={"ev": 1.0, "progression": 0.5}, outputs=tree.outputs)
+        E.evaluate_pass(1, "8_1", priorities={"ev": 1.0, "pinning": 0.5}, outputs=tree.outputs)
     with pytest.raises(ValueError, match="unknown dimension"):
         E.evaluate_pass(1, "8_1", priorities={"speed": 1.0}, outputs=tree.outputs)
     with pytest.raises(ValueError, match="non-zero"):
         E.evaluate_pass(1, "8_1", priorities={"ev": 0.0}, outputs=tree.outputs)
 
 
+def within_set_sd(t: pd.DataFrame, col: str) -> float:
+    ss, df = 0.0, 0
+    for _, g in t[t["is_option"]].groupby(["match_id", "event_id"]):
+        ss += float(((g[col] - g[col].mean()) ** 2).sum())
+        df += len(g) - 1
+    return float(np.sqrt(ss / df))
+
+
+def every_option(tree: Tree) -> pd.DataFrame:
+    return pd.concat([E.evaluate_pass(int(m), e, outputs=tree.outputs, opendata=tree.opendata)
+                      for m, e in {(p["match_id"], p["event_id"]) for p in PASSES}])
+
+
 def test_a_registered_dimension_becomes_a_column_and_can_carry_weight(tree, monkeypatch):
     monkeypatch.setattr(dims, "DIMENSIONS", dict(dims.DIMENSIONS))
     dims.register_dimension("depth", "test only: reception x", lambda t: t["dest_x"])
     t = E.evaluate_pass(1, "8_3", priorities={"depth": 1.0}, outputs=tree.outputs)
-    assert "dim_depth" in t and "dim_progression" not in t
+    assert "dim_depth" in t and "dim_pinning" not in t
     np.testing.assert_allclose(t["dim_depth"], t["dest_x"])
     assert t.loc[t["is_best_priority"], "dest_x"].iloc[0] == t["dest_x"].max()
+    run = every_option(tree)
+    ratio = within_set_sd(run, "ev") / within_set_sd(run, "dest_x")
     mixed = E.evaluate_pass(1, "8_3", priorities={"ev": 2.0, "depth": -1.0}, outputs=tree.outputs)
-    np.testing.assert_allclose(mixed["priority_score"], 2.0 * mixed["ev"] - mixed["dest_x"])
+    np.testing.assert_allclose(mixed["priority_score"], 2.0 * mixed["ev"] - ratio * mixed["dest_x"])
+
+
+def test_receiver_pressure_is_d1a_of_the_pi_ctx_file(tree):
+    run = every_option(tree)
+    ctx = pd.read_parquet(tree.outputs / "cache" / f"{P.PI_CTX_FILE.value}.parquet")
+    got = run.merge(ctx, left_on=E.OKEYS[:2] + ["receiver_id"], right_on=E.OKEYS, validate="one_to_one")
+    np.testing.assert_array_equal(got["def_dist_at_reception_cv"], got["nn_def_d"].astype(float))
+    np.testing.assert_array_equal(got["dim_receiver_pressure"], got["d1a"])
+    floor = got["nn_def_d"] < P.PI_CTX_FLOOR_M.value
+    assert floor.sum() == 1 and (got.loc[floor, "dim_receiver_pressure"] == -np.log(P.PI_CTX_FLOOR_M.value)).all()
+
+
+def test_progression_is_the_goal_distance_gained(tree):
+    t = E.evaluate_pass(1, "8_1", outputs=tree.outputs, opendata=tree.opendata)
+    assert (t["goal_x"] == HALF[1]).all() and (t["ball_x"] == -3.0).all() and (t["ball_y"] == 7.0).all()
+    exp = np.hypot(52.5 + 3.0, 7.0) - np.hypot(52.5 - t["dest_x"], t["dest_y"])
+    np.testing.assert_allclose(t["dim_progression"], exp, rtol=0, atol=1e-12)
+    assert (E.evaluate_pass(2, "8_1", outputs=tree.outputs)["goal_x"] == HALF[2]).all()
+
+
+def test_a_pi_ctx_file_from_another_floor_is_refused(tree):
+    f = tree.outputs / "cache" / f"{P.PI_CTX_FILE.value}.parquet"
+    c = pd.read_parquet(f)
+    c["d1a"] = -np.log(c["nn_def_d"].astype(float))
+    c.to_parquet(f)
+    with pytest.raises(RuntimeError, match="receiver pressure"):
+        E.evaluate_pass(1, "8_1", outputs=tree.outputs)
+
+
+def test_default_priorities_rank_by_ev_alone(tree):
+    for t in (every_option(tree), E.evaluate_possession(1, 1, outputs=tree.outputs, opendata=tree.opendata)):
+        o = t["is_option"]
+        np.testing.assert_array_equal(t.loc[o, "priority_score"], t.loc[o, "ev"])
+        assert t.loc[~o, "priority_score"].isna().all()
+        assert t["is_best_priority"].tolist() == t["is_best_ev"].tolist()
+        assert (t["ev_cost"] == 0.0).all()
+
+
+def test_preference_weights_use_within_set_sd_and_report_the_ev_cost(tree):
+    run = every_option(tree)
+    s = {c: within_set_sd(run, c) for c in ("ev", "dim_receiver_pressure", "dim_progression")}
+    w = {"ev": 1.0, "receiver_pressure": -2.0, "progression": 0.5}
+    for m, e in {(p["match_id"], p["event_id"]) for p in PASSES}:
+        t = E.evaluate_pass(int(m), e, priorities=w, outputs=tree.outputs, opendata=tree.opendata)
+        z = sum(w[k] * t[c] / s[c] for k, c in (("ev", "ev"), ("receiver_pressure", "dim_receiver_pressure"),
+                                                  ("progression", "dim_progression")))
+        o = t["is_option"]
+        np.testing.assert_allclose(t.loc[o, "priority_score"], s["ev"] * z[o], rtol=1e-12)
+        best = int(z.where(o).idxmax())
+        assert t["is_best_priority"].sum() == 1 and bool(t.loc[best, "is_best_priority"])
+        cost = t.loc[t["is_best_ev"], "ev"].iloc[0] - t.loc[best, "ev"]
+        np.testing.assert_allclose(t["ev_cost"], cost, rtol=0, atol=0)
+        assert (t["ev_cost"] >= 0).all()
 
 
 def test_registry_rules():
     assert dims.DIMENSIONS["ev"].validated and dims.DIMENSIONS["ev"].has_values
-    assert not any(d.has_values for n, d in dims.DIMENSIONS.items() if n != "ev")
+    assert [n for n, d in dims.DIMENSIONS.items() if d.kind == "VALUE"] == ["ev"] and dims.value_dimension() == "ev"
+    assert {n for n, d in dims.DIMENSIONS.items() if d.has_values} == {"ev", "receiver_pressure", "progression"}
+    assert not any(d.validated for n, d in dims.DIMENSIONS.items() if n != "ev")
     with pytest.raises(ValueError, match="already registered"):
         dims.register_dimension("ev", "again", lambda t: t["ev"])
     with pytest.raises(ValueError, match="without a compute"):
         dims.register_dimension("x_new", "no function", validated=True)
-    assert set(dims.dimension_table()["name"]) == set(dims.DIMENSIONS)
+    with pytest.raises(ValueError, match="must be validated"):
+        dims.register_dimension("x_new", "unvalidated value", lambda t: t["ev"], kind="VALUE")
+    with pytest.raises(ValueError, match="already the VALUE dimension"):
+        dims.register_dimension("x_new", "second value", lambda t: t["ev"], validated=True, kind="VALUE")
+    with pytest.raises(ValueError, match="kind"):
+        dims.register_dimension("x_new", "bad kind", lambda t: t["ev"], kind="STYLE")
+    assert "x_new" not in dims.DIMENSIONS
+    tab = dims.dimension_table()
+    assert set(tab["name"]) == set(dims.DIMENSIONS) and set(tab["kind"]) == {"VALUE", "PREFERENCE"}
 
 
 def test_plot_pass_draws_the_pitch(tree):
@@ -338,3 +427,38 @@ def test_real_run_matches_the_frozen_profile_scores():
     np.testing.assert_allclose(d, ref.loc[d.index], atol=P.STEP5_V5_EV_TOL.value)
     assert (got.groupby("event_id")["chosen"].sum() == 1).all()
     assert (got.groupby("event_id")["is_best_ev"].sum() == 1).all()
+
+
+def real_options(out: Path) -> pd.DataFrame:
+    return E._match_table(E._cache_dir(out), None).assign(
+        passer_name=pd.NA, receiver_name=pd.NA, receiver_number=pd.NA)[E.BASE_COLUMNS].pipe(dims.add_dimension_columns)
+
+
+@pytest.mark.skipif(not os.environ.get(RUN_ENV), reason=f"{RUN_ENV} (output folder of a full run) not set")
+def test_real_run_receiver_pressure_is_d1a_of_the_ii2_success_state():
+    out = Path(os.environ[RUN_ENV])
+    st = pd.read_parquet(out / "cache" / P.PI_CTX_STATE_FILES.value[P.PI_CTX_STATES.value],
+                         columns=E.OKEYS + ["nn_def_d"]).assign(event_id=lambda d: d["event_id"].astype(str))
+    got = real_options(out).merge(st, left_on=E.OKEYS[:2] + ["receiver_id"], right_on=E.OKEYS, how="left",
+                                  validate="one_to_one")
+    d1a = -np.log(np.maximum(got["nn_def_d"].to_numpy(float), P.PI_CTX_FLOOR_M.value))
+    np.testing.assert_array_equal(got["dim_receiver_pressure"], d1a)
+
+
+@pytest.mark.skipif(not (os.environ.get(RUN_ENV) and os.environ.get(PRETEST_DIMS_ENV)),
+                    reason=f"{RUN_ENV} and {PRETEST_DIMS_ENV} (work/dims.parquet of the choice-dims pretest) not set")
+def test_real_run_dimensions_equal_the_pretest_where_its_inputs_agree():
+    got = real_options(Path(os.environ[RUN_ENV]))
+    pt = pd.read_parquet(os.environ[PRETEST_DIMS_ENV], columns=E.OKEYS + ["Dx", "Dy", "nn_def_d", "D2_prog"])
+    m = got.merge(pt.assign(event_id=pt["event_id"].astype(str)), left_on=E.OKEYS[:2] + ["receiver_id"],
+                  right_on=E.OKEYS, validate="one_to_one")
+    same_dest = (m["Dx"] == m["dest_x"]) & (m["Dy"] == m["dest_y"])
+    assert same_dest.any()
+    np.testing.assert_allclose(m.loc[same_dest, "dim_progression"], m.loc[same_dest, "D2_prog"],
+                               rtol=0, atol=P.STEP5_V5_EV_TOL.value)
+    f32 = np.finfo(np.float32).eps * np.maximum(m["nn_def_d"], m["def_dist_at_reception_cv"])
+    same_state = np.abs(m["nn_def_d"] - m["def_dist_at_reception_cv"]) <= f32
+    assert same_state.any()
+    pt_d1a = -np.log(np.maximum(m.loc[same_state, "nn_def_d"], P.PI_CTX_FLOOR_M.value))
+    np.testing.assert_allclose(m.loc[same_state, "dim_receiver_pressure"], pt_d1a, rtol=0,
+                               atol=float((f32 / m["def_dist_at_reception_cv"]).max()))

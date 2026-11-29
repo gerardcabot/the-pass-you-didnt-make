@@ -122,7 +122,8 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("lib/step3v8_pretest.py", ["--stage", "slim"], outs=[f"{C}/step3v8_v7slim.pkl"], minutes=1),
         ]),
         ("s4", [  # step 4 v1 / v2 / v3, the step 5 v3 build its report reads, the final per-option file and pi'
-            cmd("step4_value.py", ["--stage", "all"], outs=[f"{C}/step4_option_values.parquet"], minutes=5),
+            cmd("step4_value.py", ["--stage", "all"], outs=[f"{C}/step4_option_values.parquet",
+                                                        f"{C}/{P.API_GOAL_FILE.value}.parquet"], minutes=5),
             cmd("step4_value.py", ["--stage", "v2"], outs=[f"{C}/step4_fit3_real.parquet", f"{C}/step4_hyp3_options.parquet",
                                                        f"{C}/step4_models3.pkl",
                                                        f"{C}/{P.PI_CTX_STATE_FILES.value['ii2']}"]),

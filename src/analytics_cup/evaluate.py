@@ -6,15 +6,18 @@
 
 One row per teammate of the passer (the ten pass options), with the pass-level values repeated on each row. Columns:
 PASS_COLUMNS, OPTION_COLUMNS (see their docstrings below), then dim_<name> for every dimension that has values
-(analytics_cup.dimensions), priority_score and is_best_priority. Coordinates are metres in the attacking frame (the
-passer's team attacks towards +x, origin at the centre spot).
+(analytics_cup.dimensions: ev is the only VALUE dimension; receiver_pressure and progression are PREFERENCE profile
+columns), priority_score, is_best_priority and ev_cost (the priorities: analytics_cup.dimensions and
+params.API_PRIORITY_SCALE). Coordinates are metres in the attacking frame (the passer's team attacks towards +x, origin
+at the centre spot).
 
 Mode 1, precomputed (implemented): reads the cached outputs of the frozen chain (<outputs>/cache, written by
 run_all.py; `outputs` defaults to OUTPUT_DIR of .env), so it is fast and fits nothing. It covers the 15 572 open-play
 passes the chain evaluates; any other event raises ValueError. Every call checks that the cached files agree with each
-other (EV rebuilt from P, f and the three values; D rebuilt from EV and pi; the best option) and raises RuntimeError
-if they come from different runs. Names, shirt numbers and possessions read the SkillCorner open data (`opendata`,
-default OPENDATA_DIR); without it names are missing and evaluate_possession cannot group passes.
+other (EV rebuilt from P, f and the three values; D rebuilt from EV and pi; the best option; receiver pressure rebuilt
+from the pi' file's distance) and raises RuntimeError if they come from different runs. Names, shirt numbers and
+possessions read the SkillCorner open data (`opendata`, default OPENDATA_DIR); without it names are missing and
+evaluate_possession cannot group passes.
 
 Mode 2, from raw data for a new possession (TODO, not implemented): it needs, per new pass, (1) the contact-frame state
 of step1c_decision_dataset and the option set of step2_option_set; (2) P with turn time: the C7 physics of
@@ -38,7 +41,8 @@ import numpy as np
 import pandas as pd
 
 from . import params as P
-from .dimensions import add_dimension_columns, add_priority_columns, is_group_max, resolve_priorities
+from .dimensions import (OptionFunction, add_dimension_columns, add_priority_columns, dimension_scales, is_group_max,
+                         needs_scales, receiver_pressure, registry_key, resolve_priorities, value_dimension)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -48,19 +52,20 @@ OKEYS = KEYS + ["player_id"]
 Priorities = str | Mapping[str, float]
 
 PASS_COLUMNS = ["match_id", "event_id", "period", "frame", "minute", "team_id", "passer_id", "passer_name",
-                "pass_outcome", "d_pass", "ev_typical", "no_good_option", "no_good_option_kind",
-                "perception_chosen_scanned", "perception_n_scanned"]
-"""Pass level: frame = contact (decision) frame; d_pass = D (EV of the chosen option minus the pi-weighted mean EV of
-the option set, i.e. what a typical player gets on average); ev_typical = that mean; no_good_option = the headline
-support verdict (max EV of the option set below its out-of-fold conditional STEP5_SUPPORT_Q_MAIN quantile);
-no_good_option_kind = few_viable_lines (fewer viable options than the conditional median) or lines_lead_nowhere;
-perception_* = the chosen option was in the passer's head field of view, and how many options were (pose matches
-only)."""
+                "pass_outcome", "ball_x", "ball_y", "goal_x", "d_pass", "ev_typical", "no_good_option",
+                "no_good_option_kind", "perception_chosen_scanned", "perception_n_scanned"]
+"""Pass level: frame = contact (decision) frame; ball_x, ball_y = the ball there (the pass origin of step 4's states);
+goal_x = x of the opponent goal centre (half the pitch length, params.API_GOAL_FILE); d_pass = D (EV of the chosen
+option minus the pi-weighted mean EV of the option set, i.e. what a typical player gets on average); ev_typical = that
+mean; no_good_option = the headline support verdict (max EV of the option set below its out-of-fold conditional
+STEP5_SUPPORT_Q_MAIN quantile); no_good_option_kind = few_viable_lines (fewer viable options than the conditional
+median) or lines_lead_nowhere; perception_* = the chosen option was in the passer's head field of view, and how many
+options were (pose matches only)."""
 
 OPTION_COLUMNS = ["receiver_id", "receiver_name", "receiver_number", "is_option", "offside", "chosen", "x", "y",
                   "dest_x", "dest_y", "p_success", "p_success_no_turn", "p_executable", "v_success", "v_loss",
                   "v_not_executed", "ev", "pi", "d_if_chosen", "is_best_ev", "viable", "turn_delay_s",
-                  "def_dist_at_reception"]
+                  "def_dist_at_reception", "def_dist_at_reception_cv"]
 """Option level: is_option = in the option set the score compares (offside non-chosen options are not); x, y =
 teammate at the decision frame; dest_x, dest_y = hypothetical reception point; p_success = P(success) with the
 passer's turn time; p_success_no_turn = the same without it; p_executable = f, the probability the pass can be executed
@@ -70,7 +75,9 @@ v_not_executed; pi = typical-player choice probability; d_if_chosen = ev - ev_ty
 scored); is_best_ev = highest ev of the option set; viable = p_success p_executable above the viability line;
 turn_delay_s = expected release delay of the passer's turn towards this option; def_dist_at_reception = distance (m)
 from the reception point to the nearest defender once every player is advanced to the ball's arrival by the learned
-motion (step 4 iii states); pi' conditions on the constant-velocity distance instead (params.PI_CTX_STATES)."""
+motion (step 4 iii states); def_dist_at_reception_cv = the same distance once every player is advanced at constant
+velocity for the flight time (params.PI_CTX_STATES, ii2: the distance pi' and dim_receiver_pressure use, read from the
+step5_gate --stage pictx file params.PI_CTX_FILE)."""
 
 BASE_COLUMNS = PASS_COLUMNS + OPTION_COLUMNS
 
@@ -80,11 +87,13 @@ def evaluate_pass(match_id: int, event_id: str | None = None, *, frame: int | No
                   opendata: str | Path | None = None) -> pd.DataFrame:
     """Option table of one pass, given its dynamic-event id or a tracking frame inside its player possession.
 
-    priorities: a preset name of params.API_PRIORITY_PRESETS or {dimension: weight}; adds priority_score and
-    is_best_priority (the best option under these priorities)."""
-    t = _match_table(_cache_dir(outputs), int(match_id))
+    priorities: a preset name of params.API_PRIORITY_PRESETS or {dimension: weight}, weights per within-set SD of
+    each dimension (params.API_PRIORITY_SCALE); adds priority_score (EPV), is_best_priority (the best option under
+    these priorities) and ev_cost (EV of the best option by EV minus EV of that option)."""
+    cache = _cache_dir(outputs)
+    t = _match_table(cache, int(match_id))
     eid = _select_event(t, match_id, event_id, frame)
-    return _finish(t[t["event_id"] == eid], priorities, opendata)
+    return _finish(t[t["event_id"] == eid], priorities, opendata, cache)
 
 
 def evaluate_possession(match_id: int, possession: int | None = None, *, event_id: str | None = None,
@@ -97,7 +106,8 @@ def evaluate_possession(match_id: int, possession: int | None = None, *, event_i
     chain does not evaluate (set pieces, restarts) are absent."""
     if sum(a is not None for a in (possession, event_id, frame)) != 1:
         raise ValueError("give exactly one of possession, event_id or frame")
-    t = _match_table(_cache_dir(outputs), int(match_id))
+    cache = _cache_dir(outputs)
+    t = _match_table(cache, int(match_id))
     poss = _possessions(_opendata_dir(opendata), int(match_id))
     if event_id is not None:
         hit = poss[poss["event_id"] == str(event_id)]
@@ -116,7 +126,7 @@ def evaluate_possession(match_id: int, possession: int | None = None, *, event_i
     if not len(events):
         raise ValueError(f"possession {possession} of match {match_id} has no pass evaluated by the chain")
     sel = t[t["event_id"].isin(events["event_id"])]
-    out = _finish(sel, priorities, opendata)
+    out = _finish(sel, priorities, opendata, cache)
     order = events.assign(pass_number=np.arange(1, len(events) + 1))[["event_id", "possession_id", "pass_number"]]
     out = out.merge(order, on="event_id", how="left", validate="many_to_one")
     out = out.sort_values("pass_number", kind="stable").reset_index(drop=True)
@@ -256,11 +266,13 @@ def _mtimes(files: list[Path]) -> tuple[int | None, ...]:
     return tuple(f.stat().st_mtime_ns if f.is_file() else None for f in files)
 
 
-def _read(cache: Path, stem: str, columns: list[str], match_id: int) -> pd.DataFrame:
+def _read(cache: Path, stem: str, columns: list[str], match_id: int | None) -> pd.DataFrame:
+    """Columns of cache/<stem>.parquet for one match (None: every match)."""
     path = cache / f"{stem}.parquet"
     if not path.is_file():
         raise FileNotFoundError(f"{path} is missing: run run_all.py, or pass outputs=<the output folder of a run>")
-    d = pd.read_parquet(path, columns=columns, filters=[("match_id", "==", int(match_id))])
+    d = pd.read_parquet(path, columns=columns,
+                        filters=None if match_id is None else [("match_id", "==", int(match_id))])
     if "event_id" in d:
         d["event_id"] = d["event_id"].astype(str)
     return d.reset_index(drop=True)
@@ -273,17 +285,36 @@ def _pass_names() -> dict[str, str]:
             f"ahogado_{v}_q{q:g}_v{qv:g}": "few_viable"}
 
 
-def _match_table(cache: Path, match_id: int) -> pd.DataFrame:
-    """Every option of every evaluated pass of the match, base columns without names, checked for consistency;
-    memoised until one of the cached files changes."""
+def _stamp(cache: Path) -> tuple[int | None, ...]:
     files = [cache / f"{s}.parquet" for s in (P.API_PASS_FILE.value, P.API_OPTION_FILE.value, P.API_VALUE_FILE.value,
-                                               P.API_DEST_FILE.value)] + [cache / P.API_TURN_FILE.value,
-                                                                          cache.parent / P.API_PERCEPTION_FILE.value]
-    return _match_table_at(cache, match_id, _mtimes(files + sorted(cache.glob(P.API_STATE_GLOB.value))))
+                                               P.API_DEST_FILE.value, P.PI_CTX_FILE.value, P.API_GOAL_FILE.value)]
+    files += [cache / P.API_TURN_FILE.value, cache.parent / P.API_PERCEPTION_FILE.value]
+    return _mtimes(files + sorted(cache.glob(P.API_STATE_GLOB.value)))
+
+
+def _match_table(cache: Path, match_id: int | None) -> pd.DataFrame:
+    """Every option of every evaluated pass of the match (None: of the whole run), base columns without names, checked
+    for consistency; memoised until one of the cached files changes."""
+    return _match_table_at(cache, match_id, _stamp(cache))
+
+
+def _dimension_scales(cache: Path, names: list[str]) -> dict[str, float]:
+    """Pooled within-option-set SD of each named dimension and of the VALUE dimension (ev) over every option set of the
+    run (params.API_PRIORITY_SCALE); memoised until a cached file or a registered dimension changes."""
+    named = tuple(sorted(set(names) | {value_dimension()}))
+    return dict(_dimension_scales_at(cache, named, _stamp(cache), registry_key()))
 
 
 @lru_cache(maxsize=8)
-def _match_table_at(cache: Path, match_id: int, stamp: tuple[int | None, ...]) -> pd.DataFrame:
+def _dimension_scales_at(cache: Path, names: tuple[str, ...], stamp: tuple[int | None, ...],
+                         registry: tuple[tuple[str, OptionFunction], ...]) -> dict[str, float]:
+    run = _match_table_at(cache, None, stamp)
+    run = run.assign(passer_name=pd.NA, receiver_name=pd.NA, receiver_number=pd.NA)[BASE_COLUMNS]
+    return dimension_scales(add_dimension_columns(run), list(names))
+
+
+@lru_cache(maxsize=8)
+def _match_table_at(cache: Path, match_id: int | None, stamp: tuple[int | None, ...]) -> pd.DataFrame:
     names = _pass_names()
     ps = _read(cache, P.API_PASS_FILE.value, KEYS + ["passer_id", "team_id", "period", "frame", "frame_start",
                                                      "minute_start", "pass_outcome"] + list(names), match_id)
@@ -297,6 +328,8 @@ def _match_table_at(cache: Path, match_id: int, stamp: tuple[int | None, ...]) -
         raise ValueError(f"match {match_id} has no evaluated pass in {cache}")
     t = op.merge(fv, on=OKEYS, how="left", validate="one_to_one")
     t = t.merge(_reception(cache, match_id), on=OKEYS, how="left", validate="one_to_one")
+    t = t.merge(_receiver_context(cache, match_id), on=OKEYS, how="left", validate="one_to_one")
+    t = t.merge(_goal_x(cache, match_id), on="match_id", how="left", validate="many_to_one")
     t = t.merge(_turn_delay(cache, stamp), on=OKEYS, how="left", validate="one_to_one")
     t = t.merge(ps, on=KEYS, how="inner", validate="many_to_one")
     t = t.merge(_perception(cache, match_id), on=KEYS, how="left", validate="many_to_one")
@@ -312,31 +345,49 @@ def _match_table_at(cache: Path, match_id: int, stamp: tuple[int | None, ...]) -
                     np.where(t["few_viable"] == 0, "lines_lead_nowhere", None))
     t["no_good_option_kind"] = pd.array(np.where(t["no_good_option"].fillna(False), kind, None), dtype="string")
     _check(t, cache)
-    return t.drop(columns=["EV", "ev_chosen_stored", "best_player_stored", "verdict", "few_viable"])
+    return t.drop(columns=["EV", "ev_chosen_stored", "best_player_stored", "verdict", "few_viable", "d1a_stored"])
 
 
-def _reception(cache: Path, match_id: int) -> pd.DataFrame:
-    """dest_x, dest_y and def_dist_at_reception per option (opt_row = row of the destination file)."""
+def _reception(cache: Path, match_id: int | None) -> pd.DataFrame:
+    """ball_x, ball_y, dest_x, dest_y and def_dist_at_reception per option (opt_row = row of the destination file)."""
     path = cache / f"{P.API_DEST_FILE.value}.parquet"
     if not path.is_file():
         raise FileNotFoundError(f"{path} is missing: run run_all.py, or pass outputs=<the output folder of a run>")
-    d = pd.read_parquet(path, columns=OKEYS + ["dest_x_v2", "dest_y_v2"])
+    cols = ["ball_x", "ball_y", "dest_x", "dest_y", "def_dist_at_reception"]
+    d = pd.read_parquet(path, columns=OKEYS + ["ball_x", "ball_y", "dest_x_v2", "dest_y_v2"])
     d["opt_row"] = np.arange(len(d))
-    d = d[d["match_id"] == match_id].copy()
+    if match_id is not None:
+        d = d[d["match_id"] == match_id].copy()
     d["event_id"] = d["event_id"].astype(str)
     if not len(d):
-        return pd.DataFrame(columns=OKEYS + ["dest_x", "dest_y", "def_dist_at_reception"]).astype(
-            {"match_id": "int64", "event_id": str, "player_id": "int64"})
+        return pd.DataFrame(columns=OKEYS + cols).astype({"match_id": "int64", "event_id": str, "player_id": "int64"})
     files = sorted(cache.glob(P.API_STATE_GLOB.value))
     if not files:
         raise FileNotFoundError(f"no {P.API_STATE_GLOB.value} in {cache}: run step4_value.py --stage v3states")
-    s = pd.concat([pd.read_parquet(f, columns=["opt_row", "nn_def_d"],
-                                   filters=[("opt_row", "in", d["opt_row"].tolist())]) for f in files])
+    rows = None if match_id is None else [("opt_row", "in", d["opt_row"].tolist())]
+    s = pd.concat([pd.read_parquet(f, columns=["opt_row", "nn_def_d"], filters=rows) for f in files])
     if s["opt_row"].duplicated().any():
         raise RuntimeError(f"{P.API_STATE_GLOB.value}: an option appears in more than one fold file")
     d = d.merge(s, on="opt_row", how="left", validate="one_to_one")
     return d.rename(columns={"dest_x_v2": "dest_x", "dest_y_v2": "dest_y", "nn_def_d": "def_dist_at_reception"})[
-        OKEYS + ["dest_x", "dest_y", "def_dist_at_reception"]]
+        OKEYS + cols]
+
+
+def _receiver_context(cache: Path, match_id: int | None) -> pd.DataFrame:
+    """def_dist_at_reception_cv (nn_def_d of the PI_CTX_STATES state) and d1a_stored (the D1a pi' was fitted with) per
+    option, from the step5_gate --stage pictx file."""
+    d = _read(cache, P.PI_CTX_FILE.value, OKEYS + ["nn_def_d", "d1a"], match_id)
+    return d.rename(columns={"nn_def_d": "def_dist_at_reception_cv", "d1a": "d1a_stored"})
+
+
+def _goal_x(cache: Path, match_id: int | None) -> pd.DataFrame:
+    """goal_x per match = half_len of params.API_GOAL_FILE (one value per match, else RuntimeError)."""
+    d = _read(cache, P.API_GOAL_FILE.value, ["match_id", "half_len"], match_id)
+    n = d.groupby("match_id")["half_len"].nunique()
+    if (n != 1).any():
+        raise RuntimeError(f"{cache / P.API_GOAL_FILE.value}: matches {n[n != 1].index.tolist()} have no single "
+                           f"half_len")
+    return d.drop_duplicates("match_id").rename(columns={"half_len": "goal_x"})
 
 
 @lru_cache(maxsize=2)
@@ -350,7 +401,7 @@ def _turn_delay(cache: Path, stamp: tuple[int | None, ...]) -> pd.DataFrame:
                              "turn_delay_s": z[P.API_TURN_VARIANT.value].astype(float).mean(1)})
 
 
-def _perception(cache: Path, match_id: int) -> pd.DataFrame:
+def _perception(cache: Path, match_id: int | None) -> pd.DataFrame:
     path = cache.parent / P.API_PERCEPTION_FILE.value
     cols = {"chosen_scanned": "perception_chosen_scanned", "n_scanned": "perception_n_scanned"}
     if not path.is_file():
@@ -358,7 +409,9 @@ def _perception(cache: Path, match_id: int) -> pd.DataFrame:
                              **{c: pd.Series(dtype=t)
                                 for c, t in zip(cols.values(), ("boolean", "Int64"), strict=True)}})
     d = pd.read_csv(path, usecols=KEYS + list(cols), dtype={"event_id": str})
-    d = d[d["match_id"] == match_id].rename(columns=cols)
+    if match_id is not None:
+        d = d[d["match_id"] == match_id]
+    d = d.rename(columns=cols)
     return d.astype({"perception_chosen_scanned": "boolean", "perception_n_scanned": "Int64"})
 
 
@@ -366,7 +419,7 @@ def _check(t: pd.DataFrame, cache: Path) -> None:
     """The cached files must describe the same run (tolerance params.STEP5_V5_EV_TOL)."""
     tol = P.STEP5_V5_EV_TOL.value
     complete = ["p_success", "p_executable", "v_success", "v_loss", "v_not_executed", "ev", "EV", "dest_x",
-                "turn_delay_s"]
+                "ball_x", "turn_delay_s", "def_dist_at_reception_cv", "d1a_stored", "goal_x"]
     if t[complete].isna().any().any():
         raise RuntimeError(f"{cache}: the option, value, destination and turn files do not cover the same options "
                            f"(missing values in {[c for c in complete if t[c].isna().any()]})")
@@ -374,8 +427,8 @@ def _check(t: pd.DataFrame, cache: Path) -> None:
                + (1 - t["p_executable"]) * t["v_not_executed"])
     typ = (t["pi"] * np.where(t["is_option"], t["ev"], 0.0)).groupby([t["match_id"], t["event_id"]]).transform("sum")
     chosen = t[t["chosen"]]
-    best = t[t["is_best_ev"]].set_index("event_id")["ev"]
-    stored = t[t["receiver_id"] == t["best_player_stored"]].set_index("event_id")["ev"]
+    best = t[t["is_best_ev"]].set_index(KEYS)["ev"]
+    stored = t[t["receiver_id"] == t["best_player_stored"]].set_index(KEYS)["ev"]
     problems = {"EV of the option file differs from the value file": np.abs(t["ev"] - t["EV"]).max() > tol,
                 "EV is not f (P V_success + (1 - P) V_loss) + (1 - f) V_feas": np.abs(rebuilt - t["ev"]).max() > tol,
                 "typical EV is not sum pi EV": np.abs(typ - t["ev_typical"]).max() > tol,
@@ -383,7 +436,9 @@ def _check(t: pd.DataFrame, cache: Path) -> None:
                                                           - chosen["d_pass"]).max() > tol,
                 "EV of the chosen option differs from the pass file":
                     np.abs(chosen["ev"] - chosen["ev_chosen_stored"]).max() > tol,
-                "a pass has no single chosen option": (t.groupby("event_id")["chosen"].sum() != 1).any(),
+                "a pass has no single chosen option": (t.groupby(KEYS)["chosen"].sum() != 1).any(),
+                "receiver pressure is not -log(max(nn_def_d, PI_CTX_FLOOR_M)) of the pi' file":
+                    np.abs(receiver_pressure(t["def_dist_at_reception_cv"]) - t["d1a_stored"]).max() > tol,
                 "best option of the pass file is not an option of maximum EV":
                     not stored.index.equals(stored.index.unique()) or len(stored) != len(best)
                     or (np.abs(stored.reindex(best.index) - best) > tol).any()}
@@ -409,15 +464,15 @@ def _select_event(t: pd.DataFrame, match_id: int, event_id: str | None, frame: i
                      f"{near['event_id']} (frames {int(near['frame_start'])}-{int(near['frame'])})")
 
 
-def _finish(sel: pd.DataFrame, priorities: Priorities, opendata: str | Path | None) -> pd.DataFrame:
+def _finish(sel: pd.DataFrame, priorities: Priorities, opendata: str | Path | None, cache: Path) -> pd.DataFrame:
     weights = resolve_priorities(priorities)
+    scales = _dimension_scales(cache, list(weights)) if needs_scales(weights) else None
     t = sel.reset_index(drop=True).copy()
     roster = _roster(_opendata_dir(opendata), int(t["match_id"].iloc[0]))
     t["passer_name"] = pd.array([roster.get(int(p), (None, None))[0] for p in t["passer_id"]], dtype="string")
     t["receiver_name"] = pd.array([roster.get(int(p), (None, None))[0] for p in t["receiver_id"]], dtype="string")
     t["receiver_number"] = pd.array([roster.get(int(p), (None, None))[1] for p in t["receiver_id"]], dtype="Int64")
-    t = add_priority_columns(add_dimension_columns(t[BASE_COLUMNS]), weights)
-    return t
+    return add_priority_columns(add_dimension_columns(t[BASE_COLUMNS]), weights, scales)
 
 
 def _match_json(opendata: Path, match_id: int) -> dict | None:

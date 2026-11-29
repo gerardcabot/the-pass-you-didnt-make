@@ -1802,9 +1802,27 @@ API_POSSESSION_RULE = Param("a possession is a maximal run of player_possession 
                             "(game_interruption_before not empty); numbered from 1 per match", "REGLA",
                             "SkillCorner's first/last_player_possession_in_team_possession flags enclose possession losses "
                             "(match 1874553: one flagged possession of team 866 holds three possession_loss ends)")
+API_GOAL_FILE = Param("step4_states_meta", "REGLA",
+                      "half_len per match (half the pitch length of the match json, written by step4_value --stage "
+                      "all) = goal_x, the x of the opponent goal centre in the attacking frame (the goal of d_goal)")
 API_PRIORITY_PRESETS = Param({"ev": {"ev": 1.0}}, "REGLA",
-                             "named weight sets for the priorities argument of evaluate_*; only dimensions with values may "
-                             "carry weight (analytics_cup.dimensions); add presets when a dimension is validated")
+                             "named weight sets for the priorities argument of evaluate_*; any dimension with values "
+                             "(VALUE or PREFERENCE, analytics_cup.dimensions) may carry weight, per "
+                             "API_PRIORITY_SCALE; the default 'ev' ranks options by EV alone")
+API_PRIORITY_SCALE = Param("pooled within-option-set SD over every option set of the run", "REGLA",
+                           "standardisation of the priorities: best option = argmax over the pass's option set "
+                           "(is_option) of sum_d w_d dim_d / s_d, s_d = sqrt(sum over passes of sum_j (dim_dj - mean "
+                           "over the set)^2 / sum over passes of (n_set - 1)), computed by the API from the run's "
+                           "cached outputs (all its matches; 20 in a full run) and memoised until a file changes. Why "
+                           "this scale: the argmax compares options within one set, so a per-pass shift (the pass's "
+                           "position, a centring) cannot change it and only the within-set spread is the size of a "
+                           "choice; it is the scale of the choice-dims pretest "
+                           "(football/choice_dims_pretest_2026-11-28/GATE.md section 2), where a weight is the "
+                           "conditional-logit coefficient per within-set SD, so pooled choice-model ratios "
+                           "beta_d / beta_EV can be used as weights directly. priority_score = s_ev sum_d w_d dim_d / "
+                           "s_d is in EPV (= ev for {'ev': 1}): w_d / w_ev = within-set SDs of EV one within-set SD "
+                           "of d is worth. Not the SD over all options: that mixes the between-pass spread (EV and "
+                           "progression vary mostly with where the ball is) into a scale used only within passes")
 API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E00", chosen="#009E73", best="#E69F00",
                             pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
                             label_offset_m=3.0),

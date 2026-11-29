@@ -24,7 +24,8 @@ def api_reads() -> list[str]:
     return [f"{run_all.C}/{P.API_PASS_FILE.value}.parquet", f"{run_all.C}/{P.API_OPTION_FILE.value}.parquet",
             f"{run_all.C}/{P.API_VALUE_FILE.value}.parquet", f"{run_all.C}/{P.API_DEST_FILE.value}.parquet",
             f"{run_all.C}/{P.API_STATE_GLOB.value}", f"{run_all.C}/{P.API_TURN_FILE.value}",
-            f"{run_all.C}/{P.API_PLAYERS_FILE.value}.parquet", f"{run_all.O}/{P.API_PERCEPTION_FILE.value}"]
+            f"{run_all.C}/{P.API_PLAYERS_FILE.value}.parquet", f"{run_all.O}/{P.API_PERCEPTION_FILE.value}",
+            f"{run_all.C}/{P.PI_CTX_FILE.value}.parquet", f"{run_all.C}/{P.API_GOAL_FILE.value}.parquet"]
 
 
 def test_every_fast_skip_names_a_command_of_the_chain() -> None:
