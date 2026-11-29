@@ -5,7 +5,8 @@ Usage:
 
 Material: only the project's own figures and tracking animations (no broadcast video):
     outputs/figures/fig1_case.gif / fig1_case.png   (pipeline/readme_figures.py --stage fig1)
-    outputs/step5_v8_examples/cases.csv -> its row STEP5_V8_VIDEO_CASE_ROW (v8 perception example, head-pose view cone)
+    outputs/step5_v8_examples/cases.csv -> its first row with STEP5_V8_VIDEO_CASE_COLUMN True (v8 perception example,
+                                    head-pose view cone)
     outputs/figures/fig2_profiles.png               (pipeline/readme_figures.py --stage fig2)
 Script: docs/video_script.md (adjustments to the draft are documented there).
 
@@ -141,7 +142,13 @@ def gif_frames(path, crop=None):
 
 def v8_gif_path() -> Path:
     cases = pd.read_csv(V8 / "cases.csv")
-    return V8 / cases["file"].iloc[P.STEP5_V8_VIDEO_CASE_ROW.value]
+    col = P.STEP5_V8_VIDEO_CASE_COLUMN.value
+    if cases[col].dtype != bool:
+        raise TypeError(f"{V8 / 'cases.csv'}: column {col} is not boolean")
+    hit = cases.loc[cases[col], "file"]
+    if hit.empty:
+        raise ValueError(f"{V8 / 'cases.csv'}: no drawn case with {col} True")
+    return V8 / hit.iloc[0]
 
 
 def text_card():
