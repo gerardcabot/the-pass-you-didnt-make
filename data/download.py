@@ -29,6 +29,10 @@ from analytics_cup import params as P  # noqa: E402
 CHUNK = P.DATA_DOWNLOAD_CHUNK.value
 
 
+def say(msg: str) -> None:
+    print(msg, flush=True)
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
@@ -61,24 +65,24 @@ def lfs_pointers(data_dir: Path) -> list[Path]:
 def fetch_opendata(clone: Path, dry: bool) -> Path:
     commit = P.DATA_OPENDATA_COMMIT.value
     if not (clone / ".git").exists():
-        print(f"clone {P.DATA_OPENDATA_URL.value} -> {clone}")
+        say(f"clone {P.DATA_OPENDATA_URL.value} -> {clone}")
         if not dry:
             git("clone", P.DATA_OPENDATA_URL.value, str(clone))
     if (clone / ".git").exists():
         head = git("rev-parse", "HEAD", cwd=clone)
         if head != commit:
-            print(f"checkout {commit} (HEAD {head})")
+            say(f"checkout {commit} (HEAD {head})")
             if not dry:
                 git("checkout", commit, cwd=clone)
         else:
-            print(f"opendata at {commit}: ok")
+            say(f"opendata at {commit}: ok")
         pointers = lfs_pointers(clone / "data")
         if pointers and not has_git_lfs():
-            print(f"git-lfs is not installed: download {len(pointers)} LFS tracking files over HTTPS")
+            say(f"git-lfs is not installed: download {len(pointers)} LFS tracking files over HTTPS")
             if not dry:
                 fetch_lfs_http(clone, pointers)
         elif pointers:
-            print(f"git lfs pull ({len(pointers)} tracking files are LFS pointers)")
+            say(f"git lfs pull ({len(pointers)} tracking files are LFS pointers)")
             if not dry:
                 git("lfs", "pull", cwd=clone)
         if pointers and not dry:
@@ -101,27 +105,30 @@ def lfs_pointer(path: Path) -> tuple[int, str]:
 def fetch_lfs_http(clone: Path, pointers: list[Path]) -> None:
     """Replace every pointer file by its object from DATA_OPENDATA_MEDIA_URL at DATA_OPENDATA_COMMIT, verified
     against the size and SHA-256 of the pointer."""
-    for f in pointers:
+    for i, f in enumerate(pointers, 1):
         size, digest = lfs_pointer(f)
         url = P.DATA_OPENDATA_MEDIA_URL.value.format(commit=P.DATA_OPENDATA_COMMIT.value,
                                                      path=f.relative_to(clone).as_posix())
-        print(f"download {url} ({size / 1e6:.0f} MB)")
+        say(f"[{i}/{len(pointers)}] {f.name}: download {url} ({size / 1e6:.0f} MB)")
         part = f.with_name(f.name + ".part")
         got = download_resumable(url, part, size)
         if got != (size, digest):
             part.unlink()
             sys.exit(f"{f.name}: size / SHA-256 {got} differ from the LFS pointer {(size, digest)}")
         part.replace(f)
+        say(f"[{i}/{len(pointers)}] {f.name}: downloaded, size and SHA-256 ok")
 
 
 def fetch_pose(pose_dir: Path, dry: bool) -> Path:
-    for name, (size, digest) in P.DATA_POSE_FILES.value.items():
+    files = P.DATA_POSE_FILES.value
+    for i, (name, (size, digest)) in enumerate(files.items(), 1):
         dst = pose_dir / name
+        say(f"[{i}/{len(files)}] {name}: checking ({size / 1e6:.0f} MB)")
         if file_ok(dst, size, digest):
-            print(f"{name}: present, size and SHA-256 ok")
+            say(f"[{i}/{len(files)}] {name}: present, size and SHA-256 ok")
             continue
         url = P.DATA_POSE_URL.value.format(revision=P.DATA_POSE_REVISION.value, name=name)
-        print(f"download {url} -> {dst} ({size / 1e6:.0f} MB)")
+        say(f"[{i}/{len(files)}] {name}: download {url} -> {dst} ({size / 1e6:.0f} MB)")
         if dry:
             continue
         pose_dir.mkdir(parents=True, exist_ok=True)
@@ -131,7 +138,7 @@ def fetch_pose(pose_dir: Path, dry: bool) -> Path:
             part.unlink()
             sys.exit(f"{name}: size / SHA-256 {got} differ from the pinned {(size, digest)}")
         part.replace(dst)
-        print(f"{name}: downloaded, size and SHA-256 ok")
+        say(f"[{i}/{len(files)}] {name}: downloaded, size and SHA-256 ok")
     return pose_dir
 
 
@@ -149,7 +156,7 @@ def download_resumable(url: str, part: Path, size: int) -> tuple[int, str]:
                 with urllib.request.urlopen(req, timeout=P.DATA_DOWNLOAD_TIMEOUT_S.value) as r:
                     resumed = have > 0 and r.status == 206
                     if have and not resumed:
-                        print(f"  server ignored the Range request: restart {part.name}")
+                        say(f"  server ignored the Range request: restart {part.name}")
                     with part.open("ab" if resumed else "wb") as fh:
                         for block in iter(lambda: r.read(CHUNK), b""):
                             fh.write(block)
@@ -158,7 +165,7 @@ def download_resumable(url: str, part: Path, size: int) -> tuple[int, str]:
             if attempt == P.DATA_DOWNLOAD_RETRIES.value:
                 sys.exit(f"{part.name}: download failed after {attempt} attempts: {e}")
             wait = attempt * P.DATA_DOWNLOAD_BACKOFF_S.value
-            print(f"  attempt {attempt} failed ({e}); retry in {wait} s (resumes the .part file)")
+            say(f"  attempt {attempt} failed ({e}); retry in {wait} s (resumes the .part file)")
             time.sleep(wait)
     raise AssertionError("unreachable")
 
@@ -167,9 +174,9 @@ def write_env(opendata_data: Path, pose_dir: Path | None, dry: bool) -> None:
     env = ROOT / ".env"
     lines = [f"OPENDATA_DIR={opendata_data}"] + ([f"POSE_DIR={pose_dir}"] if pose_dir is not None else [])
     if env.exists():
-        print(f"{env} exists: not modified ({', '.join(lines)} are the paths here)")
+        say(f"{env} exists: not modified ({', '.join(lines)} are the paths here)")
         return
-    print(f"write {env}" + ("" if pose_dir is not None else " without POSE_DIR (--skip-pose: set it before the pose stage)"))
+    say(f"write {env}" + ("" if pose_dir is not None else " without POSE_DIR (--skip-pose: set it before the pose stage)"))
     if not dry:
         env.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

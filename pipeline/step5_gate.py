@@ -978,6 +978,7 @@ def stage_v2build(pass_path=V2_PASS, opt_path=V2_OPT, fmode=None, drop_offside=F
         if v1_ref else pd.DataFrame(columns=KEYS + ["player_id"])
     vlist = [v for v in VARS if variants is None or v[0] in variants] if ev_final is None else [
         (nm, *(next(v for v in VARS if v[0] == "zone")[1:] if c is None else (c, None, None))) for nm, c in ev_final]
+    out = out.copy()
     for name, cs, cl, sg in vlist:
         EV = R(cs) if (ev_final is not None and cl is None) else p * R(cs) + (1 - p) * sg * R(cl)
         if loss_near or (ev_final is not None and cl is not None):
@@ -1012,6 +1013,7 @@ def stage_v2build(pass_path=V2_PASS, opt_path=V2_OPT, fmode=None, drop_offside=F
             opt[f"good2_{name}_q{q:g}"] = np.where(np.isfinite(oref) & M.ravel(), (EV.ravel() >= oref).astype(float),
                                                     np.nan)
         log(f"v2 variant {name} done ({time.perf_counter() - t0:.0f} s)")
+        out = out.copy()
     if v1_ref:
         out = out.merge(v1p, on=KEYS, how="left", validate="one_to_one")
     out["f_chosen"] = F[rr, ci_]

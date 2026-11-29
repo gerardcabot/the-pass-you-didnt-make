@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "pipeline"))
 from analytics_cup import params as P  # noqa: E402
 from analytics_cup.config import OUTPUT_DIR, TRACKING_FPS  # noqa: E402
+from analytics_cup.warning_tally import WarningTally, recorded  # noqa: E402
 
 OUT = OUTPUT_DIR
 CC = OUTPUT_DIR / "cache"
@@ -309,34 +310,40 @@ def stage_kappa():
             ys.append(y[ii])
         return -glm_c0(np.concatenate(ys), np.vstack(Xs))
 
-    full = {nm: est(nm) for nm in samples}
+    full_warnings = WarningTally()
     pairs = [("pass", ["pass_ground", "pass_lofted"]), ("clear", ["clear_ground", "clear_lofted"])]
-    full_pool = {fam: pooled(nms) for fam, nms in pairs}
-    full_pool["clear+pass_lofted"] = pooled(["clear_ground", "clear_lofted", "pass_lofted"])
+    with recorded(full_warnings):
+        full = {nm: est(nm) for nm in samples}
+        full_pool = {fam: pooled(nms) for fam, nms in pairs}
+        full_pool["clear+pass_lofted"] = pooled(["clear_ground", "clear_lofted", "pass_lofted"])
     log("full-data log kappa", full, "pooled", full_pool, f"{time.time() - t0:.0f}s")
+    log(f"warnings of the full-data fits (recorded, not hidden): {full_warnings.summary()}")
     rng = np.random.default_rng(P.V6_BOOT_SEED.value)
     allm = np.unique(np.concatenate([samples[nm][0] for nm in samples]))
     gi = {nm: {m_: np.flatnonzero(samples[nm][0] == m_) for m_ in allm} for nm in samples}
     B, Br = P.V6_BOOT_B.value, P.V7_KAPPA_BOOT_B_REACH.value
     bs = []
+    boot_warnings = WarningTally()
     for bb in range(B):
         draw = rng.choice(allm, len(allm))
         idx = {nm: np.concatenate([gi[nm][m_] for m_ in draw]) for nm in samples}
         rec = {}
-        try:
-            for nm in samples:
-                e = est(nm, idx[nm], reach=bb < Br)
-                rec.update({f"{nm}|{k}": v for k, v in e.items() if k in ("nn", "reach")})
-            for fam, nms in pairs:
-                rec[f"pooled_{fam}|nn"] = pooled(nms, idx)
-            rec["pooled_clear+pass_lofted|nn"] = pooled(["clear_ground", "clear_lofted", "pass_lofted"], idx)
-        except Exception as ex:  # separation in a replicate: dropped, counted
-            rec = {"failed": str(ex)[:60]}
+        with recorded(boot_warnings):
+            try:
+                for nm in samples:
+                    e = est(nm, idx[nm], reach=bb < Br)
+                    rec.update({f"{nm}|{k}": v for k, v in e.items() if k in ("nn", "reach")})
+                for fam, nms in pairs:
+                    rec[f"pooled_{fam}|nn"] = pooled(nms, idx)
+                rec["pooled_clear+pass_lofted|nn"] = pooled(["clear_ground", "clear_lofted", "pass_lofted"], idx)
+            except Exception as ex:  # separation in a replicate: dropped, counted
+                rec = {"failed": str(ex)[:60]}
         # quasi-separated replicate of the cubic (|log kappa| > 30): dropped and counted per column
         rec = {k: (np.nan if (k.endswith("|nn") and abs(v) > 30) else v) for k, v in rec.items()}
         bs.append(rec)
         if bb % 100 == 0:
             log(f"bootstrap {bb}/{B} ({time.time() - t0:.0f}s)")
+    log(f"warnings of the bootstrap refits (recorded, not hidden): {boot_warnings.summary(B)}")
     BS = pd.DataFrame(bs)
     a = (1 - P.V6_CI_LEVEL.value) / 2
     rows = []
