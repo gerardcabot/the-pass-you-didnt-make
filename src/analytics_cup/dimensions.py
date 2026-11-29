@@ -7,9 +7,10 @@ analytics_cup.evaluate.BASE_COLUMNS) to one value per row. Every dimension with 
 Two kinds. VALUE: a term of the value of the option, validated against outcomes; ev is the only one (README,
 Validation) and the registry refuses a second. PREFERENCE: describes the option and measurably explains which
 teammate passers choose (out-of-match choice likelihood beyond log pi and EV), with no claim that it adds value;
-receiver_pressure (D1a) and progression (D2) are implemented, their evidence in their descriptions. pinning, press_break
-and disorganisation are placeholders: no function, no column, no priority weight until someone implements and tests
-them.
+receiver_pressure (D1a) and progression (D2) are implemented, their evidence in their descriptions. Pinning per option,
+press break and disorganisation were pre-registered and tested (28-11-2026) and are not registered: pinning per option
+was not identifiable apart from territory, press break added nothing beyond receiver pressure, and disorganisation was
+not detected. A dimension registered without a function is a placeholder: no column and no priority weight.
 
 Priorities (params.API_PRIORITY_SCALE): weights w_d per dimension; the best option of a pass is the argmax over its
 option set of sum_d w_d z_d, z_d = dim_d / s_d, s_d = pooled within-option-set SD of dim_d over every option set of the
@@ -214,7 +215,3 @@ register_dimension("progression",
                    "(choice-dims pretest dLL +0.0048 [0.0011, 0.0085] dev, holdout +0.0019 [-0.0014, 0.0052], "
                    "CONSISTENT)",
                    _progression)
-for _name, _what in (("pinning", "defenders the option fixes in place"),
-                     ("press_break", "pressing players the option takes out of the play"),
-                     ("disorganisation", "how much the option disorganises the defensive block")):
-    register_dimension(_name, f"placeholder, not defined or validated yet: {_what}")

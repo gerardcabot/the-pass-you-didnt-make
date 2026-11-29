@@ -290,7 +290,9 @@ def test_evaluate_possession_returns_every_evaluated_pass_in_order(tree):
         E.evaluate_possession(1, 9, outputs=tree.outputs, opendata=tree.opendata)
 
 
-def test_priorities_validate_their_dimensions(tree):
+def test_priorities_validate_their_dimensions(tree, monkeypatch):
+    monkeypatch.setattr(dims, "DIMENSIONS", dict(dims.DIMENSIONS))
+    dims.register_dimension("pinning", "test only: placeholder without a function")
     with pytest.raises(ValueError, match="unknown priority preset"):
         E.evaluate_pass(1, "8_1", priorities="attack", outputs=tree.outputs)
     with pytest.raises(ValueError, match="placeholder"):
