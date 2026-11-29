@@ -11,8 +11,8 @@
 Pass models usually grade the pass that was made. We grade the **choice**. At the moment of every open-play pass we
 rebuild every pass the passer could have made to each of his ten teammates, estimate how likely each one is to arrive
 and what it is worth, and ask how good the chosen option was compared with the alternatives he actually had. The
-headline is the decision of the player on the ball. Off-ball support (did his teammates give him options?) is shown
-as context.
+headline is the decision of the player on the ball. Off-ball support (the options his teammates
+offered) is context.
 
 ## Data
 
@@ -21,7 +21,7 @@ commit `4340d27`): broadcast tracking (10 fps, extrapolated positions for off-sc
 phases for 20 matches, plus SkillCorner x PySport body pose for 2 of them
 ([SkillCorner/opendata-bodypose](https://huggingface.co/datasets/SkillCorner/opendata-bodypose), revision `a62e1ec`).
 After excluding set pieces, offside targets and restarts there are 15 572 open-play passes. SkillCorner's xPass and
-EPV are used as raw material and as benchmarks, never as our output.
+EPV are raw material and benchmarks, never our output.
 
 ## Method
 
@@ -29,22 +29,26 @@ EPV are used as raw material and as benchmarks, never as our output.
 interception along the whole path) with learned factors and calibration. Out-of-match AUC 0.905, equal to
 SkillCorner's xPass. The passer's turn time, learned from body pose, delays every option that needs him to turn. It
 leaves out-of-match fit unchanged (Δ log-loss −0.0007 [−0.0017; 0.0006]) but changes the best option in 9.2 % of
-passes, and it is part of the final model.
+passes; it is in the final model.
 
 **2. V(s).** A state-value model distilled from SkillCorner's EPV, queried in hypothetical states: players advanced to
 the ball's arrival with the same physics. Losing the ball is worth the opponent's V in the same state. Valuing the
-loss at the interception point instead was tested and not adopted: on real failed passes the destination value tracks
-SkillCorner's value of the loss state more closely (MAE gap 0.0010 [0.0008; 0.0012], 1 567 passes).
+loss at the interception point was tested and rejected (MAE gap 0.0010 [0.0008; 0.0012], 1 567 failed passes).
 
 **3. EV.** EV = P(success)·V(success) + (1 − P(success))·V(loss), with the probability that the pass can be executed
 at all.
 
 **4. Decision score.** D = EV of the chosen option minus the EV a typical player would get on average in the
 same situation (each option's EV weighted by a learned choice model, out of fold), with the turn-time P(success).
-D credits risk: when a player chooses a riskier option, the model's EV rises, and whether real outcomes support that premium is undetermined.
+D credits risk; whether real outcomes support that premium is undetermined (Limitations).
 Two companions are reported: **O5**, the same score compared with passes of the same success probability
-(risk-neutral; player-level Spearman with D 0.97, `outputs/profiles/profiles_Dturn_sens_agreement.csv`), as a sensitivity, and the player's **risk taking**, shown beside
+(risk-neutral; player-level Spearman with D 0.97) and the player's **risk taking**, shown beside
 the score and never folded into it.
+
+**5. Team priorities.** Each option also has a profile (progression, pressure on the receiver). A coach weights them
+and gets the best pass under those priorities and its EV cost. Typical weights learned from all teams
+(`outputs/typical_priorities.csv`) change the best pass in 30 % of passes; per-team weights failed a pre-registered
+recoverability test.
 
 ## Validation
 
@@ -73,19 +77,18 @@ population mean, and the median rank interval spans 76 % of the table.
 ## Limitations
 
 - **Risk premium.** The EPV test is not powered (MDE80 0.0011 vs a model premium of 0.0006) and the shot-based tests
-  are inconclusive, so risk appetite is shown next to decision quality, never folded into it.
+  are inconclusive.
 - **No per-player predictive validity.** The real value of a player's passes has too little reliable variance in 20
   matches; validity rests on the synthetic battery and the blind review.
 - **Perception covers 2 matches.** With head pose, the chosen option was in the passer's ±60° view in 93.9 % of
   1 433 passes, other options in 72.4 %. A proof of concept, not a profile.
 - **Execution has no per-player signal** (split-half reliability fails): shown, not ranked.
-- **Extrapolated positions.** Off-screen players are extrapolated by SkillCorner with unknown accuracy. The planned
-  sensitivity (detected players only; extrapolated players shifted by 1–6 m) was not run.
-- **Ball-track faults.** At least 139 of 15 572 passes (0.89 %) have a ball path that turns with no player within 5 m;
-  they are flagged (`outputs/step5_ball_fault_passes.csv`), not filtered. Excluding them changes no result
-  (player-D Spearman 0.997 [0.990; 0.998]).
-- **Pressed receivers.** V over-values passes to a receiver under pressure (−0.005 [−0.008; −0.002] against the real
-  continuation). Our V reproduces SkillCorner's EPV here; the bias is accepted and shown through the profile.
+- **Extrapolated positions.** Off-screen players are extrapolated by SkillCorner with unknown accuracy; no
+  sensitivity was run.
+- **Ball-track faults.** 139 of 15 572 passes (0.89 %) have a ball path turning with no player within 5 m: flagged,
+  not filtered; excluding them changes no result.
+- **Pressed receivers.** V, like SkillCorner's EPV, over-values passes to pressed receivers (−0.005 [−0.008; −0.002]);
+  accepted, shown in the profile.
 
 ## Reproduce
 
@@ -97,7 +100,6 @@ uv venv --python 3.11 .venv && uv pip install -e ".[test]"
 .venv/bin/python -m pytest tests
 .venv/bin/python run_all.py --fast     # 4 matches
 .venv/bin/python run_all.py            # final chain, ~14-15 h on one CPU (--dry-run: per stage)
-.venv/bin/python tools/compare_v1.py   # compare with the v1.0 outputs (READY_step0_3.md)
 ```
 `--fast` cuts folds, iterations and replicates (`FAST_*`) to prove the code runs: its numbers are not results.
 Constants: `src/analytics_cup/params.py`. Licence: MIT (code); cite SkillCorner for the data.

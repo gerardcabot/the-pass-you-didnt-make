@@ -37,6 +37,8 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
   100 profiled; 18 CIs exclude the mean;
     rank width median 0.76 ......................... outputs/profiles/profiles_Dturn.csv
   bootstrap coverage 0.51-0.88, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
+  typical priorities (pooled clogit, w_ev = 1) . outputs/typical_priorities.csv (pipeline/typical_priorities.py)
+    best pass changes in 30 % (29.8 %, 4 644 / 15 572); per-team weights: football/team_weights_sim_2026-11-29/v2 (private)
   Figure 1 case: frozen 1899585 8_106 (rule v3, re-frozen 29-11;
     rank 1 of the turn-time regret, kept while
     within run-to-run noise of rank 1) ............. outputs/figures/fig1_case_choice.csv, fig1_case_selection.csv

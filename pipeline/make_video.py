@@ -59,9 +59,9 @@ SCENES = [
       "In the 2 matches with pose (1 433 passes) the chosen option was in view",
       "93.9 % of the time; the other options 72.4 %."]),
     (12, "4 · Every passer gets a profile",
-     ["How well he chooses, how much risk he takes and how much help he gets,",
-      "always with a 95 % interval (100 passers profiled). Twenty matches separate few:",
-      "18 of 100 intervals exclude the mean."]),
+     ["How well he chooses, with a 95 % interval: 18 of 100 passers differ from the mean.",
+      "Each option also shows progression and pressure on the receiver: a coach sets",
+      "priorities and gets the best pass under them and the EV it costs."]),
     (8, "Honest limits", []),
 ]
 CARD_LINES = [  # scene 6 text card (README "What decision means" + "Limitations")
