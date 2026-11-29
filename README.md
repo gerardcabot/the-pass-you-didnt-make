@@ -82,7 +82,10 @@ population mean, and the median rank interval spans 76 % of the table.
 - **Extrapolated positions.** Off-screen players are extrapolated by SkillCorner with unknown accuracy. The planned
   sensitivity (detected players only; extrapolated players shifted by 1–6 m) was not run.
 - **Ball-track faults.** At least 139 of 15 572 passes (0.89 %) have a ball path that turns with no player within 5 m;
-  they are flagged (`outputs/step5_ball_fault_passes.csv`), not filtered.
+  they are flagged (`outputs/step5_ball_fault_passes.csv`), not filtered. Excluding them changes no result
+  (player-D Spearman 0.997 [0.990; 0.998]).
+- **Pressed receivers.** V over-values passes to a receiver under pressure (−0.005 [−0.008; −0.002] against the real
+  continuation). Our V reproduces SkillCorner's EPV here; the bias is accepted and shown through the profile.
 
 ## Reproduce
 
