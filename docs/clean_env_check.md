@@ -79,3 +79,14 @@ What broke before this change: `data/download.py` stopped with "git-lfs is not i
 git-lfs, and `run_all.py --fast` did not write the head-scan table (`step5_v8_perpass.csv`, skipped with the whole
 video stage), so the API's perception columns were empty on the pose matches. The declared outputs of
 `step5_v9_turn.py --stage ev` also missed `step5v9_final_option_values.parquet`, which the API reads.
+
+## Final run (29-11-2026)
+
+`run_all.py` from an empty `OUTPUT_DIR` / `CACHE_DIR` (`~/Desktop/z_repos/tpydm_run_final`): 73 commands, 0 skipped,
+215 min on a laptop with `OMP_NUM_THREADS=3`. Its stamps record `ab364d0`: four commits landed while it ran
+(`a33e2b2`, `f4920a8`, `f29a982`, `e662fbc`). Their diff only changes text (docstrings, parameter descriptions,
+figure and GIF labels) except `pipeline/build_profiles.py`, whose stage ran at 18:55, after the last of them
+(15:41), so every output corresponds to the code at `e662fbc`. 198 of 200 CSVs are byte-identical to the 29-11
+clean run; the other two are the parameter dump (`step3v7_constants.csv`, new parameters) and
+`figures/fig1_case_choice.csv` (`selected_by = frozen_case` after the re-freeze to 1899585 8_106). The published
+`outputs/` come from this run.
