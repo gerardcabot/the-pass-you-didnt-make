@@ -10,7 +10,8 @@ Components (owner decision 22-10-2026)
               choice), player mean + CI; (b) O3 b2 appetite (std) +- z*se from outputs/step5_v74_o3_appetite.csv (v5 P)
   support     support v2 (good2_ev_q{STEP5_SUPPORT_Q_MAIN}) of the v9 option file, off-ball unit: share of his
               option rows whose EV is >= the OOF conditional (1 - q) quantile
-  execution   exec_turn (real - EV of the chosen option). Shown, flagged: no per-player signal (v5 G2 FAIL)
+  execution   exec_turn (real - EV of the chosen option). Shown, not interpreted: no reliable per-player
+              signal (split-half reliability fails)
 
 Agreement: player-level Spearman of the decision and sensitivity means over the profiled passers, Fisher-z interval
 with the Bonett-Wright variance (1 + r^2 / 2) / (n - 3) at STEP5_CI_LEVEL -> profiles_<score>_sens_agreement.csv
@@ -56,7 +57,12 @@ def eligible(df, unit, n_min, min_m):
 
 
 def player_ci(df, unit, col, units, form, B, seed, alpha):
-    """Player means with CIs (t_cluster or match-bootstrap percentile) and percentile-rank intervals."""
+    """Player means with CIs (t_cluster or match-bootstrap percentile) and percentile-rank intervals.
+
+    The rank of a noisy draw is pulled toward the middle of the table (every player is perturbed), so for a player
+    near the top or bottom the percentile interval of the draws can end before the point rank. The interval is
+    extended to the point rank, which is the estimate itself and therefore always inside.
+    """
     from scipy.stats import t as tdist
     d = df[df[unit].isin(units) & np.isfinite(df[col])]
     g = d.groupby([unit, "match_id"])[col].agg(["sum", "size"]).reset_index()
@@ -78,10 +84,11 @@ def player_ci(df, unit, col, units, form, B, seed, alpha):
             draws = (W @ S.T) / (W @ N.T)
         lo, hi = np.nanquantile(draws, alpha / 2, axis=0), np.nanquantile(draws, 1 - alpha / 2, axis=0)
     rk = pd.DataFrame(draws).rank(axis=1, pct=True).to_numpy()
-    return pd.DataFrame({"id": units, "mean": th, "ci_lo": lo, "ci_hi": hi,
-                         "pct_rank": pd.Series(th).rank(pct=True).to_numpy(),
-                         "rank_lo": np.nanquantile(rk, alpha / 2, axis=0),
-                         "rank_hi": np.nanquantile(rk, 1 - alpha / 2, axis=0), "n_matches_unit": m})
+    point = pd.Series(th).rank(pct=True).to_numpy()
+    return pd.DataFrame({"id": units, "mean": th, "ci_lo": lo, "ci_hi": hi, "pct_rank": point,
+                         "rank_lo": np.minimum(np.nanquantile(rk, alpha / 2, axis=0), point),
+                         "rank_hi": np.maximum(np.nanquantile(rk, 1 - alpha / 2, axis=0), point),
+                         "n_matches_unit": m})
 
 
 def risk_taken(pass_keys):
@@ -252,7 +259,7 @@ def main():
     rel = reliability_dturn()
     tab["score_col"], tab["score_reliability_pop_period"], tab["ci_form"] = a.score_col, rel, a.ci_form
     tab["n_min"], tab["min_matches"] = n_min, min_m
-    tab["execution_flag"] = "no per-player signal (v5 G2 FAIL)"
+    tab["execution_flag"] = "no reliable per-player signal (split-half reliability fails): shown, not interpreted"
     tab["support_reliability_v9_point"] = rel_sup
     tab = tab.sort_values("dec_mean", ascending=False)
     f_ = out / f"profiles_{a.score_col}{'' if a.ci_form == P.STEP5_PROFILE_CI_FORM.value else '_' + a.ci_form}.csv"

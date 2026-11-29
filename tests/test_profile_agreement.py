@@ -34,3 +34,17 @@ def test_agreement_is_one_for_a_monotone_sensitivity_without_warnings():
 def test_agreement_needs_four_players():
     with pytest.raises(ValueError):
         B.sens_agreement(pd.DataFrame({"dec_mean": [1.0, 2.0, 3.0], "sens_mean": [1.0, 2.0, 3.0]}), 0.95)
+
+
+def _passes(n_players: int, matches: int, per_match: int = 6) -> pd.DataFrame:
+    means = np.random.default_rng(2).normal(scale=0.3, size=n_players)
+    rng = np.random.default_rng(1)
+    rows = [(p, m, mu + rng.normal()) for p, mu in enumerate(means) for m in range(matches) for _ in range(per_match)]
+    return pd.DataFrame(rows, columns=["passer_id", "match_id", "score"])
+
+
+@pytest.mark.parametrize("form", ["t_cluster", "percentile"])
+def test_rank_interval_contains_the_point_percentile_for_every_player(form):
+    df = _passes(100, 2)
+    r = B.player_ci(df, "passer_id", "score", pd.Index(range(100)), form, B=1000, seed=0, alpha=0.05)
+    assert (r["rank_lo"] <= r["pct_rank"]).all() and (r["pct_rank"] <= r["rank_hi"]).all()

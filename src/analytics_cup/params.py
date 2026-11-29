@@ -1637,7 +1637,9 @@ STEP5_PROFILE_MIN_MATCHES = Param(2, "LEARNED", "smallest m with simulated t_clu
 STEP5_PROFILE_RANK_FORM = Param("independent t draws", "REGLA",
                                 "percentile-rank interval: STEP5_BOOT_B joint draws theta_k + se_k T_{m_k-1}, players "
                                 "independent, rank among eligible players; consistent with the t_cluster mean CI "
-                                "(ignores the correlation of team-mates who share matches)")
+                                "(ignores the correlation of team-mates who share matches); the interval is extended to the point "
+                                "rank when the draws' rank quantile stops short of it (ranks of noisy draws shrink "
+                                "toward the middle, so extreme players would otherwise sit outside their interval)")
 
 # ---- README figures (pipeline/readme_figures.py); display only, no effect on any result ----
 README_FIG1_SEED = Param(20261022, "TABLE_ONLY",
