@@ -187,9 +187,9 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("readme_figures.py", ["--stage", "fig2"], outs=[f"{O}/figures/fig2_profiles.png",
                                                             f"{O}/figures/profile_<PROFILE_A>.png"], minutes=0.5),
         ]),
-        ("video", [  # the v8 view-cone GIF the video shows, then the 60 s video (needs imageio + imageio-ffmpeg)
+        ("video", [  # the v8 view-cone GIFs, then the 60 s video of one of them (needs imageio + imageio-ffmpeg)
             cmd("step5_v8_perception.py", ["--stage", "stats"], outs=[f"{O}/step5_v8_perpass.csv"], minutes=6),
-            cmd("step5_v8_perception.py", ["--stage", "anim"], outs=[f"{O}/step5_v8_examples/ej3_1925299_8_170.gif"], minutes=2),
+            cmd("step5_v8_perception.py", ["--stage", "anim"], outs=[f"{O}/step5_v8_examples/cases.csv"], minutes=2),
             cmd("make_video.py", outs=[f"{O}/figures/video_1min.mp4"], minutes=2),
         ]),
         ("leak", [  # sensitivity of the option P / D to states taken LEAK_LAGS frames before the contact (2 matches)

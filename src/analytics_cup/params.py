@@ -1486,6 +1486,10 @@ STEP5_V8_BOOT_UNIT = Param("passer_within_match", "REGLA",
 STEP5_V8_SEED = Param(20261023, "NUMERIC", "seed of the v8 bootstrap, agent draws and example draw")
 STEP5_V8_N_EXAMPLES = Param(4, "TABLE_ONLY", "display: number of illustrative animations (v8.0 6)")
 STEP5_V8_POSE_MATCHES = Param((1925299, 1996435), "GEOMETRY", "the two matches with body pose (data_inventory 6)")
+STEP5_V8_VIDEO_CASE_ROW = Param(0, "REGLA",
+                                "row of step5_v8_examples/cases.csv shown in the video (0 = first row of the seeded "
+                                "draw): the narration states only aggregate figures, so any drawn case fits, and the "
+                                "draw is seeded by STEP5_V8_SEED so the shown case is reproducible")
 
 # ---------------------------------------------------------------------------- step 4/5 v10: loss valued at the loss point
 # Pre-registered in outputs/step5_gate.md v10.0 (FROZEN 22-10-2026). Option O6 of v7.0. Code: scripts/step5_v10_lossloc.py

@@ -5,7 +5,7 @@ Usage:
 
 Material: only the project's own figures and tracking animations (no broadcast video):
     outputs/figures/fig1_case.gif / fig1_case.png   (pipeline/readme_figures.py --stage fig1)
-    outputs/step5_v8_examples/ej3_1925299_8_170.gif (v8 perception examples, head-pose view cone)
+    outputs/step5_v8_examples/cases.csv -> its row STEP5_V8_VIDEO_CASE_ROW (v8 perception example, head-pose view cone)
     outputs/figures/fig2_profiles.png               (pipeline/readme_figures.py --stage fig2)
 Script: docs/video_script.md (adjustments to the draft are documented there).
 
@@ -20,8 +20,10 @@ import imageio.v2 as imageio
 import imageio_ffmpeg
 import matplotlib
 import numpy as np
+import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
+from analytics_cup import params as P
 from analytics_cup.config import OUTPUT_DIR
 
 FIG = OUTPUT_DIR / "figures"
@@ -137,6 +139,11 @@ def gif_frames(path, crop=None):
     return out
 
 
+def v8_gif_path():
+    cases = pd.read_csv(V8 / "cases.csv")
+    return V8 / cases["file"].iloc[P.STEP5_V8_VIDEO_CASE_ROW.value]
+
+
 def text_card():
     im = Image.new("RGB", (W, H), BG_DARK)
     d = ImageDraw.Draw(im)
@@ -154,7 +161,7 @@ def text_card():
 def build_renderers():
     fig1_gif = gif_frames(FIG / "fig1_case.gif")
     fig1_png = Image.open(FIG / "fig1_case.png").convert("RGB")
-    v8 = gif_frames(V8 / "ej3_1925299_8_170.gif", V8_CROP)
+    v8 = gif_frames(v8_gif_path(), V8_CROP)
     fig2 = Image.open(FIG / "fig2_profiles.png").convert("RGB")
     card = text_card()
 
