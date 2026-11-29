@@ -59,9 +59,9 @@ def eligible(df, unit, n_min, min_m):
 def player_ci(df, unit, col, units, form, B, seed, alpha):
     """Player means with CIs (t_cluster or match-bootstrap percentile) and percentile-rank intervals.
 
-    The rank of a noisy draw is pulled toward the middle of the table (every player is perturbed), so for a player
-    near the top or bottom the percentile interval of the draws can end before the point rank. The interval is
-    extended to the point rank, which is the estimate itself and therefore always inside.
+    League-table convention (Goldstein & Spiegelhalter 1996, JRSS-A 159(3):385-443; Marshall & Spiegelhalter 1998,
+    BMJ 316:1701): pct_rank is the median and rank_lo / rank_hi the 2.5 / 97.5 % quantiles of the same simulated rank
+    distribution, so the point lies inside its interval by construction. est_rank is the rank of the raw estimate.
     """
     from scipy.stats import t as tdist
     d = df[df[unit].isin(units) & np.isfinite(df[col])]
@@ -84,11 +84,11 @@ def player_ci(df, unit, col, units, form, B, seed, alpha):
             draws = (W @ S.T) / (W @ N.T)
         lo, hi = np.nanquantile(draws, alpha / 2, axis=0), np.nanquantile(draws, 1 - alpha / 2, axis=0)
     rk = pd.DataFrame(draws).rank(axis=1, pct=True).to_numpy()
-    point = pd.Series(th).rank(pct=True).to_numpy()
-    return pd.DataFrame({"id": units, "mean": th, "ci_lo": lo, "ci_hi": hi, "pct_rank": point,
-                         "rank_lo": np.minimum(np.nanquantile(rk, alpha / 2, axis=0), point),
-                         "rank_hi": np.maximum(np.nanquantile(rk, 1 - alpha / 2, axis=0), point),
-                         "n_matches_unit": m})
+    return pd.DataFrame({"id": units, "mean": th, "ci_lo": lo, "ci_hi": hi,
+                         "pct_rank": np.nanmedian(rk, axis=0),
+                         "rank_lo": np.nanquantile(rk, alpha / 2, axis=0),
+                         "rank_hi": np.nanquantile(rk, 1 - alpha / 2, axis=0),
+                         "est_rank": pd.Series(th).rank(pct=True).to_numpy(), "n_matches_unit": m})
 
 
 def risk_taken(pass_keys):
@@ -195,7 +195,7 @@ def figure(row, pop, notes, cl, path):
     fig.suptitle(f"{name}  ·  {int(row['n_passes'])} passes, {int(row['n_matches'])} matches", x=0.02, ha="left",
                  fontsize=12, color=ink)
     fig.text(0.02, 0.005, f"Dot = player estimate, bar = {cl * 100:.0f} % interval with match-clustered t; grey = all "
-                          "eligible players; dotted = population median;\n[ ] = same interval of the percentile.",
+                          "eligible players; dotted = population median;\npercentile = median rank over simulated draws, [ ] = its interval (same draws).",
              fontsize=7.5, color=muted)
     fig.tight_layout(rect=(0, 0.045, 1, 0.97), h_pad=2.2)
     fig.savefig(path, dpi=150)

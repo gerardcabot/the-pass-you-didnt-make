@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import spearmanr
+from scipy.stats import t as tdist
 
 import build_profiles as B
 
@@ -48,3 +49,22 @@ def test_rank_interval_contains_the_point_percentile_for_every_player(form):
     df = _passes(100, 2)
     r = B.player_ci(df, "passer_id", "score", pd.Index(range(100)), form, B=1000, seed=0, alpha=0.05)
     assert (r["rank_lo"] <= r["pct_rank"]).all() and (r["pct_rank"] <= r["rank_hi"]).all()
+
+
+def test_rank_point_is_the_median_of_the_simulated_rank_distribution():
+    df = _passes(100, 2)
+    units = pd.Index(range(100))
+    B_, seed, alpha = 1000, 0, 0.05
+    r = B.player_ci(df, "passer_id", "score", units, "t_cluster", B=B_, seed=seed, alpha=alpha)
+    g = df.groupby(["passer_id", "match_id"])["score"].agg(["sum", "size"]).reset_index()
+    S = g.pivot(index="passer_id", columns="match_id", values="sum").reindex(units).to_numpy()
+    N = g.pivot(index="passer_id", columns="match_id", values="size").reindex(units).to_numpy()
+    th, m = S.sum(1) / N.sum(1), np.full(100, S.shape[1])
+    u = S - th[:, None] * N
+    se = np.sqrt(m / (m - 1) * (u ** 2).sum(1)) / N.sum(1)
+    rng = np.random.default_rng(seed)
+    draws = th[None, :] + se[None, :] * tdist.rvs(m - 1, size=(B_, 100), random_state=rng)
+    rk = pd.DataFrame(draws).rank(axis=1, pct=True).to_numpy()
+    assert r["pct_rank"].to_numpy() == pytest.approx(np.median(rk, axis=0))
+    assert r["rank_lo"].to_numpy() == pytest.approx(np.quantile(rk, alpha / 2, axis=0))
+    assert r["est_rank"].to_numpy() == pytest.approx(pd.Series(th).rank(pct=True).to_numpy())
