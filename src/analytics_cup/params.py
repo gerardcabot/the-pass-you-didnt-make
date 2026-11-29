@@ -1469,6 +1469,20 @@ STEP5_V76_POWER_THETAS = Param((0.65, 0.70, 0.75, 0.80, 0.85), "TABLE_ONLY",
                                "reporting: theta grid of the power at the realised m (v7.6 3-4)")
 STEP5_V76_MAX_FLIGHT_S = Param(6.0, "TABLE_ONLY", "display: cap on flight shown when the end frame is missing "
                                                   "(= step5_animate MAX_POST_FLIGHT_S)")
+STEP5_V77_TURN_DEG = Param(90.0, "REGLA",
+                           "ball-track fault (v7.7 3, README limitation): the heading of the tracked ball turns by more "
+                           "than this angle within STEP5_V77_TURN_S with no player within STEP5_V77_FREE_M; above 90 deg "
+                           "the ball reverses its velocity along the old heading, which rolling, drag or a bounce cannot "
+                           "do without a contact; smaller turns are not counted, so the count is a lower bound. No "
+                           "demonstrated basis (declared with the v7.7 count); sens: none")
+STEP5_V77_TURN_S = Param(0.3, "REGLA",
+                         "time between the two headings compared (round(0.3 s x TRACKING_FPS) = 3 frames): one turn "
+                         "event, not a slow curve; declared with the v7.7 count, no demonstrated basis; sens: none")
+STEP5_V77_FREE_M = Param(5.0, "REGLA",
+                         "no player (any team, tracked or extrapolated position) within this distance of the ball at "
+                         "any frame of the turn, so the turn cannot be a touch; declared with the v7.7 count, no "
+                         "demonstrated basis; sens STEP5_V77_FREE_M_SENS")
+STEP5_V77_FREE_M_SENS = Param(3.0, "REGLA", "sensitivity of STEP5_V77_FREE_M (v7.7 3 also counted 3 m)")
 STEP5_V8_FOV_DEG = Param(60.0, "REGLA",
                          "half-angle of the head field of view (v8.0 1): no gaze ground truth, cannot be learned; "
                          "matches the scratch feasibility study; sens STEP5_V8_FOV_GRID")
@@ -1551,7 +1565,7 @@ STEP5_V9_WORLD_SENS = Param("truths and agents' risk axis rebuilt with p_turn (E
                             "REGLA", "sensitivity world of criterion 3; main world = v7.3 truths unchanged")
 
 # ============================================================================================ step 5 v11 (does risk pay?)
-# Pre-registration: outputs/step5_gate.md v11.0 (FROZEN 22-10-2026). Script: scripts/step5_v11_riskpays.py.
+# Pre-registration: outputs/step5_gate.md v11.0 (FROZEN 22-10-2026). Script: pipeline/step5_v11_riskpays.py.
 STEP5_V11_TREAT = Param("T = 1 iff logit P_c < E_pi[logit P] over J_i (pi = D reference, renormalised)", "REGLA",
                         "risky-vs-safe arm anchored on D's own reference (v11.0 1); sens STEP5_V11_TREAT_SENS")
 STEP5_V11_TREAT_SENS = Param(("pi1_mean", "continuous_r"), "REGLA",

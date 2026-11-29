@@ -2359,6 +2359,9 @@ def stage_v3report(n):
     op["V_loss_loc"] = ix.map(wavg_by(pr["loss_iii"], "mV2"))
     op["V_loss_loc_ii"] = ix.map(wavg_by(pr["loss_ii"], "mV2"))
     op["V_loss_loc_v3"] = ix.map(wavg_by(pr["loss_iii"], "mV3"))
+    db = P.STEP4_V10_DEST_BIN.value
+    assert db == NBM and pr["loss_iii"]["comp"].max() == db, "destination bin index"
+    op["V_loss_dest_v3"] = ix.map(pr["loss_iii"][pr["loss_iii"]["comp"] == db].set_index("opt_row")["mV3"])
     op["V_loss_loc_6bin"] = ix.map(wavg_by(pr["loss6_iii"], "mV2"))
     op["loss_x"], op["loss_y"], op["loss_t"] = (ix.map(wavg_by(pr["loss_iii"], c)) for c in ("Lx", "Ly", "Lt"))
     op["p_def_c7"] = ix.map(pr["loss_iii"].groupby("opt_row")["M"].sum())
@@ -2431,7 +2434,8 @@ def stage_v3report(n):
             continue
         bq = Boot(q["match_id"])
         E_ = q["EPV_loss"].to_numpy(float)
-        for nm_new, nm_old, tag in (("V_loss_loc", "V_loss_iii", "iii"), ("V_loss_loc_ii", "V_loss_ii2", "ii")):
+        for nm_new, nm_old, tag in (("V_loss_loc", "V_loss_iii", "iii"), ("V_loss_loc_ii", "V_loss_ii2", "ii"),
+                                    ("V_loss_loc_v3", "V_loss_dest_v3", "iii_v3")):
             a_, o_ = q[nm_new].to_numpy(float), q[nm_old].to_numpy(float)
             t = ci3(bq, lambda i: np.nanmean(np.abs(a_[i] - E_[i]) - np.abs(o_[i] - E_[i])))
             s1, s0 = ci3(bq, lambda i: spearman(a_[i], E_[i])), ci3(bq, lambda i: spearman(o_[i], E_[i]))
