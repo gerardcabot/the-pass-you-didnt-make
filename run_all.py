@@ -212,6 +212,10 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("step5_v8_perception.py", ["--stage", "anim"], outs=[f"{O}/step5_v8_examples/cases.csv"], minutes=2),
             cmd("make_video.py", outs=[f"{O}/figures/video_1min.mp4"], minutes=2),
         ]),
+        ("api", [  # the pooled choice weights behind the API preset "typical" (reads every file the API reads)
+            cmd("typical_priorities.py", outs=[f"{O}/{P.API_LEARNED_PRESETS.value['typical']}.csv",
+                                               f"{C}/{P.API_LEARNED_PRESETS.value['typical']}.json"], minutes=1),
+        ]),
         ("leak", [  # sensitivity of the option P / D to states taken LEAK_LAGS frames before the contact (2 matches)
             cmd("step3v9_leak.py", ["--stage", "p"], outs=[f"{C}/step3v9_leak_states.parquet", f"{C}/step3v9_leak_p.parquet",
                                                          f"{C}/step3v9_leak_p_checks.csv"], minutes=5),

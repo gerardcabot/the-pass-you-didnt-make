@@ -1823,6 +1823,23 @@ API_PRIORITY_SCALE = Param("pooled within-option-set SD over every option set of
                            "s_d is in EPV (= ev for {'ev': 1}): w_d / w_ev = within-set SDs of EV one within-set SD "
                            "of d is worth. Not the SD over all options: that mixes the between-pass spread (EV and "
                            "progression vary mostly with where the ball is) into a scale used only within passes")
+API_LEARNED_PRESETS = Param({"typical": "typical_priorities"}, "LEARNED",
+                            "priority presets whose weights the chain learns: name -> file stem, written by "
+                            "pipeline/typical_priorities.py as <OUTPUT_DIR>/<stem>.csv (weights with CIs) and "
+                            "<OUTPUT_DIR>/cache/<stem>.json (what the API reads; a missing file is an error). 'typical' "
+                            "= the pooled weights of the choice of the passers (every team the same: per-team weights "
+                            "failed the pre-registered rule, football/team_weights_sim_2026-11-29/v2/GATE.md), as "
+                            "ratios to the EV coefficient so that w_ev = 1 and priority_score / ev_cost stay in EPV "
+                            "(the argmax is scale-invariant)")
+API_TYPICAL_DIMENSIONS = Param(("ev", "receiver_pressure", "progression"), "REGLA",
+                               "dimensions of the pooled choice model behind the 'typical' preset (ev, the VALUE one, "
+                               "and the two PREFERENCE dimensions with values); log pi enters as a fourth, free term "
+                               "that is not a priority. Choice model of the team-weights v2 study: conditional logit of "
+                               "the chosen option over the option set (is_option), terms log pi / s_logpi and "
+                               "dim_d / s_d, s_d = API_PRIORITY_SCALE (s_logpi = its own pooled within-set SD over the "
+                               "usable passes), no intercept; usable pass = chosen option in the set, set size >= 2, "
+                               "every term finite. Weight w_d = beta_d / beta_ev; CI = match bootstrap (STEP5_BOOT_B, "
+                               "STEP5_SEED) at STEP5_CI_LEVEL, percentile, the scales held at the run's values")
 API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E00", chosen="#009E73", best="#E69F00",
                             pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
                             label_offset_m=3.0),

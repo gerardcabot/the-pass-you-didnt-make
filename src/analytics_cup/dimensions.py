@@ -15,9 +15,14 @@ not detected. A dimension registered without a function is a placeholder: no col
 Priorities (params.API_PRIORITY_SCALE): weights w_d per dimension; the best option of a pass is the argmax over its
 option set of sum_d w_d z_d, z_d = dim_d / s_d, s_d = pooled within-option-set SD of dim_d over every option set of the
 run. priority_score = s_ev sum_d w_d z_d, so it is in EPV and equals ev under the default priorities {"ev": 1}.
+The preset "typical" is learned by the chain (pipeline/typical_priorities.py, params.API_LEARNED_PRESETS): the pooled
+choice weights of the passers, normalised to w_ev = 1 so that priority_score and ev_cost stay in EPV; it is read from
+the run's cache, never declared.
 """
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal, get_args
 
 import numpy as np
@@ -99,13 +104,35 @@ def add_dimension_columns(table: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def resolve_priorities(priorities: str | Mapping[str, float]) -> dict[str, float]:
-    """Weights per dimension from a preset name (params.API_PRIORITY_PRESETS) or a mapping; zero weights are dropped."""
+def learned_preset(name: str, cache: Path) -> dict[str, float]:
+    """Weights of a preset the chain learns (params.API_LEARNED_PRESETS), read from <cache>/<stem>.json; w_ev must be 1
+    (priority_score and ev_cost are in EPV only then)."""
+    path = cache / f"{P.API_LEARNED_PRESETS.value[name]}.json"
+    if not path.is_file():
+        raise FileNotFoundError(f"priority preset {name!r} is learned by the chain and {path} is missing: run "
+                                f"pipeline/typical_priorities.py (run_all.py) on this run")
+    weights = {str(k): float(v) for k, v in json.loads(path.read_text(encoding="utf-8"))["weights"].items()}
+    v = value_dimension()
+    if weights.get(v) != 1.0:
+        raise ValueError(f"{path}: the weight of {v!r} is {weights.get(v)}, it must be 1 (EPV units)")
+    return weights
+
+
+def resolve_priorities(priorities: str | Mapping[str, float], cache: Path | None = None) -> dict[str, float]:
+    """Weights per dimension from a preset name (params.API_PRIORITY_PRESETS, or params.API_LEARNED_PRESETS, which need
+    the cache folder of the run) or a mapping; zero weights are dropped."""
     presets = P.API_PRIORITY_PRESETS.value
+    learned = P.API_LEARNED_PRESETS.value
     if isinstance(priorities, str):
-        if priorities not in presets:
-            raise ValueError(f"unknown priority preset {priorities!r}; presets: {sorted(presets)}")
-        priorities = presets[priorities]
+        if priorities in learned:
+            if cache is None:
+                raise ValueError(f"priority preset {priorities!r} is learned by the chain: pass the cache folder of "
+                                 f"the run")
+            priorities = learned_preset(priorities, cache)
+        elif priorities in presets:
+            priorities = presets[priorities]
+        else:
+            raise ValueError(f"unknown priority preset {priorities!r}; presets: {sorted(set(presets) | set(learned))}")
     w = {str(k): float(v) for k, v in priorities.items() if float(v) != 0.0}
     if not w:
         raise ValueError("priorities need at least one dimension with a non-zero weight")

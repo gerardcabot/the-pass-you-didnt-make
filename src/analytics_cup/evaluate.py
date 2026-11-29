@@ -87,7 +87,8 @@ def evaluate_pass(match_id: int, event_id: str | None = None, *, frame: int | No
                   opendata: str | Path | None = None) -> pd.DataFrame:
     """Option table of one pass, given its dynamic-event id or a tracking frame inside its player possession.
 
-    priorities: a preset name of params.API_PRIORITY_PRESETS or {dimension: weight}, weights per within-set SD of
+    priorities: a preset name of params.API_PRIORITY_PRESETS / API_LEARNED_PRESETS ('typical') or
+    {dimension: weight}, weights per within-set SD of
     each dimension (params.API_PRIORITY_SCALE); adds priority_score (EPV), is_best_priority (the best option under
     these priorities) and ev_cost (EV of the best option by EV minus EV of that option)."""
     cache = _cache_dir(outputs)
@@ -465,7 +466,7 @@ def _select_event(t: pd.DataFrame, match_id: int, event_id: str | None, frame: i
 
 
 def _finish(sel: pd.DataFrame, priorities: Priorities, opendata: str | Path | None, cache: Path) -> pd.DataFrame:
-    weights = resolve_priorities(priorities)
+    weights = resolve_priorities(priorities, cache)
     scales = _dimension_scales(cache, list(weights)) if needs_scales(weights) else None
     t = sel.reset_index(drop=True).copy()
     roster = _roster(_opendata_dir(opendata), int(t["match_id"].iloc[0]))

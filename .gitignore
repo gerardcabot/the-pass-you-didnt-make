@@ -33,6 +33,7 @@ outputs/*
 !outputs/step5_v74_o3_appetite.csv
 !outputs/step4_v3_L2.csv
 !outputs/step5_ball_fault_summary.csv
+!outputs/typical_priorities.csv
 # the drawn v8 cases and the view-cone GIF the video shows (pipeline/make_video.py, STEP5_V8_VIDEO_CASE_COLUMN)
 !outputs/step5_v8_examples/
 outputs/step5_v8_examples/*
