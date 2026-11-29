@@ -1740,6 +1740,18 @@ FAST_OVERRIDES = Param(dict(V2_N_FOLDS=3, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MA
                                   "iteration caps and bootstrap / replicate counts cut so the chain runs in minutes; README_PROFILE_IDS = two "
                                   "players that have a profile card in the FAST_MATCHES subset (the real ones are not in it)")
 
+RUN_ALL_PREFLIGHT_SHOWN = Param(20, "REGLA",
+                                "run_all.py pre-flight: how many foreign files of a contaminated OUTPUT_DIR / CACHE_DIR are "
+                                "listed before the exit message (the count is always printed); display only")
+RUN_ALL_PREFLIGHT_IGNORED_NAMES = Param(("logs", ".DS_Store", ".gitkeep"), "NUMERIC",
+                                        "run_all.py pre-flight: directory and file names never counted as foreign: run logs "
+                                        "the user redirects into OUTPUT_DIR, the Finder's folder metadata and the empty "
+                                        "placeholder of a copied outputs/ folder")
+RUN_ALL_MTIME_TOLERANCE_S = Param(2.0, "NUMERIC",
+                                  "run_all.py pre-flight: a file counts as older than the oldest current stamp only when its "
+                                  "modification time is more than this many seconds before the command's start (FAT / exFAT "
+                                  "drives store modification times with 2 s resolution)")
+
 
 def fast_mode() -> bool:
     return os.environ.get(FAST_ENV.value) == "1"

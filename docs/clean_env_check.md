@@ -43,6 +43,20 @@ match subset `--fast` linked there; the full opendata folder of `.env` works as 
 Without it, `tests/test_fast_to_api.py` still checks that the `--fast` command graph declares every file the API
 reads and that a `--fast --dry-run` skips only `FAST_SKIP_COMMANDS`.
 
+## Output folder pre-flight
+
+Before any command runs (also with `--dry-run`, not with `--from-cache`), `run_all.py` checks that every file under
+`OUTPUT_DIR` and `CACHE_DIR` is explained by a stamp of the current settings (git HEAD, code diff, `AC_*` switches).
+Several pipeline scripts load an intermediate file (`step3v7_fits.pkl`, `step3v6_features.parquet`, ...) when it already
+exists, so a folder seeded with an older run would make every command "run" on stale inputs. A file is foreign when no
+stamp of the current settings exists (a fresh run into a non-empty folder) or when it is older than the start of the
+oldest such stamp's command. Git-tracked files, the stamps folder, `logs/`, `POSE_DIR`, `outputs/fast/` (real run) and
+`outputs/fast/opendata` (`--fast`) are never foreign. On detection the run prints the count and the first
+`RUN_ALL_PREFLIGHT_SHOWN` files and exits; use an empty `OUTPUT_DIR` / `CACHE_DIR`, or pass `--allow-foreign-files`
+to run anyway. A copy that does not keep modification times (`cp` without `-p`) looks new and is not detected. A new
+commit or an uncommitted edit of the code changes the settings, so re-running in the folder of an earlier run needs the
+same choice.
+
 Without git-lfs the downloaded tracking files replace their pointer files inside the opendata clone, so
 `git status` there lists the 20 `*_tracking_extrapolated.jsonl` as modified. That is expected: the content is the
 LFS object of commit `4340d27`, verified by SHA-256.

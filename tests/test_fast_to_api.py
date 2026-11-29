@@ -37,7 +37,7 @@ def planned(stdout: str) -> list[str]:
 
 
 def test_a_full_run_plans_every_command() -> None:
-    r = subprocess.run([sys.executable, str(run_all.ROOT / "run_all.py"), "--dry-run"], capture_output=True, text=True,
+    r = subprocess.run([sys.executable, str(run_all.ROOT / "run_all.py"), "--dry-run", "--allow-foreign-files"], capture_output=True, text=True,
                        cwd=run_all.ROOT, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     assert r.returncode == 0, r.stderr
     lines = planned(r.stdout)

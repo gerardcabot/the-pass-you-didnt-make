@@ -7,6 +7,7 @@
     python run_all.py --stages s3 --matches 5        # quick mode (only where a script supports it, see below)
     python run_all.py --fast                         # whole chain on FAST_MATCHES with cut folds / iterations
                                                      # (params.py FAST_*), written to outputs/fast/; not results
+    python run_all.py --allow-foreign-files          # run although OUTPUT_DIR / CACHE_DIR hold files no stamp explains
 
 Data paths come from .env / environment variables (see .env.example and data/README.md).
 
@@ -24,6 +25,16 @@ git HEAD). A command is up to date only when its stamp exists, its declared outp
 earlier command of STAGES, which is a topological order of the producer graph) has a newer stamp. So a clean clone or an
 empty cache runs everything (git-tracked outputs carry no stamp and are regenerated), and re-running an upstream command
 re-runs everything downstream of it. --force ignores the stamps of the selected stages.
+
+Pre-flight (every mode except --from-cache, also --dry-run). Several scripts load an intermediate file when it exists
+instead of recomputing it, so a folder seeded with an older run makes every command "run" on stale inputs. Before any
+command runs, every file under OUTPUT_DIR and CACHE_DIR must be accounted for by a stamp of the current settings: it is
+foreign when no stamp of the current settings exists (a fresh run into a non-empty folder) or when it is older than the
+start of the oldest such stamp's command (minus RUN_ALL_MTIME_TOLERANCE_S). Never foreign: git-tracked files, the stamps
+folder, logs/ (RUN_ALL_PREFLIGHT_IGNORED_NAMES), POSE_DIR, outputs/fast/ in a real run and outputs/fast/opendata in
+--fast. Foreign files are listed (count + the first RUN_ALL_PREFLIGHT_SHOWN) and the run exits; use an empty OUTPUT_DIR
+(and CACHE_DIR), or pass --allow-foreign-files to accept them. A copy that does not keep modification times (cp without
+-p) looks new and is not detected.
 
 --matches N: only the step-3 v7 fit supports a debug subset (--debug-matches N, written to the debug folder so the final
 cache is not overwritten); other commands are skipped with a note.
@@ -334,11 +345,12 @@ def stamp_path(c: Cmd, fast: bool = False, settings: Settings | None = None) -> 
     return resolve(f"{C}/{STAMP_SUBDIR}/{stamp_key(c, settings or current_settings())}.json", fast)
 
 
-def write_stamp(c: Cmd, fast: bool = False, settings: Settings | None = None) -> None:
+def write_stamp(c: Cmd, fast: bool = False, settings: Settings | None = None, started: float | None = None) -> None:
     settings = settings or current_settings()
     sp = stamp_path(c, fast, settings)
     sp.parent.mkdir(parents=True, exist_ok=True)
-    sp.write_text(json.dumps({"command": label(c), "finished": time.strftime("%Y-%m-%d %H:%M:%S"),
+    sp.write_text(json.dumps({"command": label(c), "started": time.time() if started is None else started,
+                              "finished": time.strftime("%Y-%m-%d %H:%M:%S"),
                               "git_head": settings.get("git_head", ""), "fast": fast, "settings": settings}, indent=1),
                   encoding="utf-8")
 
@@ -355,6 +367,84 @@ def is_done(c: Cmd, upstream: list[Cmd], fast: bool = False, settings: Settings 
                for u in upstream)
 
 
+def stamp_start(sp: Path) -> float:
+    try:
+        return float(json.loads(sp.read_text(encoding="utf-8"))["started"])
+    except (ValueError, KeyError):
+        return sp.stat().st_mtime
+
+
+def oldest_stamp_start(stages: list[tuple[str, list[Cmd]]], fast: bool, settings: Settings) -> float | None:
+    """Start time of the earliest command that has a stamp under these settings (None: no such stamp)."""
+    paths = [stamp_path(c, fast, settings) for _, cmds in stages for c in cmds]
+    starts = [stamp_start(sp) for sp in paths if sp.exists()]
+    return min(starts) if starts else None
+
+
+def scan_roots(fast: bool) -> list[Path]:
+    from analytics_cup import config
+    if fast:
+        return [FAST_OUT]
+    roots = [config.OUTPUT_DIR.resolve(), config.CACHE_DIR.resolve()]
+    return [r for r in dict.fromkeys(roots) if not any(o != r and r.is_relative_to(o) for o in roots)]
+
+
+def preflight_skipped_dirs(fast: bool) -> set[Path]:
+    from analytics_cup import config
+    skip = [resolve(f"{C}/{STAMP_SUBDIR}", fast), FAST_OUT / "opendata" if fast else FAST_OUT,
+            config.OUTPUT_DIR / P.FAST_OUTPUT_SUBDIR.value]
+    if config.POSE_DIR is not None:
+        skip.append(config.POSE_DIR)
+    return {p.resolve() for p in skip}
+
+
+def tracked_files() -> set[Path]:
+    return {(ROOT / f).resolve() for f in git("ls-files", "-z").split("\0") if f}
+
+
+def foreign_files(roots: list[Path], skip: set[Path], tracked: set[Path], oldest_start: float | None) -> list[Path]:
+    """Files under roots (minus skipped directories, ignored names and tracked files) that no stamp of the current
+    settings explains: all of them when oldest_start is None, else those last modified before oldest_start."""
+    ignored = P.RUN_ALL_PREFLIGHT_IGNORED_NAMES.value
+    cutoff = None if oldest_start is None else oldest_start - P.RUN_ALL_MTIME_TOLERANCE_S.value
+    found: list[Path] = []
+    for root in roots:
+        for d, dirs, files in os.walk(root, followlinks=True):
+            dirs[:] = sorted(n for n in dirs if n not in ignored and (Path(d) / n).resolve() not in skip)
+            for n in sorted(files):
+                f = Path(d) / n
+                if n in ignored or f.resolve() in tracked:
+                    continue
+                try:
+                    mtime = f.stat().st_mtime
+                except OSError:
+                    continue
+                if cutoff is None or mtime < cutoff:
+                    found.append(f)
+    return found
+
+
+def check_foreign_files(stages: list[tuple[str, list[Cmd]]], fast: bool, settings: Settings, allow: bool) -> None:
+    oldest = oldest_stamp_start(stages, fast, settings)
+    roots = scan_roots(fast)
+    found = foreign_files(roots, preflight_skipped_dirs(fast), tracked_files(), oldest)
+    if not found:
+        return
+    why = ("no stamp of the current settings exists (a fresh run into a non-empty folder)" if oldest is None else
+           f"they are older than the oldest current stamp's command (started {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(oldest))})")
+    shown = P.RUN_ALL_PREFLIGHT_SHOWN.value
+    lines = [f"{len(found)} file(s) under {', '.join(str(r) for r in roots)} are not accounted for by a stamp of the "
+             f"current settings: {why}.",
+             "Scripts load an intermediate file that already exists instead of recomputing it, so the results would mix runs.",
+             *[f"   {f}" for f in found[:shown]]]
+    if len(found) > shown:
+        lines.append(f"   ... and {len(found) - shown} more")
+    if allow:
+        print("\n".join(lines) + "\nContinuing: --allow-foreign-files.")
+        return
+    sys.exit("\n".join(lines) + "\nUse an empty OUTPUT_DIR and CACHE_DIR (or pass --allow-foreign-files to accept these files).")
+
+
 def module_name(c: Cmd) -> str:
     return Path(c["script"]).stem
 
@@ -366,6 +456,8 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true", help="print the plan and exit")
     ap.add_argument("--from-cache", action="store_true", help="run nothing: report outputs and import-check every script")
     ap.add_argument("--matches", type=int, default=0, help="quick mode on the first N matches where supported (step 3 fit)")
+    ap.add_argument("--allow-foreign-files", action="store_true",
+                    help="run although OUTPUT_DIR / CACHE_DIR hold files that no stamp of the current settings explains")
     ap.add_argument("--fast", action="store_true", help="whole chain on FAST_MATCHES with FAST_OVERRIDES into outputs/fast/ "
                                                         "(proves the code runs; not results)")
     a = ap.parse_args()
@@ -383,6 +475,8 @@ def main() -> None:
         os.environ["POSE_DERIVED_DIR"] = env["POSE_DERIVED_DIR"]
         stages = build_stages(P.FAST_OVERRIDES.value["V2_N_FOLDS"])
         print(f"FAST MODE (not results): matches {P.FAST_MATCHES.value}, outputs in {FAST_OUT}")
+    if not a.from_cache:
+        check_foreign_files(stages, a.fast, settings, a.allow_foreign_files)
     t_start = time.time()
     total, n_run, n_skip, fails = 0.0, 0, 0, []
     done: list[Cmd] = []
@@ -439,7 +533,7 @@ def main() -> None:
             miss = [p for p in c["outs"] if not resolve(p, a.fast).exists()]
             if miss:
                 sys.exit(f"command finished but declared outputs are missing: {miss}")
-            write_stamp(c, a.fast, settings)
+            write_stamp(c, a.fast, settings, t0)
     print(f"\n{n_run} to run, {n_skip} skipped" + (f"; ran {total / 60:.1f} min" if n_run and not a.dry_run else "")
           + (f"; wall {(time.time() - t_start) / 60:.1f} min" if a.fast and not a.dry_run else ""))
     if fails:
