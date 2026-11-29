@@ -99,7 +99,7 @@ uv venv --python 3.11 .venv && uv pip install -e ".[test]"
 .venv/bin/python data/download.py      # pinned data, .env
 .venv/bin/python -m pytest tests
 .venv/bin/python run_all.py --fast     # 4 matches
-.venv/bin/python run_all.py            # final chain, ~14-15 h on one CPU (--dry-run: per stage)
+.venv/bin/python run_all.py            # final chain, ~3.5 h on a laptop, OMP_NUM_THREADS=3
 ```
 `--fast` cuts folds, iterations and replicates (`FAST_*`) to prove the code runs: its numbers are not results.
 Constants: `src/analytics_cup/params.py`. Licence: MIT (code); cite SkillCorner for the data.
