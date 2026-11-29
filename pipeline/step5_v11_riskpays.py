@@ -14,27 +14,25 @@ Pre-registration: outputs/step5_gate.md v11.0 (FROZEN 22-10-2026). Constants STE
   Inference: match bootstrap through per-match sufficient statistics (paired across every configuration), percentile
   CI + BCa (leave-one-match-out jackknife). Power: MDE = (z_CL + z_power) SD_boot(delta).
 Usage
-  python archive/step5_v11_riskpays.py                     full run (B = STEP5_BOOT_B), outputs outputs/step5_v11_*
-  python archive/step5_v11_riskpays.py --matches 3 --B 50  pretest (timing / plumbing only; tag _pretest)
+  python pipeline/step5_v11_riskpays.py                     full run (B = STEP5_BOOT_B), outputs <OUTPUT_DIR>/step5_v11_*
+  python pipeline/step5_v11_riskpays.py --matches 3 --B 50  pretest (timing / plumbing only; tag _pretest)
+Reads the final chain: the battery inputs (step5_v7_battery.load, so the reference pi is pi' under PI_CTX), the step 4
+ALT files of both windows (altfit --altw main and sens) and step5_v74_constants.csv (the O1 reproduction check).
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import argparse
-import sys
 import time
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "pipeline"))
-from analytics_cup import params as P  # noqa: E402
-import step5_v7_battery as BT  # noqa: E402  (load, clogit, pooled_sd: the v7 machinery, unchanged)
-from step5_v7_options import softmax_m  # noqa: E402
+from analytics_cup import params as P
+from analytics_cup.config import OUTPUT_DIR
+import step5_v7_battery as BT  # load, clogit, pooled_sd: the v7 machinery, unchanged
+from step5_v7_options import softmax_m
 
-CACHE, OUT = ROOT / "outputs" / "cache", ROOT / "outputs"
+CACHE, OUT = OUTPUT_DIR / "cache", OUTPUT_DIR
 KEYS = ["match_id", "event_id"]
 KP = KEYS + ["player_id"]
 T0 = time.perf_counter()
@@ -92,7 +90,8 @@ def outcomes(d):
     assert (pp[KEYS].to_numpy() == ps[KEYS].to_numpy()).all(), "pass order mismatch"
     nx = pd.read_parquet(CACHE / "step3v5_next_possession.parquet",
                          columns=KEYS + ["n1_player", "n1_frame", "n1_same_team"])
-    ar = pd.read_parquet(CACHE / "step4_alt_real_W30.parquet", columns=KEYS + ["frame", "player_id", "y"])
+    ar = pd.read_parquet(CACHE / f"step4_alt_real_W{P.STEP4_ALT_W_SENS.value}.parquet",
+                         columns=KEYS + ["frame", "player_id", "y"])
     at = pd.read_parquet(CACHE / "step4_alt_targets.parquet",
                          columns=["match_id", "frame", "player_id", "y_5", "y_30", "g_30"])
     ar_ = ar.merge(at, on=["match_id", "frame", "player_id"], how="left", validate="one_to_one")
@@ -403,7 +402,7 @@ def main(nmatch, B, tag):
     const = [{"name": n_, "tag": getattr(P, n_).tag, "value": getattr(P, n_).value, "why": getattr(P, n_).why}
              for n_ in dir(P) if n_.startswith("STEP5_V11_")] + learned
     pd.DataFrame(const).to_csv(OUT / f"step5_v11_constants{sfx}.csv", index=False)
-    log(f"wrote outputs/step5_v11_*{sfx}.csv; B = {B}, matches = {nm_}")
+    log(f"wrote {OUT}/step5_v11_*{sfx}.csv; B = {B}, matches = {nm_}")
     if not tag:
         log("verdict:\n" + pd.DataFrame(verdict).to_string(index=False))
         log("combined verdict (v11.1):\n" + comb[["config", "weights", "verdict", "reason"]].to_string(index=False))

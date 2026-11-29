@@ -18,6 +18,11 @@ from analytics_cup.loaders import (load_events, load_match, load_phases,  # noqa
 EPV_COLS = ["possession_epv_for_start", "possession_epv_total", "pass_epv_total"]
 
 
+def n_true(s: pd.Series) -> int:
+    """Count of True in a flag column that may be object dtype with missing values (missing = False)."""
+    return int(s.eq(True).sum())
+
+
 def check(mid: int) -> tuple[dict, pd.DataFrame]:
     m, ev, ph = load_match(mid), load_events(mid), load_phases(mid)
     frames, pl = load_tracking(mid)
@@ -42,7 +47,7 @@ def check(mid: int) -> tuple[dict, pd.DataFrame]:
         "n_pass_unsuccessful": int((passes["pass_outcome"] == "unsuccessful").sum()),
         "n_pass_offside": int((passes["pass_outcome"] == "offside").sum()),
         "n_passing_option": int((ev["event_type"] == "passing_option").sum()),
-        "n_possession_fully_extrapolated": int(pp["fully_extrapolated"].fillna(False).astype(bool).sum()),
+        "n_possession_fully_extrapolated": n_true(pp["fully_extrapolated"]),
         "n_player_rows": len(pl),
     }
     for c in EPV_COLS:

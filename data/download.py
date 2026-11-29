@@ -5,7 +5,8 @@
     python data/download.py --opendata <dir> --pose <dir>
 
 1. SkillCorner opendata: git clone DATA_OPENDATA_URL into --opendata (default data/opendata), checkout
-   DATA_OPENDATA_COMMIT, `git lfs pull` when tracking files are still LFS pointers (needs git-lfs).
+   DATA_OPENDATA_COMMIT, `git lfs pull` when tracking files are still LFS pointers; without git-lfs each pointer is
+   replaced by its object from DATA_OPENDATA_MEDIA_URL, checked against the size and SHA-256 of the pointer.
 2. Body pose: every file of DATA_POSE_FILES from DATA_POSE_URL at DATA_POSE_REVISION into --pose (default data/pose);
    a file is kept when its size and SHA-256 match, otherwise downloaded to <name>.part, verified, then renamed.
    Network errors are retried and an interrupted .part file is resumed (DATA_DOWNLOAD_RETRIES / _TIMEOUT_S).
@@ -72,16 +73,45 @@ def fetch_opendata(clone: Path, dry: bool) -> Path:
         else:
             print(f"opendata at {commit}: ok")
         pointers = lfs_pointers(clone / "data")
-        if pointers:
+        if pointers and not has_git_lfs():
+            print(f"git-lfs is not installed: download {len(pointers)} LFS tracking files over HTTPS")
+            if not dry:
+                fetch_lfs_http(clone, pointers)
+        elif pointers:
             print(f"git lfs pull ({len(pointers)} tracking files are LFS pointers)")
             if not dry:
-                if subprocess.run(["git", "lfs", "version"], capture_output=True).returncode != 0:
-                    sys.exit("git-lfs is not installed (macOS: brew install git-lfs; then git lfs install)")
                 git("lfs", "pull", cwd=clone)
-                left = lfs_pointers(clone / "data")
-                if left:
-                    sys.exit(f"still LFS pointers after git lfs pull: {[f.name for f in left]}")
+        if pointers and not dry:
+            left = lfs_pointers(clone / "data")
+            if left:
+                sys.exit(f"still LFS pointers after the download: {[f.name for f in left]}")
     return clone / "data"
+
+
+def has_git_lfs() -> bool:
+    return subprocess.run(["git", "lfs", "version"], capture_output=True).returncode == 0
+
+
+def lfs_pointer(path: Path) -> tuple[int, str]:
+    """(size, SHA-256) recorded in a Git LFS pointer file."""
+    fields = dict(line.split(" ", 1) for line in path.read_text(encoding="utf-8").splitlines() if " " in line)
+    return int(fields["size"]), fields["oid"].removeprefix("sha256:")
+
+
+def fetch_lfs_http(clone: Path, pointers: list[Path]) -> None:
+    """Replace every pointer file by its object from DATA_OPENDATA_MEDIA_URL at DATA_OPENDATA_COMMIT, verified
+    against the size and SHA-256 of the pointer."""
+    for f in pointers:
+        size, digest = lfs_pointer(f)
+        url = P.DATA_OPENDATA_MEDIA_URL.value.format(commit=P.DATA_OPENDATA_COMMIT.value,
+                                                     path=f.relative_to(clone).as_posix())
+        print(f"download {url} ({size / 1e6:.0f} MB)")
+        part = f.with_name(f.name + ".part")
+        got = download_resumable(url, part, size)
+        if got != (size, digest):
+            part.unlink()
+            sys.exit(f"{f.name}: size / SHA-256 {got} differ from the LFS pointer {(size, digest)}")
+        part.replace(f)
 
 
 def fetch_pose(pose_dir: Path, dry: bool) -> Path:

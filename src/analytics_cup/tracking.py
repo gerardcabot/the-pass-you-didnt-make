@@ -70,6 +70,25 @@ def tracking_arrays(match_id: int) -> TrackingArrays:
         xy=xy, detected=det, attack_sign=attack_signs(match))
 
 
+def coordinate_step(values: np.ndarray) -> float:
+    """Quantisation step of tracking coordinates (params TRACKING_COORD_STEP): the smallest gap between distinct
+    finite values. Raises ValueError unless every value is a multiple of the step within the rounding bound of the
+    parse (each value and the step carry at most one and two units in the last place of the largest |value|), and
+    unless that bound can reject values off the grid: it must be below 1/4, the mean of |v/step - k| for values
+    uniform between grid points."""
+    v = np.unique(np.asarray(values, float)[np.isfinite(values)])
+    if len(v) < 2:
+        raise ValueError(f"a coordinate step needs at least two distinct finite values, got {len(v)}")
+    step = float(np.diff(v).min())
+    k = np.round(v / step)
+    vmax = float(np.abs(v).max())
+    bound = (0.5 + 2.0 * float(np.abs(k).max())) * float(np.spacing(vmax)) / step
+    resid = float(np.abs(v / step - k).max())
+    if not resid <= bound < 0.25:
+        raise ValueError(f"coordinates are not on a grid of step {step:.6g}: max |v/step - k| {resid:.3g} > {bound:.3g}")
+    return step
+
+
 def continuous_runs(valid: np.ndarray) -> list[tuple[int, int]]:
     """[start, end) index pairs of the maximal runs where `valid` is True."""
     d = np.diff(np.concatenate(([0], valid.astype(np.int8), [0])))

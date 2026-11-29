@@ -30,11 +30,57 @@ TAGS = ("LEARNED", "REGLA", "GEOMETRY", "TABLE_ONLY", "NUMERIC")
 # ============================================================================================ geometry
 TRACKING_FPS = Param(10, "GEOMETRY", "SkillCorner broadcast tracking is 10 fps (also in config.TRACKING_FPS)")
 PITCH_THIRD_FRACTION = Param(1 / 3, "GEOMETRY", "pitch thirds are L/3 of each match's real pitch_length")
+TRACKING_COORD_STEP = Param(None, "LEARNED",
+                            "quantisation step of the tracking coordinates (SkillCorner writes 2 decimals: 0.01 m), "
+                            "learned per match by tracking.coordinate_step = smallest gap between distinct ball "
+                            "coordinates; check (raises): every coordinate is a multiple of the step within the float64 "
+                            "rounding bound of the parse. Used by block D: an incoming velocity whose implied displacement "
+                            "over the filter window is below step / 2 is set to 0 and its direction is undefined (th_in "
+                            "NaN, the existing missing-direction path; step3v5_frame.incoming_velocity). 11-19 inputs: "
+                            "step 0.01 m on all 20 matches, 1 pass affected (1996436 8_681: the ball stops at the last "
+                            "window frame, filter output 1.6e-15 m/s on v1.0, 1.1e-16 on 11-19, whose angle moved f by "
+                            "up to 0.37); the smallest other speed is 0.05 m/s = one step over the window")
 
 
 def third_x(pitch_length: float) -> float:
     """|x| of the boundary between the middle third and the other thirds (coordinates centred on the pitch)."""
     return pitch_length * PITCH_THIRD_FRACTION.value / 2
+
+
+# ============================================================================================ model selection (all steps)
+SELECTION_ENV = Param("AC_SELECTION_RULE", "NUMERIC", "environment variable that selects SELECTION_RULE for a "
+                                                      "sensitivity run (READY_robust_selection.md); unset = the value below")
+SELECTION_RULES = Param(("one_se", "argmin"), "NUMERIC", "accepted values of SELECTION_RULE (checked at import)")
+SELECTION_RULE = Param(os.environ.get(SELECTION_ENV.value, "one_se"), "REGLA",
+                       "rule of every grid selection scored by inner cross-validation in the final chain (step 4 "
+                       "kernel / HGB / zone / press radius, motion HGB, step 3 v9 turn-model order, orientation "
+                       "config): 'one_se' = the simplest candidate (SELECTION_SIMPLER) whose mean CV loss exceeds the "
+                       "best candidate's by at most one standard error of their PAIRED per-fold difference "
+                       "(analytics_cup.selection.select; folds = whole matches or time blocks, scored by every "
+                       "candidate, so the fold difficulty shared by all candidates cancels; one-SE rule of Hastie, "
+                       "Tibshirani & Friedman 2009 ESL 2nd ed. sec. 7.10 and Breiman et al. 1984 CART sec. 3.4.3). With "
+                       "fewer than three folds (step 3 v9: two pose matches) the paired SE has < 2 degrees of freedom "
+                       "and the argmin is kept. Adopted 19-11-2026 after the 11-19 from-raw run: plain argmin flipped "
+                       "between candidates 0.01-0.3% apart under 1-ulp BLAS noise (v3fit fold 3 radius 5 -> 2, motion "
+                       "fold 2 d_perp leaves 15 -> 7). 'argmin' = v1.0 (sensitivity)")
+if SELECTION_RULE.value not in SELECTION_RULES.value:
+    raise ValueError(f"{SELECTION_ENV.value}={SELECTION_RULE.value!r} is not one of {SELECTION_RULES.value}")
+SELECTION_SIMPLER = Param(dict(
+    hgb=(("max_leaf_nodes", "smaller"), ("min_samples_leaf", "larger")),
+    kernel_h=((None, "larger"),),
+    zone_grid=((0, "smaller"),),
+    zone_smooth_h=((None, "larger"),),
+    press_r=((None, "smaller"),),
+    turn_speed_bins=((None, "smaller"),),
+    orient=((2, "smaller"), (1, ("attack", "ball")))), "REGLA",
+    "simplicity order of each grid, compared lexicographically, ties broken by the lower CV loss; (key, direction): key "
+    "None = the candidate itself, a name = dict field, an int = tuple position; direction 'smaller' / 'larger' = which "
+    "value is simpler, a tuple = values from simplest to most complex. hgb: fewer leaves, then larger leaves (more "
+    "regularisation); kernel_h / zone_smooth_h: wider smoothing; zone_grid: fewer cells (nx = 2 ny on every candidate); "
+    "press_r: smaller radius, because as r -> 0 press_n_r and n_def_cone_r are 0 on every state and the model reduces "
+    "to the nested one without them (share of zeros by radius in READY_robust_selection.md); turn_speed_bins: fewer "
+    "speed bins (k = 0 is the speed-free model); orient: fewer leaves, then the attack frame (2 fewer features than "
+    "the ball frame); the history window W has no complexity order (one feature either way), so it is not ordered")
 
 
 # ============================================================================================ step 1
@@ -600,9 +646,12 @@ STEP4_HGB_DEFAULT = Param(dict(max_leaf_nodes=15, min_samples_leaf=20), "REGLA",
                           "hyper-parameters used only while the bandwidth and the A2 window are being chosen (two-stage "
                           "inner CV, declared CV design)")
 STEP4_HGB_LR = Param(0.1, "REGLA", "learning rate; with early stopping it trades speed for resolution only")
-STEP4_HGB_MAX_ITER = Param(1000, "NUMERIC", "boosting-iteration cap; the number of iterations is LEARNED by early stopping")
+STEP4_HGB_MAX_ITER = Param(1000, "NUMERIC", "boosting-iteration cap; the number of iterations is LEARNED by early stopping. "
+                                            "Check (step4_value.check_stopped raises): every early stop of the final-chain "
+                                            "fits happens before the cap (11-19 run: V / V3 / alt / A2 stop at 45-169)")
 STEP4_HGB_ES = Param(dict(validation_fraction=0.1, n_iter_no_change=30), "NUMERIC",
-                     "early-stopping split and patience (row-wise split inside the training set: declared)")
+                     "early-stopping split and patience (row-wise split inside the training set: declared); the motion "
+                     "HGB uses held-out inner folds instead (STEP4_MOTION_ITERATIONS, STEP4_MOTION_ES_PATIENCE)")
 STEP4_ZONE_GRIDS = Param(((4, 2), (6, 3), (8, 4), (10, 5), (12, 6), (16, 8), (20, 10), (26, 13)), "REGLA",
                          "(nx over the length, ny over |y|) zone-grid candidates; resolution LEARNED by inner CV")
 STEP4_ZONE_SMOOTH_H = Param((1.5, 2.5, 4.0, 6.0, 9.0, 14.0), "REGLA",
@@ -655,6 +704,30 @@ STEP4_MOTION_T_MAX = Param("max dest_T over all step 3 options", "REGLA",
                            "training horizon restricted to the support of the hypothetical T (data-derived bound)")
 STEP4_MOTION_HGB_GRID = Param(dict(max_leaf_nodes=(7, 15, 31), min_samples_leaf=(100,)), "REGLA",
                               "motion HGB grid (inner CV); first grid (15, 31, 63) put 3 of 4 targets at the lower edge on fold 0, so shifted down")
+STEP4_MOTION_ITERATIONS = Param("mean held-out inner-CV curve", "REGLA",
+                                 "number of boosting iterations of the motion HGB, adopted 19-11-2026: each inner-CV "
+                                 "fit is scored at every iteration on its held-out inner fold (whole matches, "
+                                 "step4_value.inner_cv_curves; folds that stop early are continued to the longest fit); each "
+                                 "grid point takes the iteration count with the lowest fold-weighted mean held-out MSE "
+                                 "(early stopping decided out of match) and is scored nested (each fold at the count the "
+                                 "other folds chose, step4_value.nested_curve_score), which also feeds the HGB-vs-OLS "
+                                 "choice; the grid point is chosen by SELECTION_RULE, the final fit uses that count "
+                                 "without early stopping. v1.0 stopped on a row-wise 10% split: rows of one pass share its geometry, so "
+                                 "the split leaks (validation MSE 0.87-1.14 vs out-of-match 2.1-3.0, fold 2, 15 leaves) "
+                                 "and never stopped before the 1000 cap (19 of 20 final fits at the cap, 11-19 run); "
+                                 "letting it decide (cap 20000) stops at 1229-3999 iterations and RAISES the out-of-match "
+                                 "MSE (ve_perp +1.7%, d_perp +0.5%) while the out-of-match optimum lies at 648-1723 "
+                                 "(READY_robust_selection.md)")
+STEP4_MOTION_ES_PATIENCE = Param(1000, "NUMERIC",
+                                 "iterations an inner-CV motion fit runs past its best held-out score before it stops "
+                                 "(only shortens the fits). Check (step4_value.pick_motion raises): every mean curve is "
+                                 "observed this many iterations past its minimum; 500 left a mean curve still falling at "
+                                 "the shortest fit once (7 leaves, d_perp fold 2, ulp-perturbed inputs)")
+STEP4_MOTION_HGB_MAX_ITER = Param(10000, "NUMERIC",
+                                  "boosting-iteration cap of the motion HGB; the iterations are chosen on the held-out "
+                                  "curves (STEP4_MOTION_ITERATIONS). Check (step4_value.check_stopped raises): every "
+                                  "inner fit stops before the cap. 10000 = 2.5 x the latest stop measured even with the "
+                                  "leaky row-wise split (3999)")
 STEP4_MOTION_CHOICE = Param("per target and fold: HGB vs per-role parametric OLS, lower inner-CV MSE", "REGLA",
                             "model-class choice rule (pre-registered)")
 STEP4_MOTION_PARAM_BASIS = Param("d: T, T^2, v_par T, v_perp T, T log1p(d_dest), T log1p(d_path), T lofted, T rank; "
@@ -755,6 +828,78 @@ STEP5_V2_CASE_STRATA = Param((("decision high", 4), ("decision low", 4), ("ahoga
                              "REGLA", "G4 review cases per stratum (15)")
 STEP5_V2_CASE_TAIL = Param(0.10, "TABLE_ONLY", "decision high / low cases are drawn from the top / bottom decile of D")
 STEP5_V2_CASE_SEED = Param(20261019, "REGLA", "seed of the G4 case draw (= STEP5_SEED)")
+
+# ---------------------------------------------------------------------------------------- pi' (receiver context, 28-11)
+PI_CTX_ENV = Param("AC_PI_CTX", "NUMERIC", "environment variable that sets PI_CTX for a sensitivity run ('1' = pi', '0' "
+                                           "= block-D pi as in v1.0); unset = the value below")
+PI_CTX_VALUES = Param(("0", "1"), "NUMERIC", "accepted values of PI_CTX_ENV (checked at import)")
+_PI_CTX_SETTING = os.environ.get(PI_CTX_ENV.value, "1")
+if _PI_CTX_SETTING not in PI_CTX_VALUES.value:
+    raise ValueError(f"{PI_CTX_ENV.value}={_PI_CTX_SETTING!r} is not one of {PI_CTX_VALUES.value}")
+PI_CTX = Param(_PI_CTX_SETTING == "1", "REGLA",
+               "reference pi of D = pi' (block D + restricted cubic spline of receiver pressure D1a, step5_gate.py "
+               "--stage pictx, column PI_CTX_COL) instead of block D alone (STEP5_V2_CHOICE_COL), in step5_gate "
+               "--stage final and step5_v9_turn --stage ev, so the battery, profiles, figures and evaluate_possession "
+               "read it through their pi column. Adopted 28-11-2026 by the pre-registered pi' stage-2 gate "
+               "(football/pi_receiver_context_2026-11-28/stage2/GATE.md, outside the repo): nested out-of-match choice "
+               "LL over M +0.040 [0.032, 0.048] (dev, 15 matches), holdout +0.031 [0.019, 0.045] (REPLICATED); battery "
+               "recovery under pi' agents not worse; V4 period reliability 0.524 -> 0.578 (paired +0.054 [0.011, "
+               "0.126]). A normative choice of reference: D credits a choice only beyond what a typical passer does "
+               "given the receiver's pressure; it does not change that D punishes cautious passers. Sensitivity: "
+               "AC_PI_CTX=0 (the v1.0 pi)")
+PI_CTX_STATES = Param("ii2", "REGLA",
+                      "hypothetical success state whose nn_def_d (distance from the option's destination dest_x_v2 / "
+                      "dest_y_v2 to the nearest defender, receiver at the destination) gives D1a: 'ii2' = players "
+                      "advanced at constant velocity for dest_T_v2 (step4_value --stage v2, hypo3), the builder the gate "
+                      "was run with (11-19 run outputs, same K = 7 spline and LOFO machinery): Spearman 0.9992 with the "
+                      "pretest's D1a, median |diff| 0.03 m; paired dLL (ii2 - pretest D1a) dev -0.0001 [-0.0004, "
+                      "+0.0002], holdout -0.0003 [-0.0009, +0.0003]. Sensitivity 'iii' = learned motion "
+                      "(step4_v3_states_succ_iii): defenders end closer (median 4.2 m vs 6.6 m), dLL over block D dev "
+                      "+0.057 [0.046, 0.068], holdout +0.047 [0.031, 0.066], paired over ii2 +0.017 [0.014, 0.021]; "
+                      "not adopted because the battery and reliability criteria of the gate were not run with it")
+PI_CTX_STATE_FILES = Param({"ii2": "step4_hyp_ii2_succ.parquet", "iii": "step4_v3_states_succ_iii_f*.parquet"},
+                           "REGLA", "cache files of PI_CTX_STATES: ii2 keyed by (match_id, event_id, player_id); iii "
+                                    "per fold, keyed by opt_row = row of step4_hyp3_options.parquet")
+PI_CTX_FLOOR_M = Param(0.1, "REGLA",
+                       "floor (m) of nn_def_d in D1a = -log(max(nn_def_d, floor)): the floor block D applies to passer "
+                       "pressure (step3v2 pass_features, log(max(dn, 0.1))); 29 of 155 750 ii2 options are below it. "
+                       "Sensitivity no floor (stage-1 S2, linear D1a): dLL dev +0.0177 vs +0.0178, holdout +0.0151 vs "
+                       "+0.0150")
+PI_CTX_KNOT_Q = Param({3: (0.10, 0.50, 0.90), 4: (0.05, 0.35, 0.65, 0.95), 5: (0.05, 0.275, 0.50, 0.725, 0.95),
+                       6: (0.05, 0.23, 0.41, 0.59, 0.77, 0.95), 7: (0.025, 0.1833, 0.3417, 0.50, 0.6583, 0.8167, 0.975)},
+                      "REGLA", "knot positions of the D1a restricted cubic spline (linear beyond the boundary knots, K "
+                               "knots -> K - 1 columns, step3v4 ns_basis): Harrell's quantiles for K knots (Regression "
+                               "Modeling Strategies, 2nd ed., table 2.3) of D1a over the chosen options of each fit's "
+                               "training rows; every column standardised by mean / SD over those options")
+PI_CTX_KNOTS = Param(7, "LEARNED",
+                     "knot count, LEARNED by the stage-2 pretest and frozen 28-11-2026 like the other run-time "
+                     "selections: argmax of the mean out-of-match choice LL over M, leave-one-fold-out over the pipeline "
+                     "folds on the 15 dev matches (holdout untouched), candidates K = 3-7 at PI_CTX_KNOT_Q plus K = 10 at "
+                     "V4_AVAIL_KNOT_QUANTILES, ties -> fewer knots; K = 7 in every nested outer fold and dev-wide (LL_M "
+                     "K3 -1.4595, K4 -1.4491, K5 -1.4435, K6 -1.4407, K7 -1.4384, K10 -1.4392; linear -1.4606; block D "
+                     "-1.4784)")
+PI_CTX_MAXITER = Param(2000, "NUMERIC", "L-BFGS-B iteration cap of the first phase of a pi' fit (as block D, step3v4 "
+                                        "clogit_fit); the fit is finished by Newton steps (PI_CTX_NEWTON_MAX)")
+PI_CTX_GTOL = Param(1e-6, "NUMERIC",
+                    "a pi' fit has converged when max |gradient| of the mean NLL per pass <= this (the conditional-logit "
+                    "NLL is convex, so this is the optimum). L-BFGS-B's success flag is not used: after a warm restart it "
+                    "can stop on the relative reduction of f on the flat spline ridge (tests/test_pi_ctx.py data: 1.4e-4 "
+                    "nats/pass short of a BFGS reference at gtol 1e-10)")
+PI_CTX_NEWTON_MAX = Param(50, "NUMERIC",
+                          "damped Newton steps (exact Hessian, Armijo backtracking) after L-BFGS-B; --stage pictx raises "
+                          "when max |gradient| is still above PI_CTX_GTOL after this many. Replaces the pretest's warm "
+                          "restarts: on the 11-19 inputs (fold 0 training rows) four L-BFGS-B restarts of 2000 iterations "
+                          "left max |gradient| 9e-5 to 4e-4 with the NLL still falling 4e-5 to 3e-4 per restart")
+PI_CTX_ARMIJO = Param(1e-4, "NUMERIC", "sufficient-decrease constant of the Newton line search (Nocedal & Wright 2006, "
+                                        "ch. 3)")
+PI_CTX_REPRO_ATOL = Param(1e-12, "NUMERIC",
+                          "max |block-D refit - p_avail_oof| --stage pictx accepts (it raises above): the refit uses "
+                          "the avail stage's frame, scalings (step3v4 avail_scaling), design, folds and optimiser, so it "
+                          "can differ only by floating-point summation order (pretest rebuild: 0)")
+PI_CTX_FILE = Param("step5_pi_ctx", "REGLA", "stem of the --stage pictx outputs: cache/<stem>.parquet (per block-D "
+                                             "option: p_avail_oof, nn_def_d, d1a, PI_CTX_COL) and <stem>_checks.csv")
+PI_CTX_COL = Param("p_avail_ctx_oof", "REGLA", "pi' column: out-of-fold choice probability over every teammate of the "
+                                               "pass (as p_avail_oof); stage_v2build renormalises it over M")
 
 # ---------------------------------------------------------------------------------------- step 5 v3 (pre-registered 19-10)
 STEP5_V3_OFFSIDE_RULE = Param("options with offside=True are not options (EV max, pi weights, support, viable); the "
@@ -1020,7 +1165,7 @@ ORIENT_W_GRID = Param((0.5, 1.0, 2.0), "REGLA", "causal history window grid (s);
 ORIENT_FRAME_GRID = Param(("attack", "ball"), "REGLA", "canonical frame grid; LEARNED by inner CV")
 ORIENT_HGB_LEAVES = Param((15, 63), "REGLA", "HGB max_leaf_nodes grid; LEARNED by inner CV")
 ORIENT_HGB_LR = Param(0.1, "REGLA", "HGB learning rate (early stopping chooses the number of trees)")
-ORIENT_HGB_MAXITER = Param(400, "NUMERIC", "HGB max_iter cap; check: early stopping ends below the cap (logged)")
+ORIENT_HGB_MAXITER = Param(400, "REGLA", "number of boosting iterations of the orientation HGB, a fixed count (early stopping off since 19-11-2026: its row-wise split of autocorrelated 10-fps frames never stopped, 4000 of 4000 iterations on the 11-19 inputs). Measured leave-one-match-out mean |error| with that split (train 1996435, test 1925299, cfg (2.0, ball, 63)): 18.80 / 18.73 / 18.73 / 18.79 / 18.87 / 18.95 deg at 100 / 200 / 400 / 1000 / 2000 / 4000 iterations, so 400 sits at the out-of-match optimum; sensitivity: the cv stage logs the x2.5 refit (READY_robust_selection.md)")
 ORIENT_INNER_BLOCKS = Param(3, "REGLA", "inner CV: contiguous time blocks of the training data")
 ORIENT_TB_BLOCKS = Param(5, "REGLA", "outer time-blocked CV within each match: contiguous blocks")
 ORIENT_INNER_SUB = Param(80_000, "NUMERIC", "rows subsampled for the inner grid search (memory/time); check: chosen "
@@ -1324,6 +1469,20 @@ STEP5_V76_POWER_THETAS = Param((0.65, 0.70, 0.75, 0.80, 0.85), "TABLE_ONLY",
                                "reporting: theta grid of the power at the realised m (v7.6 3-4)")
 STEP5_V76_MAX_FLIGHT_S = Param(6.0, "TABLE_ONLY", "display: cap on flight shown when the end frame is missing "
                                                   "(= step5_animate MAX_POST_FLIGHT_S)")
+STEP5_V77_TURN_DEG = Param(90.0, "REGLA",
+                           "ball-track fault (v7.7 3, README limitation): the heading of the tracked ball turns by more "
+                           "than this angle within STEP5_V77_TURN_S with no player within STEP5_V77_FREE_M; above 90 deg "
+                           "the ball reverses its velocity along the old heading, which rolling, drag or a bounce cannot "
+                           "do without a contact; smaller turns are not counted, so the count is a lower bound. No "
+                           "demonstrated basis (declared with the v7.7 count); sens: none")
+STEP5_V77_TURN_S = Param(0.3, "REGLA",
+                         "time between the two headings compared (round(0.3 s x TRACKING_FPS) = 3 frames): one turn "
+                         "event, not a slow curve; declared with the v7.7 count, no demonstrated basis; sens: none")
+STEP5_V77_FREE_M = Param(5.0, "REGLA",
+                         "no player (any team, tracked or extrapolated position) within this distance of the ball at "
+                         "any frame of the turn, so the turn cannot be a touch; declared with the v7.7 count, no "
+                         "demonstrated basis; sens STEP5_V77_FREE_M_SENS")
+STEP5_V77_FREE_M_SENS = Param(3.0, "REGLA", "sensitivity of STEP5_V77_FREE_M (v7.7 3 also counted 3 m)")
 STEP5_V8_FOV_DEG = Param(60.0, "REGLA",
                          "half-angle of the head field of view (v8.0 1): no gaze ground truth, cannot be learned; "
                          "matches the scratch feasibility study; sens STEP5_V8_FOV_GRID")
@@ -1341,6 +1500,12 @@ STEP5_V8_BOOT_UNIT = Param("passer_within_match", "REGLA",
 STEP5_V8_SEED = Param(20261023, "NUMERIC", "seed of the v8 bootstrap, agent draws and example draw")
 STEP5_V8_N_EXAMPLES = Param(4, "TABLE_ONLY", "display: number of illustrative animations (v8.0 6)")
 STEP5_V8_POSE_MATCHES = Param((1925299, 1996435), "GEOMETRY", "the two matches with body pose (data_inventory 6)")
+STEP5_V8_VIDEO_CASE_COLUMN = Param("chosen_scanned", "REGLA",
+                                   "the video shows the first row of step5_v8_examples/cases.csv (rows in the order of "
+                                   "the draw seeded by STEP5_V8_SEED, so the case is reproducible) whose value in this "
+                                   "boolean column is True: the chosen option was in the passer's view cone, the "
+                                   "situation of the scene-4 narration (chosen option in view 94 % of the time); every "
+                                   "drawn case has an unscanned best option, the other half of the scene")
 
 # ---------------------------------------------------------------------------- step 4/5 v10: loss valued at the loss point
 # Pre-registered in outputs/step5_gate.md v10.0 (FROZEN 22-10-2026). Option O6 of v7.0. Code: scripts/step5_v10_lossloc.py
@@ -1385,13 +1550,24 @@ STEP3_V9_LAYER = Param("main: inner block (theta_C + option layer) refitted in-f
 STEP3_V9_SENS = Param(("press", "point", "no_refit"), "REGLA",
                       "sensitivities: press = T learned only on passes with nearest-opponent distance at contact <= "
                       "its training median; point = point facing, no spread; no_refit = STEP3_V9_LAYER sens")
+LEAK_MATCHES = Param(ORIENT_POSE_MATCHES.value, "REGLA",
+                     "matches of the leak sensitivity (pipeline/step3v9_leak.py): the two pose matches of the "
+                     "16-11-2026 measurement (football/leak_measure_2026-11-16), kept so the stage reproduces it; the "
+                     "lag variants need tracking only (stage p: 4.4 min for both on a clone of the 11-19 run)")
+LEAK_LAGS = Param((2, 4, 6), "REGLA",
+                  "frames between the state and the contact in the lag variants: SkillCorner's tracking is smoothed "
+                  "non-causally over about +-300-400 ms (3-4 frames), so 4 covers the half-window and 2 / 6 bracket it "
+                  "(16-11-2026 measurement: lag 4 excess dP +0.0037 [+0.0026; +0.0050], corr(D, D_lag4) 0.991)")
+LEAK_REPRO_ATOL = Param(1e-9, "NUMERIC",
+                        "the current-state rebuild of step3v9_leak.py must reproduce step1c_players x, y, vx, vy within "
+                        "this (16-11-2026: 2.8e-13, float rounding); raises otherwise")
 STEP5_V9_MIN_K = Param(3, "REGLA", "min options in the set for a within-pass Spearman(EV, p) (same as STEP5_V10_MIN_K)")
 STEP5_V9_P_COL = Param("p_turn", "REGLA", "step 5 v9 option P = OOF C7 with turn delay (scripts/step3v9_turn.py)")
 STEP5_V9_WORLD_SENS = Param("truths and agents' risk axis rebuilt with p_turn (EV_ev, EV_zone, EV_alt with p_turn)",
                             "REGLA", "sensitivity world of criterion 3; main world = v7.3 truths unchanged")
 
 # ============================================================================================ step 5 v11 (does risk pay?)
-# Pre-registration: outputs/step5_gate.md v11.0 (FROZEN 22-10-2026). Script: scripts/step5_v11_riskpays.py.
+# Pre-registration: outputs/step5_gate.md v11.0 (FROZEN 22-10-2026). Script: pipeline/step5_v11_riskpays.py.
 STEP5_V11_TREAT = Param("T = 1 iff logit P_c < E_pi[logit P] over J_i (pi = D reference, renormalised)", "REGLA",
                         "risky-vs-safe arm anchored on D's own reference (v11.0 1); sens STEP5_V11_TREAT_SENS")
 STEP5_V11_TREAT_SENS = Param(("pi1_mean", "continuous_r"), "REGLA",
@@ -1461,7 +1637,10 @@ STEP5_PROFILE_MIN_MATCHES = Param(2, "LEARNED", "smallest m with simulated t_clu
 STEP5_PROFILE_RANK_FORM = Param("independent t draws", "REGLA",
                                 "percentile-rank interval: STEP5_BOOT_B joint draws theta_k + se_k T_{m_k-1}, players "
                                 "independent, rank among eligible players; consistent with the t_cluster mean CI "
-                                "(ignores the correlation of team-mates who share matches)")
+                                "(ignores the correlation of team-mates who share matches); the point is the median of the same "
+                                "simulated rank distribution, so it lies inside its interval (league-table convention, "
+                                "Goldstein & Spiegelhalter 1996, JRSS-A 159(3):385-443; Marshall & Spiegelhalter 1998, "
+                                "BMJ 316:1701)")
 
 # ---- README figures (pipeline/readme_figures.py); display only, no effect on any result ----
 README_FIG1_SEED = Param(20261022, "TABLE_ONLY",
@@ -1490,9 +1669,27 @@ README_PROFILE_IDS = Param((133498, 9520), "REGLA",
                            "frozen 27-10-2026 (was readme_figures.PROFILE_IDS): PLAYER_A, PLAYER_B of FIGURE_2 = the "
                            "most-passing eligible player of two teams (docs/profile_spec.md); PLAYER_A's card is also "
                            "copied to outputs/figures/profile_<id>.png")
-README_FIG1_RANK = Param(1, "REGLA", "frozen 27-10-2026 (was the --rank CLI default of readme_figures.py): FIGURE_1 = rank 1 "
-                                    "of the v2 rule (docs/notes/fig1_selection_rule.md); v1.0 "
-                                    "outputs/figures/fig1_case_selection.csv")
+README_FIG1_CASE = Param((1899585, "8_106"), "REGLA",
+                         "FIGURE_1 rule v3 (28-11-2026; docs/notes/fig1_selection_rule.md), replaces the frozen rank "
+                         "README_FIG1_RANK = 1: rank 1 changed between runs (v1.0 1899585 8_414, regret 0.0235 vs "
+                         "0.0218; 11-19 run 1996435 8_445, 0.0220 vs 0.0210) because the top-2 gap is inside the "
+                         "run-to-run noise. Editorial freeze of the v1.0 rank 1, the case the README caption and the "
+                         "video narration describe; kept while it is eligible and rank 1 does not exceed it in a "
+                         "one-sided test at STEP5_CI_LEVEL with the per-run noise of README_FIG1_NOISE_*, else rank 1 "
+                         "and a warning (outputs/figures/fig1_case_choice.csv). Re-frozen 29-11-2026 to 1899585 8_106: the clean run "
+                         "at de59959 (physics rest, one-SE, pi') made 8_414 ineligible (best option no longer changes "
+                         "with turn time) and the rule fell back to rank 1, 8_106")
+README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
+                                "SD of the change of the turn-time regret between two runs = SCALE * m ** POWER (one "
+                                "run's deviation: that / sqrt(2)); scale = root mean square of d / m ** POWER over the "
+                                "1 684 passes with a regret > 0 in the v1.0 run (football/football-project/outputs, "
+                                "22-10-2026) or the 11-19 run, each run with its own bests (d = change, m = mean "
+                                "regret); tools/fig1_regret_noise.py. Check: standardised changes rms 1.000, 6.2 % "
+                                "beyond +-1.96. Sensitivity: the 1 135 pairs with the same two bests give 0.0147 * "
+                                "m ** 0.540, smaller at the top (0.0019 vs 0.0022 at m = 0.022)")
+README_FIG1_NOISE_POWER = Param(0.36684, "LEARNED",
+                                "exponent of README_FIG1_NOISE_SCALE: OLS slope of log|d| on log m, same passes (the SD "
+                                "grows less than proportionally with the regret)")
 README_FIG1_SIZE = Param((12.0, 7.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
 
 # ============================================================================================ data download (data/download.py)
@@ -1501,6 +1698,9 @@ DATA_OPENDATA_COMMIT = Param("4340d274572876239c154c90bc507a9b3250a656", "GEOMET
                              "the opendata version every result was computed on ('Refresh four matches to dynamic events "
                              "v3'; docs/data_inventory.md)")
 DATA_LFS_POINTER = Param("version https://git-lfs", "GEOMETRY", "first bytes of a Git LFS pointer file (data not pulled)")
+DATA_OPENDATA_MEDIA_URL = Param("https://media.githubusercontent.com/media/SkillCorner/opendata/{commit}/{path}", "GEOMETRY",
+                                "GitHub download URL of one Git LFS file of the opendata repository at a commit; used "
+                                "when git-lfs is not installed (size and SHA-256 checked against the pointer file)")
 DATA_POSE_URL = Param("https://huggingface.co/datasets/SkillCorner/opendata-bodypose/resolve/{revision}/raw/{name}",
                       "GEOMETRY", "Hugging Face download URL of one pose file")
 DATA_POSE_REVISION = Param("a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a", "GEOMETRY",
@@ -1524,13 +1724,17 @@ FAST_MATCHES = Param((1874553, 1886347, 1925299, 1996435), "NUMERIC",
                      "matches per outer fold; run_all.py --fast points OPENDATA_DIR at a matches.json holding only these")
 FAST_OUTPUT_SUBDIR = Param("fast", "NUMERIC", "fast mode writes to outputs/<this>/ (cache in outputs/<this>/cache) "
                                               "through OUTPUT_DIR, never to the real outputs/cache")
-FAST_SKIP_STAGES = Param(("video",), "NUMERIC", "run_all.py stages not run in fast mode: the v8 GIF and the video need "
-                                                "ffmpeg and are presentation only (they read OUTPUT_DIR, so fast mode "
-                                                "would not overwrite the tracked figures)")
+FAST_SKIP_COMMANDS = Param(("pipeline/step5_v8_perception.py --stage anim", "pipeline/make_video.py"), "NUMERIC",
+                           "run_all.py commands (labels) not run in fast mode: the v8 GIF and the video need ffmpeg "
+                           "and are presentation only (they read OUTPUT_DIR, so fast mode would not overwrite the "
+                           "tracked figures); the v8 per-pass head-scan table (--stage stats) runs, because "
+                           "evaluate_pass reads it (API_PERCEPTION_FILE)")
 FAST_OVERRIDES = Param(dict(V2_N_FOLDS=3, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MAXITER_FOLD=10, V3_MAXITER_FULL=20,
                             V3_MAXITER_FOLD=10, V3_BOOT_B=2, V3_BOOT_MAXITER=5, V3_MU_BOOT_B=2, V4_MAXITER_FULL=20,
                             V4_MAXITER_FOLD=10, V4_MAXITER_ITER=10, V6_INNER_MAXITER=50, V6_BOOT_B=20,
-                            V8_SURF_BOOT_B=20, STEP4_HGB_MAX_ITER=50, STEP4_BOOT_B=20, STEP5_BOOT_B=20,
+                            V8_SURF_BOOT_B=20, STEP4_HGB_MAX_ITER=50, STEP4_MOTION_HGB_MAX_ITER=50, STEP4_MOTION_ES_PATIENCE=10,
+                            STEP4_BOOT_B=20,
+                            STEP5_BOOT_B=20,
                             STEP5_V3_FEAS_MAXITER=200, ORIENT_HGB_MAXITER=50, ORIENT_BOOT_B=20,
                             ORIENT_SPREAD_MAXITER=300, STEP4_ALT_XG_MAXITER=200, STEP5_V7_REPS=10,
                             STEP3_V9_M_DRAWS=64, STEP3_V9_BOOT_B=20, STEP5_PROFILE_SIM_REPS=20,
@@ -1538,6 +1742,18 @@ FAST_OVERRIDES = Param(dict(V2_N_FOLDS=3, V2_BOOT_B=2, V2_MAXITER_FULL=20, V2_MA
                        "NUMERIC", "values that replace these constants when FAST_ENV is '1': 3 folds (step 4's leave-one-fold-out inner CV needs >= 2 training folds), "
                                   "iteration caps and bootstrap / replicate counts cut so the chain runs in minutes; README_PROFILE_IDS = two "
                                   "players that have a profile card in the FAST_MATCHES subset (the real ones are not in it)")
+
+RUN_ALL_PREFLIGHT_SHOWN = Param(20, "REGLA",
+                                "run_all.py pre-flight: how many foreign files of a contaminated OUTPUT_DIR / CACHE_DIR are "
+                                "listed before the exit message (the count is always printed); display only")
+RUN_ALL_PREFLIGHT_IGNORED_NAMES = Param(("logs", ".DS_Store", ".gitkeep"), "NUMERIC",
+                                        "run_all.py pre-flight: directory and file names never counted as foreign: run logs "
+                                        "the user redirects into OUTPUT_DIR, the Finder's folder metadata and the empty "
+                                        "placeholder of a copied outputs/ folder")
+RUN_ALL_MTIME_TOLERANCE_S = Param(2.0, "NUMERIC",
+                                  "run_all.py pre-flight: a file counts as older than the oldest current stamp only when its "
+                                  "modification time is more than this many seconds before the command's start (FAT / exFAT "
+                                  "drives store modification times with 2 s resolution)")
 
 
 def fast_mode() -> bool:
@@ -1560,3 +1776,74 @@ COMPARE_V1_FIT_ATOL = Param(1e-9, "NUMERIC", "P_exec (step5_feasibility --stage 
                                              "measured 4.4e-10 between v1.0 (Windows) and macOS / numpy 2.4.6 / scipy "
                                              "1.17.1 with the v1.0 code and the v1.0 input file; downstream exact checks "
                                              "start from the v1.0 step5v5 / v5v6 final files")
+
+# ============================================================================================ public API (analytics_cup.evaluate)
+# evaluate_pass / evaluate_possession read the frozen chain's cached outputs (no refit). Every file and column choice
+# follows the frozen headline (STEP5_PROFILE_SCORE_COL = Dturn: D_ev of the v9 world, P with turn time).
+API_PASS_FILE = Param("step5v9_pass_outputs", "REGLA", "per-pass D, EV of the chosen and of the typical option and the "
+                                                       "support verdict of the headline (v9 world)")
+API_OPTION_FILE = Param("step5v9_option_outputs", "REGLA", "per-option EV, pi (typical-player choice probability: pi' when "
+                                                           "PI_CTX), option set and viability of the headline (v9 world)")
+API_VALUE_FILE = Param("step5v9_final_option_values", "REGLA", "per-option P with turn time (p_step3 = p_turn), P without "
+                                                               "turn time (p_step3_v5), f, V_success, V_loss_dest, V_feas")
+API_DEST_FILE = Param("step4_hyp3_options", "REGLA", "hypothetical reception point (dest_x_v2, dest_y_v2) of the success "
+                                                     "states V_success is evaluated in; its row order is opt_row")
+API_STATE_GLOB = Param("step4_v3_states_succ_iii_f*.parquet", "REGLA",
+                       "success states per outer fold (opt_row, nn_def_d): nn_def_d = distance from the reception point to "
+                       "the nearest defender once every player is advanced to the ball's arrival (step 4 v3 states)")
+API_TURN_FILE = Param("step3v9_nodes.npz", "REGLA", "turn-delay quadrature nodes per option (mid-quantiles of the release "
+                                                    "delay, s); the API reports their mean = expected delay")
+API_TURN_VARIANT = Param("main", "REGLA", "nodes variant of the headline P (STEP3_V9_SENS sensitivities: point, press)")
+API_PERCEPTION_FILE = Param("step5_v8_perpass.csv", "REGLA", "per-pass head-scan flags of the pose matches at the main v8 "
+                                                             "configuration (STEP5_V8_FOV_DEG, STEP5_V8_SCAN_T_S, "
+                                                             "STEP5_V8_HEAD_COVERAGE); missing for the other matches")
+API_PLAYERS_FILE = Param("step1c_players", "REGLA", "every player at the decision frame, attacking frame (plot only)")
+API_EV_VARIANT = Param("ev", "REGLA", "headline EV variant of the pass and option files (STEP5_FINAL_VARIANTS main, gate "
+                                      "v12.0 section 1)")
+API_POSSESSION_RULE = Param("a possession is a maximal run of player_possession events (dynamic events, `index` order) "
+                            "of one team in one period, broken before any event with a game interruption before it "
+                            "(game_interruption_before not empty); numbered from 1 per match", "REGLA",
+                            "SkillCorner's first/last_player_possession_in_team_possession flags enclose possession losses "
+                            "(match 1874553: one flagged possession of team 866 holds three possession_loss ends)")
+API_GOAL_FILE = Param("step4_states_meta", "REGLA",
+                      "half_len per match (half the pitch length of the match json, written by step4_value --stage "
+                      "all) = goal_x, the x of the opponent goal centre in the attacking frame (the goal of d_goal)")
+API_PRIORITY_PRESETS = Param({"ev": {"ev": 1.0}}, "REGLA",
+                             "named weight sets for the priorities argument of evaluate_*; any dimension with values "
+                             "(VALUE or PREFERENCE, analytics_cup.dimensions) may carry weight, per "
+                             "API_PRIORITY_SCALE; the default 'ev' ranks options by EV alone")
+API_PRIORITY_SCALE = Param("pooled within-option-set SD over every option set of the run", "REGLA",
+                           "standardisation of the priorities: best option = argmax over the pass's option set "
+                           "(is_option) of sum_d w_d dim_d / s_d, s_d = sqrt(sum over passes of sum_j (dim_dj - mean "
+                           "over the set)^2 / sum over passes of (n_set - 1)), computed by the API from the run's "
+                           "cached outputs (all its matches; 20 in a full run) and memoised until a file changes. Why "
+                           "this scale: the argmax compares options within one set, so a per-pass shift (the pass's "
+                           "position, a centring) cannot change it and only the within-set spread is the size of a "
+                           "choice; it is the scale of the choice-dims pretest "
+                           "(football/choice_dims_pretest_2026-11-28/GATE.md section 2), where a weight is the "
+                           "conditional-logit coefficient per within-set SD, so pooled choice-model ratios "
+                           "beta_d / beta_EV can be used as weights directly. priority_score = s_ev sum_d w_d dim_d / "
+                           "s_d is in EPV (= ev for {'ev': 1}): w_d / w_ev = within-set SDs of EV one within-set SD "
+                           "of d is worth. Not the SD over all options: that mixes the between-pass spread (EV and "
+                           "progression vary mostly with where the ball is) into a scale used only within passes")
+API_LEARNED_PRESETS = Param({"typical": "typical_priorities"}, "LEARNED",
+                            "priority presets whose weights the chain learns: name -> file stem, written by "
+                            "pipeline/typical_priorities.py as <OUTPUT_DIR>/<stem>.csv (weights with CIs) and "
+                            "<OUTPUT_DIR>/cache/<stem>.json (what the API reads; a missing file is an error). 'typical' "
+                            "= the pooled weights of the choice of the passers (every team the same: per-team weights "
+                            "failed the pre-registered rule, football/team_weights_sim_2026-11-29/v2/GATE.md), as "
+                            "ratios to the EV coefficient so that w_ev = 1 and priority_score / ev_cost stay in EPV "
+                            "(the argmax is scale-invariant)")
+API_TYPICAL_DIMENSIONS = Param(("ev", "receiver_pressure", "progression"), "REGLA",
+                               "dimensions of the pooled choice model behind the 'typical' preset (ev, the VALUE one, "
+                               "and the two PREFERENCE dimensions with values); log pi enters as a fourth, free term "
+                               "that is not a priority. Choice model of the team-weights v2 study: conditional logit of "
+                               "the chosen option over the option set (is_option), terms log pi / s_logpi and "
+                               "dim_d / s_d, s_d = API_PRIORITY_SCALE (s_logpi = its own pooled within-set SD over the "
+                               "usable passes), no intercept; usable pass = chosen option in the set, set size >= 2, "
+                               "every term finite. Weight w_d = beta_d / beta_ev; CI = match bootstrap (STEP5_BOOT_B, "
+                               "STEP5_SEED) at STEP5_CI_LEVEL, percentile, the scales held at the run's values")
+API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E00", chosen="#009E73", best="#E69F00",
+                            pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
+                            label_offset_m=3.0),
+                       "TABLE_ONLY", "plot_pass display: the palette of pipeline/step5_animate.COL and README FIGURE_1")

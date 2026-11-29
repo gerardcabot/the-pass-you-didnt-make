@@ -5,7 +5,8 @@ point the code at them with environment variables or a local `.env` file (copy `
 `src/analytics_cup/config.py` reads them and stops with a clear message if a required one is missing.
 
 **Automatic:** `.venv/bin/python data/download.py` does sections 1 and 2 below (clone + checkout of commit `4340d27`,
-`git lfs pull` if the tracking files are still LFS pointers, pose files from Hugging Face at revision `a62e1ec` with
+`git lfs pull` if the tracking files are still LFS pointers (without git-lfs: an HTTPS download of each file from
+GitHub, checked against the size and SHA-256 of its pointer), pose files from Hugging Face at revision `a62e1ec` with
 size and SHA-256 checked against `DATA_POSE_FILES` in `src/analytics_cup/params.py`) into `data/opendata/` and
 `data/pose/` (git-ignored; `--opendata`, `--pose` to choose), and writes `.env` if it does not exist. It is
 idempotent; `--dry-run` prints the plan without network or writes. The manual steps are below.
@@ -48,9 +49,10 @@ pinned at commit `a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a`:
   file there). The tracking data and anything derived from it at row level (`outputs/cache/`, which is git-ignored)
   must not be redistributed with this repo; only aggregated results are published here.
 - **Rendered images.** The repo publishes rendered figures and animations only (no coordinates): `outputs/figures/`
-  and `outputs/step5_v8_examples/ej3_1925299_8_170.gif` (1.3 MB, the head-pose view-cone example used by the video
-  stage). That GIF is versioned rather than regenerated because its generator (`archive/step5_v8_perception.py`) is
-  outside `run_all.py` and needs the body-pose files; this makes `run_all.py --stages video` work on a clean clone.
+  and the head-pose view-cone example the video shows, `outputs/step5_v8_examples/` (`cases.csv` and its GIF):
+  `pipeline/step5_v8_perception.py --stage anim` redraws the examples with a seeded draw, and the video shows the
+  first case of `cases.csv` whose chosen option was scanned (`STEP5_V8_VIDEO_CASE_COLUMN`). The per-pass ball-fault
+  flags (`outputs/step5_ball_fault_passes.csv`) are row-level and stay local; their summary is published.
 - **Body pose**: MIT licence (dataset card `license: mit`); the card asks for credit to SkillCorner. Cite as:
   SkillCorner & PySport (2026), *SkillCorner open data - body pose* (initial testing release),
   Hugging Face dataset `SkillCorner/opendata-bodypose`, revision `a62e1ec`.

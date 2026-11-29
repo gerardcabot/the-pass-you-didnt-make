@@ -455,13 +455,13 @@ def stage_anim():
                        int(end_ev + P.STEP5_V76_ANIM_POST_S.value * FPS) + 1)
         fr = fr[(fr >= 0) & (fr < len(ta.frame))]
         fr = fr[ta.period[fr] == ta.period[dec]]
-        res = (f"pase completado: lo recibe #{num.get(rec, '?')}" if succ else "pase no completado")
+        res = (f"pass completed: received by #{num.get(rec, '?')}" if succ else "pass not completed")
         pitch = Pitch(pitch_type="skillcorner", pitch_length=m["pitch_length"], pitch_width=m["pitch_width"],
                       pitch_color="white", line_color="#9a9a9a", line_zorder=1)
         fig, ax = pitch.draw(figsize=(8.6, 6.0))
         fig.subplots_adjust(left=0.01, right=0.99, top=0.9, bottom=0.08)
-        fig.suptitle(f"v8 ejemplo {ci_ + 1} · pasador #{num.get(passer, '?')} · cono = cabeza ±{FOV0:g}° · "
-                     f"★ = mejor EV (no escaneada) · ◆ = elegida", fontsize=9.5)
+        fig.suptitle(f"Example {ci_ + 1} · passer #{num.get(passer, '?')} · cone = head ±{FOV0:g}° · "
+                     f"★ = highest-EV option (not scanned) · ◆ = chosen pass", fontsize=9.5)
         imgs, durs, dyn = [], [], []
         pcols = np.flatnonzero(ta.present[dec]) if hasattr(ta, "present") else np.arange(len(ta.player_ids))
         for fi in fr:
@@ -497,15 +497,15 @@ def stage_anim():
             bxy = ta.ball[fi] * np.array([s, s, 1.0])
             if np.isfinite(bxy[0]):
                 dyn.append(ax.scatter([bxy[0]], [bxy[1]], s=60, color="#FFD400", edgecolor="black", zorder=10))
-            ph = ("DECISIÓN (pausa)" if fi == dec else "antes del pase" if fi < release else
-                  "balón en vuelo" if fi <= end_ev else "después")
-            pose = "con pose" if np.isfinite(h) else "SIN pose"
-            win = f" · ventana de escaneo ({T0S:g} s)" if inwin else ""
-            dyn.append(ax.text(0.01, 0.995, f"t = {(fi - dec) / FPS:+.1f} s · {ph} · cabeza {pose}{win}",
+            ph = ("DECISION (paused)" if fi == dec else "before the pass" if fi < release else
+                  "ball in flight" if fi <= end_ev else "after")
+            pose = "head pose available" if np.isfinite(h) else "NO head pose"
+            win = f" · scan window ({T0S:g} s)" if inwin else ""
+            dyn.append(ax.text(0.01, 0.995, f"t = {(fi - dec) / FPS:+.1f} s · {ph} · {pose}{win}",
                                transform=ax.transAxes, fontsize=8, va="top", ha="left", zorder=13,
                                bbox=dict(fc="white", ec="#888888", alpha=0.85, boxstyle="round,pad=0.2")))
-            foot = (f"Qué pasó: {res}" if fi > end_ev else "azul = equipo del pasador · naranja = rival · "
-                    "cono morado = campo visual de la cabeza dentro de la ventana; gris = fuera de ella")
+            foot = (f"What happened: {res}" if fi > end_ev else "blue = passer's team · orange = opponent · "
+                    "purple cone = head's field of view inside the scan window; grey = outside it")
             dyn.append(ax.text(0.5, -0.02, foot, transform=ax.transAxes, fontsize=7.5, va="top", ha="center"))
             fig.canvas.draw()
             im = Image.frombuffer("RGBA", fig.canvas.get_width_height(), fig.canvas.buffer_rgba()).convert("RGB")

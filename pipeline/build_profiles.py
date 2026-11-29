@@ -10,7 +10,12 @@ Components (owner decision 22-10-2026)
               choice), player mean + CI; (b) O3 b2 appetite (std) +- z*se from outputs/step5_v74_o3_appetite.csv (v5 P)
   support     support v2 (good2_ev_q{STEP5_SUPPORT_Q_MAIN}) of the v9 option file, off-ball unit: share of his
               option rows whose EV is >= the OOF conditional (1 - q) quantile
-  execution   exec_turn (real - EV of the chosen option). Shown, flagged: no per-player signal (v5 G2 FAIL)
+  execution   exec_turn (real - EV of the chosen option). Shown, not interpreted: no reliable per-player
+              signal (split-half reliability fails)
+
+Agreement: player-level Spearman of the decision and sensitivity means over the profiled passers, Fisher-z interval
+with the Bonett-Wright variance (1 + r^2 / 2) / (n - 3) at STEP5_CI_LEVEL -> profiles_<score>_sens_agreement.csv
+(the README's "player-level Spearman with D"; main CI form only).
 
 Uncertainty: STEP5_PROFILE_CI_FORM (t_cluster: CR1 ratio SE over match clusters, t_{m-1}); rank interval by
 STEP5_PROFILE_RANK_FORM. Eligibility: >= n_min passes in both halves (learned, as the v7 battery) and >=
@@ -52,7 +57,12 @@ def eligible(df, unit, n_min, min_m):
 
 
 def player_ci(df, unit, col, units, form, B, seed, alpha):
-    """Player means with CIs (t_cluster or match-bootstrap percentile) and percentile-rank intervals."""
+    """Player means with CIs (t_cluster or match-bootstrap percentile) and percentile-rank intervals.
+
+    League-table convention (Goldstein & Spiegelhalter 1996, JRSS-A 159(3):385-443; Marshall & Spiegelhalter 1998,
+    BMJ 316:1701): pct_rank is the median and rank_lo / rank_hi the 2.5 / 97.5 % quantiles of the same simulated rank
+    distribution, so the point lies inside its interval by construction. est_rank is the rank of the raw estimate.
+    """
     from scipy.stats import t as tdist
     d = df[df[unit].isin(units) & np.isfinite(df[col])]
     g = d.groupby([unit, "match_id"])[col].agg(["sum", "size"]).reset_index()
@@ -75,9 +85,10 @@ def player_ci(df, unit, col, units, form, B, seed, alpha):
         lo, hi = np.nanquantile(draws, alpha / 2, axis=0), np.nanquantile(draws, 1 - alpha / 2, axis=0)
     rk = pd.DataFrame(draws).rank(axis=1, pct=True).to_numpy()
     return pd.DataFrame({"id": units, "mean": th, "ci_lo": lo, "ci_hi": hi,
-                         "pct_rank": pd.Series(th).rank(pct=True).to_numpy(),
+                         "pct_rank": np.nanmedian(rk, axis=0),
                          "rank_lo": np.nanquantile(rk, alpha / 2, axis=0),
-                         "rank_hi": np.nanquantile(rk, 1 - alpha / 2, axis=0), "n_matches_unit": m})
+                         "rank_hi": np.nanquantile(rk, 1 - alpha / 2, axis=0),
+                         "est_rank": pd.Series(th).rank(pct=True).to_numpy(), "n_matches_unit": m})
 
 
 def risk_taken(pass_keys):
@@ -122,12 +133,30 @@ def player_names():
     return pd.concat(rows).drop_duplicates("player_id").rename(columns={"player_id": "passer_id"})
 
 
-COMPS = [  # key, title, prefix, active (ranked), note key
-    ("dec", "Decision quality: D, turn-time P", True),
-    ("sens", "Sensitivity: O5 (risk-neutral D)", False),
-    ("risk", "Risk taken: E[logit P] - logit P chosen", False),
-    ("sup", "Off-ball support (support v2)", False),
-    ("exe", "Execution (real - EV)", False),
+def sens_agreement(tab: pd.DataFrame, level: float) -> pd.DataFrame:
+    """Player-level Spearman(dec_mean, sens_mean) with a Fisher-z (Bonett-Wright) interval."""
+    from scipy.stats import norm, spearmanr
+    d = tab[["dec_mean", "sens_mean"]].dropna()
+    n = len(d)
+    if n < 4:
+        raise ValueError(f"need >= 4 profiled players with both means, got {n}")
+    r = float(spearmanr(d["dec_mean"], d["sens_mean"])[0])
+    lo = hi = r
+    if abs(r) < 1:
+        z, se = np.arctanh(r), np.sqrt((1 + r ** 2 / 2) / (n - 3))
+        q = norm.ppf(0.5 + level / 2)
+        lo, hi = float(np.tanh(z - q * se)), float(np.tanh(z + q * se))
+    return pd.DataFrame([{"score": "dec_mean", "sensitivity": "sens_mean", "n_players": n, "spearman": r,
+                          "ci_lo": lo, "ci_hi": hi, "ci_level": level, "ci_form": "Fisher z, Bonett-Wright variance"}])
+
+
+COMPS = [  # key, title, active (ranked)
+    ("dec", "Decision quality: decision score D", True),
+    ("sens", "Sensitivity check: risk-neutral decision score", False),
+    ("risk", "Risk taken: typical minus chosen log-odds of success", False),
+    ("sup", f"Off-ball support: share of his options in the top {P.STEP5_SUPPORT_Q_MAIN.value:.0%} for the situation",
+     False),
+    ("exe", "Execution: realised minus expected value (EV) of the chosen pass", False),
 ]
 
 
@@ -136,20 +165,20 @@ def figure(row, pop, notes, cl, path):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     ink, muted, accent, grid = "#1f2328", "#6e7781", "#2f6db5", "#d0d7de"
-    fig, axes = plt.subplots(len(COMPS), 1, figsize=(7.2, 1.3 * len(COMPS) + 0.9))
+    fig, axes = plt.subplots(len(COMPS), 1, figsize=(7.2, 1.5 * len(COMPS) + 0.95))
     for ax, (pfx, title, active) in zip(axes, COMPS):
         vals = pop.get(pfx)
         ax.set_yticks([])
         for s in ("top", "right", "left"):
             ax.spines[s].set_visible(False)
         ax.spines["bottom"].set_color(grid)
-        ax.tick_params(colors=muted, labelsize=8)
-        ax.set_title(title, loc="left", fontsize=9.5, color=ink, pad=13)
+        ax.tick_params(colors=muted, labelsize=8.5)
+        ax.set_title(title, loc="left", fontsize=10.5, color=ink, pad=25)
         m = row.get(f"{pfx}_mean", np.nan)
         if vals is None or len(vals) == 0 or not np.isfinite(m):
             ax.set_xticks([])
-            ax.text(0, 1.03, notes[pfx], color=muted, fontsize=7.5, transform=ax.transAxes, va="bottom")
-            ax.text(0, 0.35, "not available for this player (below the support eligibility rule)", color=muted,
+            ax.text(0, 1.03, notes[pfx], color=muted, fontsize=8.5, transform=ax.transAxes, va="bottom")
+            ax.text(0, 0.35, "not available for this player (below the minimum sample size)", color=muted,
                     fontsize=8.5, transform=ax.transAxes)
             continue
         jit = np.random.default_rng(0).uniform(-0.25, 0.25, len(vals))
@@ -159,15 +188,16 @@ def figure(row, pop, notes, cl, path):
         ax.scatter([m], [0], s=48, color=col, edgecolors="white", linewidths=1.5, zorder=3)
         ax.axvline(np.nanmedian(vals), color=muted, lw=0.8, ls=":", zorder=0)
         ax.set_ylim(-0.6, 0.6)
-        txt = (f"percentile among eligible: {row[f'{pfx}_pct_rank']:.0%} [{row[f'{pfx}_rank_lo']:.0%}; "
-               f"{row[f'{pfx}_rank_hi']:.0%}] - {notes[pfx]}")
-        ax.text(0, 1.03, txt, color=muted, fontsize=7.5, transform=ax.transAxes, va="bottom")
+        txt = (f"percentile among eligible players: {row[f'{pfx}_pct_rank']:.0%} [{row[f'{pfx}_rank_lo']:.0%}; "
+               f"{row[f'{pfx}_rank_hi']:.0%}]\n{notes[pfx]}")
+        ax.text(0, 1.03, txt, color=muted, fontsize=8.5, transform=ax.transAxes, va="bottom")
     name = row.get("short_name") if isinstance(row.get("short_name"), str) else str(row["passer_id"])
     fig.suptitle(f"{name}  ·  {int(row['n_passes'])} passes, {int(row['n_matches'])} matches", x=0.02, ha="left",
-                 fontsize=11, color=ink)
-    fig.text(0.02, 0.005, f"Dot = player estimate, bar = {cl:.0%} CI ({P.STEP5_PROFILE_CI_FORM.value}, match "
-                          "clusters); grey = all eligible players; dotted = population median.", fontsize=7, color=muted)
-    fig.tight_layout(rect=(0, 0.03, 1, 0.97), h_pad=2.2)
+                 fontsize=12, color=ink)
+    fig.text(0.02, 0.005, f"Dot = player estimate, bar = {cl * 100:.0f} % interval with match-clustered t; grey = all "
+                          "eligible players; dotted = population median;\npercentile = median rank over simulated draws, [ ] = its interval (same draws).",
+             fontsize=7.5, color=muted)
+    fig.tight_layout(rect=(0, 0.045, 1, 0.97), h_pad=2.2)
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
@@ -229,7 +259,7 @@ def main():
     rel = reliability_dturn()
     tab["score_col"], tab["score_reliability_pop_period"], tab["ci_form"] = a.score_col, rel, a.ci_form
     tab["n_min"], tab["min_matches"] = n_min, min_m
-    tab["execution_flag"] = "no per-player signal (v5 G2 FAIL)"
+    tab["execution_flag"] = "no reliable per-player signal (split-half reliability fails): shown, not interpreted"
     tab["support_reliability_v9_point"] = rel_sup
     tab = tab.sort_values("dec_mean", ascending=False)
     f_ = out / f"profiles_{a.score_col}{'' if a.ci_form == P.STEP5_PROFILE_CI_FORM.value else '_' + a.ci_form}.csv"
@@ -247,11 +277,16 @@ def main():
               f"({tab.dec_mean.mean():.5f}): {int(((tab.dec_ci_lo > tab.dec_mean.mean()) | (tab.dec_ci_hi < tab.dec_mean.mean())).sum())}")
     if a.ci_form != P.STEP5_PROFILE_CI_FORM.value:
         return
-    notes = {"dec": f"population reliability {rel} (v9 battery, period split)",
-             "sens": "O5 recomputed with the turn-time P; not ranked",
-             "risk": "v9 P; positive = riskier than the typical choice; beside, never inside, the score",
-             "sup": f"support v2 q={P.STEP5_SUPPORT_Q_MAIN.value:g}; v9 options; V4 period point (v9) {rel_sup:.2f}; odd/even split fails in v5 G2",
-             "exe": "no per-player signal (v5 G2 FAIL): not interpreted"}
+    agr = sens_agreement(tab, cl)
+    agr.to_csv(out / f"profiles_{a.score_col}_sens_agreement.csv", index=False)
+    print(f"player-level Spearman({a.score_col}, {a.sens_col}) = {agr.spearman.iloc[0]:.3f} "
+          f"[{agr.ci_lo.iloc[0]:.3f}; {agr.ci_hi.iloc[0]:.3f}], {agr.n_players.iloc[0]} players")
+    notes = {"dec": f"split-half reliability {rel} (first vs second half of the matches)",
+             "sens": "same score with a risk-neutral value of the pass; shown, not ranked",
+             "risk": "positive = riskier than the typical choice; shown beside the score, never inside it",
+             "sup": f"teammates' options; split-half reliability {rel_sup:.2f}, fails when passes are split odd/even: "
+                    "shown, not ranked",
+             "exe": "no reliable player signal: shown, not interpreted"}
     pop = {k: tab[f"{k}_mean"].dropna().to_numpy() for k, _, _ in COMPS}
     ids = tab.passer_id.tolist() if a.players == ["all"] else [int(x) for x in a.players]
     for pid in ids:

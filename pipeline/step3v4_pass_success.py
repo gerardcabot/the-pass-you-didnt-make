@@ -2101,6 +2101,14 @@ def _passer_state_match(args):
     return pd.DataFrame(rows, columns=KEY + ["vin_x", "vin_y", "disp_x", "disp_y"])
 
 
+def incoming_angle(ang: np.ndarray, vin_x: pd.Series | np.ndarray, vin_y: pd.Series | np.ndarray) -> np.ndarray:
+    """|angle between the pass and the incoming ball| (0 = continue the ball's path); NaN when the incoming velocity is
+    0 (a still ball has no direction) or missing."""
+    vx, vy = np.asarray(vin_x, float), np.asarray(vin_y, float)
+    th = np.abs(wrap(np.asarray(ang, float) - np.arctan2(vy, vx)))
+    return np.where(np.hypot(vx, vy) > 0, th, np.nan)
+
+
 def avail_frame(p, o, PA):
     """Per option: pass direction relative to the incoming ball, the passer velocity and the possession displacement,
     and the passer state (one-touch, speed, pressure, possession duration). Geometry and passer state only."""
@@ -2117,13 +2125,22 @@ def avail_frame(p, o, PA):
         pp.drop(columns="pidx"), on=KEY)
     dx, dy = f["x"] - f["bx"], f["y"] - f["by"]
     ang = np.arctan2(dy, dx)
-    f["th_in"] = np.abs(wrap(ang - np.arctan2(f["vin_y"], f["vin_x"])))      # 0 = continue the ball's path
+    f["th_in"] = incoming_angle(ang, f["vin_x"], f["vin_y"])
     f["th_v"] = np.abs(wrap(ang - np.arctan2(f["pvy"], f["pvx"])))           # 0 = where the passer is moving
     f["th_disp"] = np.abs(wrap(ang - np.arctan2(f["disp_y"], f["disp_x"])))
     f["in_speed"] = np.hypot(f["vin_x"], f["vin_y"])
     f["disp_m"] = np.hypot(f["disp_x"], f["disp_y"])
     f["one_touch"] = f["one_touch"].astype(float)
     return f.sort_values(KEY + ["player_id"]).reset_index(drop=True)
+
+
+def avail_scaling(f: pd.DataFrame) -> tuple[np.ndarray, dict[str, tuple[float, float]]]:
+    """Knots of the log-distance spline and the passer-state scalings of avail_design, from the chosen options."""
+    c = f[f["is_receiver"].to_numpy(bool)]
+    scal = {"press": (float(c["press_log_dist"].mean()), float(c["press_log_dist"].std())),
+            "dur": (float(np.log(c["dur_s"].clip(lower=0.1)).mean()), float(np.log(c["dur_s"].clip(lower=0.1)).std()))}
+    knots = np.quantile(np.log(c["dist"].clip(lower=0.5)), P.V4_AVAIL_KNOT_QUANTILES.value)
+    return knots, scal
 
 
 def avail_design(f, knots, scal, part="all"):
@@ -2258,9 +2275,7 @@ def avail_stage(args):
     d1.to_csv(OUTPUT_DIR / "step3v4_D1_angles.csv", index=False)
     log("D1\n" + d1.round(3).to_string())
     # ---------------- D2 conditional logit, 5 grouped folds (+ full fit)
-    scal = {"press": (float(c["press_log_dist"].mean()), float(c["press_log_dist"].std())),
-            "dur": (float(np.log(c["dur_s"].clip(lower=0.1)).mean()), float(np.log(c["dur_s"].clip(lower=0.1)).std()))}
-    knots = np.quantile(np.log(c["dist"].clip(lower=0.5)), P.V4_AVAIL_KNOT_QUANTILES.value)
+    knots, scal = avail_scaling(f)
     X, cols = avail_design(f, knots, scal)
     Xn, cols_n = avail_design(f, knots, scal, part="nodist")
     Xd, cols_d = X[:, [cols.index(x) for x in cols if x.startswith("dist_spline")]], [x for x in cols if x.startswith("dist_spline")]
@@ -2332,7 +2347,7 @@ def avail_stage(args):
     pfull, _ = softmax_grp(X @ beta, grp)
     pexec_full, _ = softmax_grp(Xn @ beta[[cols.index(x) for x in cols_n]], grp)
     av = f[KEY + ["player_id", "oidx", "is_receiver", "fold", "th_in", "th_v", "th_disp", "in_speed", "dur_s",
-                  "passer_speed", "one_touch"]].assign(p_avail_oof=oof["full"], p_avail_full=pfull,
+                  "passer_speed", "one_touch", "press_log_dist", "dist"]].assign(p_avail_oof=oof["full"], p_avail_full=pfull,
                                                        p_exec_oof=ex_oof, p_exec_full=pexec_full,
                                                        p_avail_distonly_oof=oof["distance_only"])
     av.to_parquet(AVAIL_PQ, index=False)

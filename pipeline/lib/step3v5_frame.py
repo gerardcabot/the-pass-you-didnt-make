@@ -16,7 +16,7 @@ import pandas as pd
 from analytics_cup import params as P
 from analytics_cup.config import OUTPUT_DIR
 from analytics_cup.loaders import load_ball, load_events
-from analytics_cup.tracking import tracking_arrays
+from analytics_cup.tracking import coordinate_step, tracking_arrays
 
 KEY = ["match_id", "event_id"]
 FPS = P.TRACKING_FPS.value
@@ -88,6 +88,16 @@ def _poly_deriv(w, k):
     return np.linalg.pinv(np.vander(t, k + 1, increasing=True))[1]
 
 
+def incoming_velocity(B: np.ndarray, dw: np.ndarray, step: float, span_s: float) -> np.ndarray:
+    """dw @ B (B: window positions, oldest first; span_s: window length in s), or exactly 0 when the displacement it
+    implies over the window, |v| span_s, is below half the coordinate step (params TRACKING_COORD_STEP; the midpoint
+    between no displacement and one step): the direction of a displacement the tracking cannot resolve is roundoff.
+    For the learned filter (window 3, order 2) the velocities lie on a step * 5 / s lattice, whose first non-zero
+    point implies exactly one step over the window; the v4 form gives the end-to-end displacement itself."""
+    v = dw @ B
+    return np.zeros(B.shape[1]) if np.hypot(*v) * span_s < step / 2 else v
+
+
 def q_axes(x, y, vx, vy, bx, by):
     """v5 q frame axis (V5_Q_AXIS_BLEND): speed-weighted blend of the velocity direction and the direction to the
     ball, weight w = s^2 / (s^2 + 2 sigma_v^2) (signal / (signal + noise) of the squared speed; sigma_v = per-coordinate
@@ -118,13 +128,15 @@ def _passer_state_match(args):
         W = P.V4_INCOMING_WINDOW_FRAMES.value + 1
         dw = np.zeros(W)
         dw[0], dw[-1] = -FPS / (W - 1), FPS / (W - 1)
+    step = coordinate_step(ta.ball[:, :2])
     rows = []
     for r in q.itertuples(index=False):
         s = int(r.attack_sign)
         fs, c = int(r.frame_start), int(r.frame_end)
         e = min(fs, c - 1)
         ok = e - W + 1 >= 0 and ta.period[e] == ta.period[e - W + 1] == ta.period[c]
-        vin = (dw @ ta.ball[e - W + 1:e + 1, :2]) * s if ok else np.array([np.nan, np.nan])
+        vin = (incoming_velocity(ta.ball[e - W + 1:e + 1, :2], dw, step, (W - 1) / FPS) * s if ok
+               else np.array([np.nan, np.nan]))
         j = np.flatnonzero(ta.player_ids == r.player_id)
         d = np.array([np.nan, np.nan])
         if len(j):

@@ -5,7 +5,8 @@ Usage:
 
 Material: only the project's own figures and tracking animations (no broadcast video):
     outputs/figures/fig1_case.gif / fig1_case.png   (pipeline/readme_figures.py --stage fig1)
-    outputs/step5_v8_examples/ej3_1925299_8_170.gif (v8 perception examples, head-pose view cone)
+    outputs/step5_v8_examples/cases.csv -> its first row with STEP5_V8_VIDEO_CASE_COLUMN True (v8 perception example,
+                                    head-pose view cone)
     outputs/figures/fig2_profiles.png               (pipeline/readme_figures.py --stage fig2)
 Script: docs/video_script.md (adjustments to the draft are documented there).
 
@@ -20,8 +21,10 @@ import imageio.v2 as imageio
 import imageio_ffmpeg
 import matplotlib
 import numpy as np
+import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
+from analytics_cup import params as P
 from analytics_cup.config import OUTPUT_DIR
 
 FIG = OUTPUT_DIR / "figures"
@@ -46,19 +49,19 @@ SCENES = [
     (12, "1 · How likely is each pass to arrive?",
      ["A physical model simulates the ball and every player's run for each teammate:",
       "out-of-match AUC 0.905, equal to SkillCorner's xPass. The passer's turn time,",
-      "learned from body pose, changes the best option in 9.1 % of passes."]),
+      "learned from body pose, changes the best option in 9.2 % of passes."]),
     (10, "2 · What is each pass worth?",
      ["EV = P(success) · value if it arrives + (1 − P) · value if it is lost.",
-      "Here, with turn time #27's P falls 0.62 → 0.36 (EV 0.087 → 0.058):",
-      "★ the best option becomes #25 (EV 0.082); ◆ he chose #27."]),
+      "Here, with turn time #10's P falls 0.62 → 0.42 (EV 0.067 → 0.049):",
+      "★ the best option becomes #22 (EV 0.067); ◆ he chose #15 (EV 0.027)."]),
     (10, "3 · Did he see it?",
      ["Head pose gives a ±60° view cone. ★ = best-EV option, not scanned; ◆ = chosen.",
       "In the 2 matches with pose (1 433 passes) the chosen option was in view",
       "93.9 % of the time; the other options 72.4 %."]),
     (12, "4 · Every passer gets a profile",
-     ["How well he chooses, how much risk he takes and how much help he gets,",
-      "always with a 95 % interval (100 passers profiled). Twenty matches separate few:",
-      "12 of 100 intervals exclude the mean."]),
+     ["How well he chooses, with a 95 % interval: 18 of 100 passers differ from the mean.",
+      "Each option also shows progression and pressure on the receiver: a coach sets",
+      "priorities and gets the best pass under them and the EV it costs."]),
     (8, "Honest limits", []),
 ]
 CARD_LINES = [  # scene 6 text card (README "What decision means" + "Limitations")
@@ -78,7 +81,7 @@ FULL = (0.0, 0.0, 1.0, 1.0)
 # verification frame (FRAME_AT) and most of the scene show a static, uncut view. End boxes were chosen so that no
 # label box is cut (checked on the PNG pixel layout).
 S2_ZOOM = (FULL, FULL, (0.0, 1.0))                                   # full figure: every option with its P
-S3_ZOOM = (FULL, (0.42, 0.26, 0.86, 0.84), (0.10, 0.40))             # labels around the passer, ★ #25 and ◆ #27
+S3_ZOOM = (FULL, (0.40, 0.14, 0.89, 0.78), (0.10, 0.40))             # labels around the passer, ★ #22, #10 and ◆ #15
 S5_ZOOM = (FULL, (0.0, 0.0, 0.50, 1.0), (0.35, 0.55))                # both profiles, then the first one (F. De Vries)
 CRF = 18                                # [REGLA] x264 quality (lower = sharper); 18 keeps small figure text clean and the file far under ~20 MB
 FRAME_AT = 0.6                          # [REGLA] verification frame: 60 % into each scene
@@ -137,6 +140,17 @@ def gif_frames(path, crop=None):
     return out
 
 
+def v8_gif_path() -> Path:
+    cases = pd.read_csv(V8 / "cases.csv")
+    col = P.STEP5_V8_VIDEO_CASE_COLUMN.value
+    if cases[col].dtype != bool:
+        raise TypeError(f"{V8 / 'cases.csv'}: column {col} is not boolean")
+    hit = cases.loc[cases[col], "file"]
+    if hit.empty:
+        raise ValueError(f"{V8 / 'cases.csv'}: no drawn case with {col} True")
+    return V8 / hit.iloc[0]
+
+
 def text_card():
     im = Image.new("RGB", (W, H), BG_DARK)
     d = ImageDraw.Draw(im)
@@ -154,7 +168,7 @@ def text_card():
 def build_renderers():
     fig1_gif = gif_frames(FIG / "fig1_case.gif")
     fig1_png = Image.open(FIG / "fig1_case.png").convert("RGB")
-    v8 = gif_frames(V8 / "ej3_1925299_8_170.gif", V8_CROP)
+    v8 = gif_frames(v8_gif_path(), V8_CROP)
     fig2 = Image.open(FIG / "fig2_profiles.png").convert("RGB")
     card = text_card()
 

@@ -10,7 +10,7 @@ written consent). Numbers in `{{…}}` wait for closed results.
 | 1 | 0:00–0:08 | One pass played at half speed; freeze at the touch; the other nine passing lines fade in | "Every pass is a choice. We don't grade the pass he made. We grade the passes he could have made." | Reuse a v11 case GIF (`step5_v11` animations, after the v11.1 verdict) or a v8 example: `outputs/step5_v8_examples/ej1_1996435_8_131.gif`. Build: freeze-frame + fade-in of all option lines |
 | 2 | 0:08–0:20 | Same frozen frame: each option labelled with P(success); the ball flight and the defenders' arrival simulated on one risky line | "For every teammate, a physical model simulates the ball and every player's run: how likely is it to arrive? It matches SkillCorner's xPass, AUC 0.905. {{TURN_TIME_LINE}}" | Build: option overlay on the same frame (P from `step3v7_option_psuccess`); one interception run drawn with the step 3 physics |
 | 3 | 0:20–0:30 | Options recoloured by EV; ★ best option, ◆ chosen option | "Then what each pass is worth if it arrives, and what it costs if it doesn't. That gives each option an expected value." | Reuse the ★/◆ marking style of `outputs/step5_v8_examples/*.gif`; EV from `step5v5_option_outputs` |
-| 4 | 0:30–0:40 | Head direction and ±60° view cone of the passer; an unscanned best option highlighted | "With body pose we can even ask: did he see it? In two matches, the option he chose was in view 94 % of the time; the alternatives, 72 %." | Reuse directly: `outputs/step5_v8_examples/ej3_1925299_8_170.gif` or `ej4_1925299_8_884.gif` (cone already drawn) |
+| 4 | 0:30–0:40 | Head direction and ±60° view cone of the passer; an unscanned best option highlighted | "With body pose we can even ask: did he see it? In two matches, the option he chose was in view 94 % of the time; the alternatives, 72 %." | Reuse directly: a GIF of `outputs/step5_v8_examples/` (cone already drawn); the video uses the first row of its `cases.csv` with `chosen_scanned` True (`STEP5_V8_VIDEO_CASE_COLUMN`) |
 | 5 | 0:40–0:52 | Profile figure of one player: decision with CI, risk appetite, support | "Add it up and every passer gets a profile: how well he chooses, how much risk he likes, and how much help he gets, always with its uncertainty. {{DECISION_SCORE_LINE}}" | `pipeline/build_profiles.py` output for `{{PLAYER_A}}` (example: `outputs/profiles_example/profile_4322.png`); slow zoom |
 | 6 | 0:52–1:00 | Text card: the three honest limits + repo link | "Every test was pre-registered. Risk, perception and execution have limits, and the README says which. The pass you didn't make." | Build: title card. `{{V11_LIMIT_LINE}}` if the risk premium verdict changes the wording |
 
@@ -38,20 +38,22 @@ block at the top of the script ([REGLA] of presentation). Verification frames (d
 each scene, plus one inside the scene 4→5 fade): `outputs/figures/video_frames/`.
 
 Adjustments to the draft table:
-- **Scene 1 case**: `fig1_case.gif` (the README Figure 1 case, chosen by the pre-set rule v2, rank 1 in
-  `fig1_case_selection.csv`) instead of a v8 example, so scenes 1–3 tell one consistent story with Figure 1. Played at
+- **Scene 1 case**: `fig1_case.gif` (the README Figure 1 case: rank 1 of the pre-set rule v2 in v1.0, frozen
+  by rule v3 while within run-to-run noise of rank 1, `fig1_case_choice.csv`) instead of a v8 example, so scenes 1–3 tell one consistent story with Figure 1. Played at
   1.5× slow motion up to the last frame before the decision; the option lines then cross-fade in.
 - **Scene 2**: no new overlay (no simulated interception run drawn): the full `fig1_case.png` already labels every
   option with P (with and without turn time). The subtitle uses the README numbers: AUC 0.905 = SkillCorner xPass;
-  turn time adopted, changes the best option in 9.1 % of passes (resolves `{{TURN_TIME_LINE}}`).
-- **Scene 3**: zoom on `fig1_case.png` to the labels around the passer (★ #25, ◆ #27) with the Figure 1 numbers
-  (P 0.62 → 0.36, EV 0.087 → 0.058, best #25 EV 0.082). EV formula written as in README Method 3.
-- **Scene 4**: `outputs/step5_v8_examples/ej3_1925299_8_170.gif` (★ best-EV option not scanned, ◆ chosen), cropped
+  turn time adopted, changes the best option in 9.2 % of passes (resolves `{{TURN_TIME_LINE}}`).
+- **Scene 3**: zoom on `fig1_case.png` to the labels around the passer (★ #22, #10, ◆ #15) with the Figure 1 numbers
+  (#10 P 0.62 → 0.42, EV 0.067 → 0.049, best #22 EV 0.067, chosen #15 EV 0.027). EV formula written as in README Method 3.
+- **Scene 4**: the GIF of the first case of the seeded draw in `outputs/step5_v8_examples/cases.csv` whose chosen
+  option was scanned (`chosen_scanned` True, `STEP5_V8_VIDEO_CASE_COLUMN`), so the case shows what the narration's
+  94 % describes (★ best-EV option not scanned, ◆ chosen and in view), cropped
   to the pitch to drop its Spanish title and footer. Perception figures: 93.9 % / 72.4 % of 1 433 passes (README;
   the draft's "94 % / 72 %" rounded them).
 - **Scene 5**: `outputs/figures/fig2_profiles.png` (both profiles, then a zoom on F. De Vries), instead of
   `profile_4322.png`. `{{DECISION_SCORE_LINE}}` resolved as: score with a 95 % interval, 100 passers profiled,
-  12 of 100 intervals exclude the mean.
+  18 of 100 intervals exclude the mean.
 - **Scene 6**: text card with the pre-registration line and three limits (risk premium undetermined, perception 2
   matches, execution no per-player signal). `{{V11_LIMIT_LINE}}` resolved with the README wording ("undetermined").
   No repo link: the repository has no remote yet; add it to `CARD_LINES` when it exists.

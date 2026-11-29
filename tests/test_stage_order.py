@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import time
@@ -136,3 +137,25 @@ def test_fast_opendata_subset(tmp_path):
     assert (dst / "matches.json").read_text(encoding="utf-8").count('"id"') == 2
     assert sorted(p.name for p in (dst / "matches").iterdir()) == ["1", "3"]
     assert (dst / "matches" / "1").resolve() == (src / "matches" / "1").resolve()
+
+
+def test_a_stamp_written_under_other_switches_does_not_count(tmp_path, monkeypatch):
+    from analytics_cup import config
+    monkeypatch.setattr(run_all, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path / "outputs")
+    c = run_all.cmd("b.py", outs=["outputs/b.csv"])
+    (tmp_path / "outputs").mkdir()
+    (tmp_path / "outputs" / "b.csv").write_text("b")
+    argmin, one_se = {"SELECTION_RULE": "argmin", "git_head": "h"}, {"SELECTION_RULE": "one_se", "git_head": "h"}
+    run_all.write_stamp(c, settings=argmin)
+    assert run_all.is_done(c, [], settings=argmin)
+    assert not run_all.is_done(c, [], settings=one_se)
+    stamp = json.loads(run_all.stamp_path(c, settings=argmin).read_text())
+    assert stamp["settings"] == argmin and stamp["command"] == run_all.label(c)
+
+
+def test_run_settings_name_the_result_switches_and_the_code_state():
+    s = run_all.run_settings({"AC_CONTACT_TAG": "x", "PATH": "/bin", P.SELECTION_ENV.value: "argmin"})
+    assert s["SELECTION_RULE"] == P.SELECTION_RULE.value and s["V4_BALL_AFTER_T"] == P.V4_BALL_AFTER_T.value
+    assert s["AC_CONTACT_TAG"] == "x" and "PATH" not in s and P.SELECTION_ENV.value not in s
+    assert {"git_head", "code_diff"} <= set(s)

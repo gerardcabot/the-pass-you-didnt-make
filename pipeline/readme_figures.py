@@ -10,8 +10,13 @@ Stages
            rank by regret = EV_turn(best_turn) - EV_turn(best_noturn), ties by the P drop of best_noturn, then keys.
            The superseded v1 rule (uniform draw, README_FIG1_SEED) is still drawn and kept as a row.
            -> outputs/figures/fig1_case_selection.csv
-  fig1   : still frame at the decision frame (PNG) + short GIF of the pass at rank --rank (default 1, the owner may
-           pick another after the review) -> outputs/figures/fig1_case.png/.gif
+           Rule v3 (28-11-2026): FIGURE_1 = README_FIG1_CASE while it is eligible and its regret is not below the
+           rank-1 regret beyond the run-to-run noise (one-sided test at STEP5_CI_LEVEL of the gap to rank 1, per-run
+           SD README_FIG1_NOISE_SCALE * regret ** README_FIG1_NOISE_POWER / sqrt(2) for each pass); otherwise rank 1,
+           flagged.
+           -> outputs/figures/fig1_case_choice.csv
+  fig1   : still frame at the decision frame (PNG) + short GIF of the FIGURE_1 case of fig1_case_choice.csv (or of
+           rank --rank of the v2 table, for the owner's review) -> outputs/figures/fig1_case.png/.gif
   candidates : PNG + GIF of the top README_FIG1_N_CANDIDATES -> outputs/figures/fig1_candidates/
   fig2   : the two pre-chosen profile figures side by side -> outputs/figures/fig2_profiles.png
 
@@ -20,6 +25,7 @@ Reads only cached outputs (no model is fitted); reuses the tracking loader, pass
 import _paths  # noqa: F401
 import argparse
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -31,6 +37,7 @@ from analytics_cup.tracking import tracking_arrays
 CACHE, OUT, KEYS = A.CACHE, A.OUT, A.KEYS
 FDIR = OUT / "figures"
 SEL = FDIR / "fig1_case_selection.csv"
+CHOICE = FDIR / "fig1_case_choice.csv"
 PROFILE_IDS = tuple(P.README_PROFILE_IDS.value)
 
 
@@ -39,8 +46,8 @@ def ev(f, p):
     return f["f"] * p * f["V_success"] + f["f"] * (1 - p) * f["V_loss_dest"] + (1 - f["f"]) * f["V_feas"]
 
 
-def options():
-    o = pd.read_parquet(CACHE / "step5v9_final_option_values.parquet",
+def options(cache: Path = CACHE) -> pd.DataFrame:
+    o = pd.read_parquet(cache / "step5v9_final_option_values.parquet",
                         columns=KEYS + ["player_id", "is_receiver", "is_option", "offside", "f", "V_success",
                                         "V_loss_dest", "V_feas", "EV", "p_step3", "p_step3_v5", "p_turn", "p_c7"])
     o["event_id"] = o["event_id"].astype(str)
@@ -48,29 +55,37 @@ def options():
     return o
 
 
-def pass_table():
-    ps = pd.read_parquet(CACHE / "step5v9_pass_outputs.parquet",
+def pass_table(cache: Path = CACHE) -> pd.DataFrame:
+    ps = pd.read_parquet(cache / "step5v9_pass_outputs.parquet",
                          columns=KEYS + ["passer_id", "chosen_player", "best_player_ev", "D_ev", "minute_start",
                                          "pass_outcome", "frame"])
     ps["event_id"] = ps["event_id"].astype(str)
     return ps
 
 
-def stage_select(_a):
-    o, ps = options(), pass_table()
-    po = pd.read_parquet(CACHE / "orient_passer_contact.parquet", columns=KEYS + ["face_n", "R"])
+def passer_orientation(cache: Path = CACHE) -> pd.DataFrame:
+    po = pd.read_parquet(cache / "orient_passer_contact.parquet", columns=KEYS + ["face_n", "R"])
     po["event_id"] = po["event_id"].astype(str)
+    return po
+
+
+def regret_table(o: pd.DataFrame, ps: pd.DataFrame, po: pd.DataFrame,
+                 eligible_only: bool = True) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Eligible passes of rule v1 / v2 (or, with eligible_only False, every pass with the passer orientation, regret 0
+    where both bests coincide) with the option values of both bests and the turn-time regret."""
     ps = ps[np.isfinite(ps["D_ev"])]
-    # option set: the one the pipeline maximises over; checked against its own best_player_ev below
+    # option set: the one the pipeline maximises over; checked against its own best_player_ev in stage_select
     cand = o[o["is_option"].astype(bool)]
     bt = cand.loc[cand.groupby(KEYS)["EV"].idxmax(), KEYS + ["player_id"]].rename(columns={"player_id": "best_turn"})
     bn = cand.loc[cand.groupby(KEYS)["EV_noturn"].idxmax(), KEYS + ["player_id"]].rename(
         columns={"player_id": "best_noturn"})
     t = ps.merge(bt, on=KEYS).merge(bn, on=KEYS).merge(po, on=KEYS, how="left")
     agree = float((t["best_turn"] == t["best_player_ev"]).mean())
-    elig = t[(t["best_turn"] != t["best_noturn"]) & np.isfinite(t["face_n"])].sort_values(KEYS).reset_index(drop=True)
-    common = dict(n_universe=len(ps), n_best_changes=int((t["best_turn"] != t["best_noturn"]).sum()),
-                  n_eligible_v1=len(elig), share_best_matches_pipeline=agree)
+    changes = (t["best_turn"] != t["best_noturn"]).to_numpy()
+    oriented = np.isfinite(t["face_n"]).to_numpy()
+    elig = t[oriented & (changes | (not eligible_only))].sort_values(KEYS).reset_index(drop=True)
+    common = dict(n_universe=len(ps), n_best_changes=int(changes.sum()), n_eligible_v1=int((changes & oriented).sum()),
+                  share_best_matches_pipeline=agree)
     # option values of the two bests
     ov = cand[KEYS + ["player_id", "EV", "EV_noturn", "p_turn", "p_step3_v5"]]
     b1 = ov.rename(columns={"player_id": "best_turn", "EV": "EV_turn_best", "EV_noturn": "EV_noturn_best",
@@ -82,29 +97,90 @@ def stage_select(_a):
     e["regret"] = e["EV_turn_best"] - e["EV_turn_best0"]  # README_FIG1_METRIC
     e["P_drop_best0"] = e["P_noturn_best0"] - e["P_turn_best0"]
     assert (e["regret"] >= 0).all(), "best_turn must not lose to best_noturn under the headline EV"
+    return e, common
+
+
+def rank_v2(e: pd.DataFrame, exclude: list[tuple[int, str]]) -> tuple[pd.DataFrame, int]:
+    """Rule v2 ranking of the eligible passes without the known faults; returns it and the number excluded."""
+    excl = pd.DataFrame(exclude, columns=KEYS)
+    excl["event_id"] = excl["event_id"].astype(str)
+    mk = e[KEYS].merge(excl.assign(_x=1), on=KEYS, how="left")["_x"].notna().to_numpy()
+    r = e[~mk].sort_values(["regret", "P_drop_best0", "match_id", "event_id"],
+                           ascending=[False, False, True, True]).reset_index(drop=True)
+    return r.assign(rank=np.arange(1, len(r) + 1)), int(mk.sum())
+
+
+def fit_regret_noise(d: np.ndarray, m: np.ndarray) -> tuple[float, float]:
+    """Run-to-run SD of the regret as scale * m ** power: power = OLS slope of log|d| on log m (scale free),
+    scale = root mean square of d / m ** power (moment form, so the heavy tails of d count)."""
+    d, m = np.asarray(d, float), np.asarray(m, float)
+    ok = np.isfinite(d) & np.isfinite(m) & (d != 0) & (m > 0)
+    if ok.sum() < 3:
+        raise ValueError(f"need >= 3 passes with a nonzero run-to-run change, got {int(ok.sum())}")
+    power = float(np.polyfit(np.log(m[ok]), np.log(np.abs(d[ok])), 1)[0])
+    scale = float(np.sqrt(np.mean((d[ok] / m[ok] ** power) ** 2)))
+    return scale, power
+
+
+def regret_sd(m: np.ndarray | float, scale: float, power: float) -> np.ndarray:
+    return scale * np.power(np.maximum(np.asarray(m, float), 0.0), power)
+
+
+def choose_case(r: pd.DataFrame, case: tuple[int, str], level: float, scale: float, power: float) -> pd.Series:
+    """Rule v3: the frozen case unless rank 1's regret exceeds it beyond the run-to-run noise. regret_sd is the SD of
+    the change between two runs, so one run's deviation has SD regret_sd / sqrt(2); with the two passes independent
+    the measured gap has SD hypot(regret_sd(top), regret_sd(case)) / sqrt(2). One-sided test at `level` (H0: rank 1
+    is not better than the frozen case); rank 1 with the reason when it rejects or the case is not eligible."""
+    from scipy.stats import norm
+    z_crit = float(norm.ppf(level))
+    top = r.iloc[0]
+    hit = r[(r["match_id"] == case[0]) & (r["event_id"].astype(str) == str(case[1]))]
+    info = dict(rule="figure_1", frozen_match_id=case[0], frozen_event_id=str(case[1]), top_match_id=top["match_id"],
+                top_event_id=top["event_id"], z_crit=z_crit, noise_scale=scale, noise_power=power)
+    if hit.empty:
+        return pd.Series({**top.to_dict(), **info, "frozen_rank": np.nan, "gap_to_top": np.nan, "gap_sd": np.nan,
+                          "gap_z": np.nan, "selected_by": "rank1_fallback",
+                          "frozen_check": "frozen case not eligible in this run"})
+    c = hit.iloc[0]
+    gap = float(top["regret"] - c["regret"])
+    sd = float(np.hypot(regret_sd(top["regret"], scale, power), regret_sd(c["regret"], scale, power)) / np.sqrt(2))
+    z = gap / sd if sd > 0 else (0.0 if gap == 0 else np.inf)
+    keep = z <= z_crit
+    pick = c if keep else top
+    check = (f"gap {gap:.5f} = {z:.2f} SD <= {z_crit:.2f}: within run-to-run noise" if keep else
+             f"gap {gap:.5f} = {z:.2f} SD > {z_crit:.2f}: rank 1 is clearly larger")
+    return pd.Series({**pick.to_dict(), **info, "frozen_rank": int(c["rank"]), "gap_to_top": gap, "gap_sd": sd,
+                      "gap_z": z, "selected_by": "frozen_case" if keep else "rank1_fallback", "frozen_check": check})
+
+
+def stage_select(_a):
+    e, common = regret_table(options(), pass_table(), passer_orientation())
     # superseded v1 rule: uniform draw among the same eligible set, kept for the record
     rng = np.random.default_rng(P.README_FIG1_SEED.value)
     k = int(rng.integers(len(e)))
     old = e.iloc[[k]].assign(rule="superseded_random_draw", draw_index=k, seed=P.README_FIG1_SEED.value)
     # v2 rule
-    excl = pd.DataFrame(P.README_FIG1_EXCLUDE.value, columns=KEYS)
-    excl["event_id"] = excl["event_id"].astype(str)
-    mk = e[KEYS].merge(excl.assign(_x=1), on=KEYS, how="left")["_x"].notna().to_numpy()
-    r = e[~mk].sort_values(["regret", "P_drop_best0", "match_id", "event_id"],
-                           ascending=[False, False, True, True]).reset_index(drop=True)
+    r, n_excl = rank_v2(e, P.README_FIG1_EXCLUDE.value)
     old["rank"] = int((r["regret"] > old["regret"].iloc[0]).sum()) + 1  # its position under v2, for the record
-    top = r.head(P.README_FIG1_N_CANDIDATES.value).assign(rule="v2_regret_rank")
+    top = r.head(P.README_FIG1_N_CANDIDATES.value).drop(columns="rank").assign(rule="v2_regret_rank")
     top["rank"] = np.arange(1, len(top) + 1)
-    out = pd.concat([top, old], ignore_index=True).assign(n_excluded_known_fault=int(mk.sum()),
-                                                         n_eligible_v2=len(r), **common)
+    out = pd.concat([top, old], ignore_index=True).assign(n_excluded_known_fault=n_excl, n_eligible_v2=len(r), **common)
     FDIR.mkdir(parents=True, exist_ok=True)
     out.to_csv(SEL, index=False)
+    ch = choose_case(r, tuple(P.README_FIG1_CASE.value), P.STEP5_CI_LEVEL.value, P.README_FIG1_NOISE_SCALE.value,
+                     P.README_FIG1_NOISE_POWER.value)
+    ch.to_frame().T.to_csv(CHOICE, index=False)
     print(out[["rule", "rank"] + KEYS + ["best_noturn", "best_turn", "chosen_player", "EV_noturn_best0",
                                        "EV_turn_best0", "EV_turn_best", "regret", "P_noturn_best0",
                                        "P_turn_best0"]].to_string())
     print("regret quantiles (eligible v2):", r["regret"].quantile([0.5, 0.9, 0.99]).round(4).to_dict())
-    print(common, "excluded known fault:", int(mk.sum()), "eligible v2:", len(r))
-    assert agree == 1.0, "option set differs from the pipeline's best_player_ev"
+    print(common, "excluded known fault:", n_excl, "eligible v2:", len(r))
+    print(f"FIGURE_1: {ch['match_id']} {ch['event_id']} ({ch['selected_by']}; frozen rank {ch['frozen_rank']}; "
+          f"{ch['frozen_check']})")
+    if ch["selected_by"] != "frozen_case":
+        print(f"WARNING: FIGURE_1 is not README_FIG1_CASE {tuple(P.README_FIG1_CASE.value)}; the README caption and the "
+              f"video narration describe that case and must be re-read")
+    assert common["share_best_matches_pipeline"] == 1.0, "option set differs from the pipeline's best_player_ev"
 
 
 def _overlap(a, b):
@@ -337,7 +413,8 @@ def _ranked():
 
 
 def stage_fig1(a):
-    render(_ranked().loc[a.rank], FDIR / "fig1_case.png", FDIR / "fig1_case.gif")
+    s_ = pd.read_csv(CHOICE, dtype={"event_id": str}).iloc[0] if a.rank is None else _ranked().loc[a.rank]
+    render(s_, FDIR / "fig1_case.png", FDIR / "fig1_case.gif")
 
 
 def stage_candidates(_a):
@@ -367,8 +444,8 @@ def stage_fig2(_a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=("select", "fig1", "candidates", "fig2"), required=True)
-    ap.add_argument("--rank", type=int, default=P.README_FIG1_RANK.value,
-                    help="FIGURE_1 = this rank of the v2 rule (owner's pick, README_FIG1_RANK)")
+    ap.add_argument("--rank", type=int, default=None,
+                    help="render this rank of the v2 table instead of the rule-v3 case (owner's review only)")
     a = ap.parse_args()
     FDIR.mkdir(parents=True, exist_ok=True)
     {"select": stage_select, "fig1": stage_fig1, "candidates": stage_candidates, "fig2": stage_fig2}[a.stage](a)

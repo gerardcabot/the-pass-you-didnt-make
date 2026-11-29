@@ -3,6 +3,9 @@ import importlib.util
 import os
 import subprocess
 import sys
+from pathlib import Path
+
+import pytest
 
 from analytics_cup import params as P
 from conftest import ROOT
@@ -117,3 +120,29 @@ def test_git_failure_shows_stderr(tmp_path):
     with pytest.raises(SystemExit) as e:
         download.git("rev-parse", "HEAD", cwd=tmp_path)
     assert "not a git repository" in str(e.value).lower()
+
+
+def test_lfs_files_are_fetched_over_https_and_verified_without_git_lfs(tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    data = b'{"frame": 0}\n' * 40
+    m = tmp_path / "data" / "matches" / "1"
+    m.mkdir(parents=True)
+    f = m / "1_tracking_extrapolated.jsonl"
+    pointer = (f"{P.DATA_LFS_POINTER.value}.github.com/spec/v1\noid sha256:{hashlib.sha256(data).hexdigest()}\n"
+               f"size {len(data)}\n")
+    f.write_text(pointer)
+    urls: list[str] = []
+
+    def urlopen(req: download.urllib.request.Request, timeout: float) -> _Resp:
+        urls.append(req.full_url)
+        return _Resp(data, 200)
+
+    monkeypatch.setattr(download.urllib.request, "urlopen", urlopen)
+    download.fetch_lfs_http(tmp_path, download.lfs_pointers(tmp_path / "data"))
+    assert f.read_bytes() == data and not download.lfs_pointers(tmp_path / "data")
+    assert urls == [P.DATA_OPENDATA_MEDIA_URL.value.format(commit=P.DATA_OPENDATA_COMMIT.value,
+                                                           path="data/matches/1/1_tracking_extrapolated.jsonl")]
+    f.write_text(pointer.replace(f"size {len(data)}", f"size {len(data) + 1}"))
+    with pytest.raises(SystemExit, match="differ from the LFS pointer"):
+        download.fetch_lfs_http(tmp_path, [f])
+    assert not f.with_name(f.name + ".part").exists()

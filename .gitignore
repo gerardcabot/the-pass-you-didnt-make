@@ -7,6 +7,7 @@ __pycache__/
 outputs/*
 !outputs/.gitkeep
 !outputs/figures/
+outputs/figures/fig1_candidates/
 !outputs/check_*.csv
 !outputs/step5_gate.md
 !outputs/step3v7_READY.md
@@ -31,14 +32,19 @@ outputs/*
 !outputs/step5_v10_battery.log
 !outputs/step5_constants.csv
 !outputs/step5_v74_o3_appetite.csv
-# the one v8 view-cone GIF the video stage (pipeline/make_video.py) reads; its generator is archive/step5_v8_perception.py (needs pose)
+!outputs/step4_v3_L2.csv
+!outputs/step5_ball_fault_summary.csv
+!outputs/typical_priorities.csv
+# the drawn v8 cases and the view-cone GIF the video shows (pipeline/make_video.py, STEP5_V8_VIDEO_CASE_COLUMN)
 !outputs/step5_v8_examples/
 outputs/step5_v8_examples/*
-!outputs/step5_v8_examples/ej3_1925299_8_170.gif
+!outputs/step5_v8_examples/cases.csv
+!outputs/step5_v8_examples/ej2_1925299_8_419.gif
 !outputs/profiles/
 outputs/profiles/*
 !outputs/profiles/profiles_Dturn.csv
 !outputs/profiles/profiles_Dturn_percentile.csv
+!outputs/profiles/profiles_Dturn_sens_agreement.csv
 !outputs/profiles/figures/
 outputs/profiles/figures/*
 !outputs/profiles/figures/profile_133498.png
@@ -62,3 +68,6 @@ football/
 # data/download.py default targets
 data/opendata/
 data/pose/
+*.egg-info/
+build/
+dist/

@@ -13,6 +13,7 @@ from scipy.optimize import minimize
 from sklearn.ensemble import HistGradientBoostingRegressor
 
 import orient_common as C
+from analytics_cup.selection import CvScore, cv_score, select, simplicity
 from orient_common import P, wrap
 
 OUT = C.OUTPUT_DIR
@@ -42,10 +43,11 @@ def Fdict(G):
     return {c: G[c].to_numpy() for c in G.columns}
 
 
-def hgb(leaves, seed=0):
+def hgb(leaves: int, seed: int = 0) -> HistGradientBoostingRegressor:
+    """Orientation HGB with ORIENT_HGB_MAXITER boosting iterations (a fixed count, REGLA: no early stopping)."""
     return HistGradientBoostingRegressor(learning_rate=P.ORIENT_HGB_LR.value, max_leaf_nodes=leaves,
-                                         max_iter=int(P.ORIENT_HGB_MAXITER.value * HGB_CAP[0]), early_stopping=True,
-                                         validation_fraction=0.1, n_iter_no_change=20, random_state=seed)
+                                         max_iter=int(P.ORIENT_HGB_MAXITER.value * HGB_CAP[0]), early_stopping=False,
+                                         random_state=seed)
 
 
 def fit(G, cfg, seed=0):
@@ -77,6 +79,16 @@ def tblocks(frame, k):
     return np.clip(np.searchsorted(q, frame, side="right") - 1, 0, k - 1)
 
 
+def block_score(losses: list[float]) -> CvScore:
+    """Mean of the time-block losses and its standard error across the blocks."""
+    return cv_score(losses)
+
+
+def choose_cfg(sc: dict[tuple, CvScore]) -> tuple:
+    """(W, frame, leaves) by SELECTION_RULE; simplicity order SELECTION_SIMPLER['orient']."""
+    return select(sc, simplicity("orient"))
+
+
 def inner_score(G, cfgs, seed):
     rng = np.random.default_rng(seed)
     S = G.iloc[np.sort(rng.choice(len(G), min(P.ORIENT_INNER_SUB.value, len(G)), replace=False))].reset_index(drop=True)
@@ -87,7 +99,7 @@ def inner_score(G, cfgs, seed):
         for k in range(P.ORIENT_INNER_BLOCKS.value):
             M = fit(S[b != k], cfg); pr, _ = predict(M, S[b == k])
             loss.append(np.mean(1 - np.cos(pr - S.torso_n.to_numpy()[b == k])))
-        sc[cfg] = float(np.mean(loss))
+        sc[cfg] = block_score(loss)
     return sc
 
 
@@ -97,14 +109,19 @@ def stage_select():
         t0 = time.perf_counter()
         G = load(mid)
         sc = inner_score(G, grid(), P.ORIENT_SEED.value)
-        best = min(sc, key=sc.get)
-        top = sorted(sc, key=sc.get)[:3]
+        best = choose_cfg(sc)
+        top = list(dict.fromkeys(sorted(sc, key=lambda k: sc[k].mean)[:3] + [best]))
         sc2 = inner_score(G, top, P.ORIENT_SEED.value + 1)
-        same = min(sc2, key=sc2.get) == best
-        log(f"select on {mid}: " + "; ".join(f"{k}: {v:.4f}" for k, v in sorted(sc.items(), key=lambda kv: kv[1])))
-        log(f"  best {best}; re-scored top-3 on a second subsample: {sc2} -> same winner {same} ({time.perf_counter() - t0:.0f} s)")
-        res[str(mid)] = dict(best=list(best), scores={str(k): v for k, v in sc.items()}, rescore_same=bool(same))
-        pd.DataFrame([dict(train_match=mid, W=k[0], frame=k[1], leaves=k[2], inner_loss=v, chosen=k == best) for k, v in sc.items()]).to_csv(
+        same = choose_cfg(sc2) == best
+        log(f"select on {mid} ({P.SELECTION_RULE.value}): " + "; ".join(
+            f"{k}: {v.mean:.4f} se {v.se:.4f}" for k, v in sorted(sc.items(), key=lambda kv: kv[1].mean)))
+        log(f"  chosen {best}; re-scored top-3 + chosen on a second subsample: "
+            f"{ {k: round(v.mean, 4) for k, v in sc2.items()} } -> same choice {same} ({time.perf_counter() - t0:.0f} s)")
+        res[str(mid)] = dict(best=list(best), scores={str(k): v.mean for k, v in sc.items()},
+                             se={str(k): v.se for k, v in sc.items()}, rule=P.SELECTION_RULE.value,
+                             rescore_same=bool(same))
+        pd.DataFrame([dict(train_match=mid, W=k[0], frame=k[1], leaves=k[2], inner_loss=v.mean, inner_se=v.se,
+                           selection_rule=P.SELECTION_RULE.value, chosen=k == best) for k, v in sc.items()]).to_csv(
             OUT / f"orient_select_{mid}.csv", index=False)
         del G
     SEL_JSON.write_text(json.dumps(res, indent=1))
