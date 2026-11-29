@@ -143,12 +143,13 @@ def sens_agreement(tab: pd.DataFrame, level: float) -> pd.DataFrame:
                           "ci_lo": lo, "ci_hi": hi, "ci_level": level, "ci_form": "Fisher z, Bonett-Wright variance"}])
 
 
-COMPS = [  # key, title, prefix, active (ranked), note key
-    ("dec", "Decision quality: D, turn-time P", True),
-    ("sens", "Sensitivity: O5 (risk-neutral D)", False),
-    ("risk", "Risk taken: E[logit P] - logit P chosen", False),
-    ("sup", "Off-ball support (support v2)", False),
-    ("exe", "Execution (real - EV)", False),
+COMPS = [  # key, title, active (ranked)
+    ("dec", "Decision quality: decision score D", True),
+    ("sens", "Sensitivity check: risk-neutral decision score", False),
+    ("risk", "Risk taken: typical minus chosen log-odds of success", False),
+    ("sup", f"Off-ball support: share of his options in the top {P.STEP5_SUPPORT_Q_MAIN.value:.0%} for the situation",
+     False),
+    ("exe", "Execution: realised minus expected value (EV) of the chosen pass", False),
 ]
 
 
@@ -157,20 +158,20 @@ def figure(row, pop, notes, cl, path):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     ink, muted, accent, grid = "#1f2328", "#6e7781", "#2f6db5", "#d0d7de"
-    fig, axes = plt.subplots(len(COMPS), 1, figsize=(7.2, 1.3 * len(COMPS) + 0.9))
+    fig, axes = plt.subplots(len(COMPS), 1, figsize=(7.2, 1.5 * len(COMPS) + 0.95))
     for ax, (pfx, title, active) in zip(axes, COMPS):
         vals = pop.get(pfx)
         ax.set_yticks([])
         for s in ("top", "right", "left"):
             ax.spines[s].set_visible(False)
         ax.spines["bottom"].set_color(grid)
-        ax.tick_params(colors=muted, labelsize=8)
-        ax.set_title(title, loc="left", fontsize=9.5, color=ink, pad=13)
+        ax.tick_params(colors=muted, labelsize=8.5)
+        ax.set_title(title, loc="left", fontsize=10.5, color=ink, pad=25)
         m = row.get(f"{pfx}_mean", np.nan)
         if vals is None or len(vals) == 0 or not np.isfinite(m):
             ax.set_xticks([])
-            ax.text(0, 1.03, notes[pfx], color=muted, fontsize=7.5, transform=ax.transAxes, va="bottom")
-            ax.text(0, 0.35, "not available for this player (below the support eligibility rule)", color=muted,
+            ax.text(0, 1.03, notes[pfx], color=muted, fontsize=8.5, transform=ax.transAxes, va="bottom")
+            ax.text(0, 0.35, "not available for this player (below the minimum sample size)", color=muted,
                     fontsize=8.5, transform=ax.transAxes)
             continue
         jit = np.random.default_rng(0).uniform(-0.25, 0.25, len(vals))
@@ -180,15 +181,16 @@ def figure(row, pop, notes, cl, path):
         ax.scatter([m], [0], s=48, color=col, edgecolors="white", linewidths=1.5, zorder=3)
         ax.axvline(np.nanmedian(vals), color=muted, lw=0.8, ls=":", zorder=0)
         ax.set_ylim(-0.6, 0.6)
-        txt = (f"percentile among eligible: {row[f'{pfx}_pct_rank']:.0%} [{row[f'{pfx}_rank_lo']:.0%}; "
-               f"{row[f'{pfx}_rank_hi']:.0%}] - {notes[pfx]}")
-        ax.text(0, 1.03, txt, color=muted, fontsize=7.5, transform=ax.transAxes, va="bottom")
+        txt = (f"percentile among eligible players: {row[f'{pfx}_pct_rank']:.0%} [{row[f'{pfx}_rank_lo']:.0%}; "
+               f"{row[f'{pfx}_rank_hi']:.0%}]\n{notes[pfx]}")
+        ax.text(0, 1.03, txt, color=muted, fontsize=8.5, transform=ax.transAxes, va="bottom")
     name = row.get("short_name") if isinstance(row.get("short_name"), str) else str(row["passer_id"])
     fig.suptitle(f"{name}  ·  {int(row['n_passes'])} passes, {int(row['n_matches'])} matches", x=0.02, ha="left",
-                 fontsize=11, color=ink)
-    fig.text(0.02, 0.005, f"Dot = player estimate, bar = {cl:.0%} CI ({P.STEP5_PROFILE_CI_FORM.value}, match "
-                          "clusters); grey = all eligible players; dotted = population median.", fontsize=7, color=muted)
-    fig.tight_layout(rect=(0, 0.03, 1, 0.97), h_pad=2.2)
+                 fontsize=12, color=ink)
+    fig.text(0.02, 0.005, f"Dot = player estimate, bar = {cl * 100:.0f} % interval with match-clustered t; grey = all "
+                          "eligible players; dotted = population median;\n[ ] = same interval of the percentile.",
+             fontsize=7.5, color=muted)
+    fig.tight_layout(rect=(0, 0.045, 1, 0.97), h_pad=2.2)
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
@@ -272,11 +274,12 @@ def main():
     agr.to_csv(out / f"profiles_{a.score_col}_sens_agreement.csv", index=False)
     print(f"player-level Spearman({a.score_col}, {a.sens_col}) = {agr.spearman.iloc[0]:.3f} "
           f"[{agr.ci_lo.iloc[0]:.3f}; {agr.ci_hi.iloc[0]:.3f}], {agr.n_players.iloc[0]} players")
-    notes = {"dec": f"population reliability {rel} (v9 battery, period split)",
-             "sens": "O5 recomputed with the turn-time P; not ranked",
-             "risk": "v9 P; positive = riskier than the typical choice; beside, never inside, the score",
-             "sup": f"support v2 q={P.STEP5_SUPPORT_Q_MAIN.value:g}; v9 options; V4 period point (v9) {rel_sup:.2f}; odd/even split fails in v5 G2",
-             "exe": "no per-player signal (v5 G2 FAIL): not interpreted"}
+    notes = {"dec": f"split-half reliability {rel} (first vs second half of the matches)",
+             "sens": "same score with a risk-neutral value of the pass; shown, not ranked",
+             "risk": "positive = riskier than the typical choice; shown beside the score, never inside it",
+             "sup": f"teammates' options; split-half reliability {rel_sup:.2f}, fails when passes are split odd/even: "
+                    "shown, not ranked",
+             "exe": "no reliable player signal: shown, not interpreted"}
     pop = {k: tab[f"{k}_mean"].dropna().to_numpy() for k, _, _ in COMPS}
     ids = tab.passer_id.tolist() if a.players == ["all"] else [int(x) for x in a.players]
     for pid in ids:
