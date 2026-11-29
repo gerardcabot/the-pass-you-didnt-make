@@ -139,7 +139,7 @@ def gif_frames(path, crop=None):
     return out
 
 
-def v8_gif_path():
+def v8_gif_path() -> Path:
     cases = pd.read_csv(V8 / "cases.csv")
     return V8 / cases["file"].iloc[P.STEP5_V8_VIDEO_CASE_ROW.value]
 
