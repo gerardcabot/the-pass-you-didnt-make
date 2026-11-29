@@ -1,0 +1,2 @@
+score,sensitivity,n_players,spearman,ci_lo,ci_hi,ci_level,ci_form
+dec_mean,sens_mean,100,0.9748814881488148,0.9595834083412853,0.9844350869645571,0.95,"Fisher z, Bonett-Wright variance"

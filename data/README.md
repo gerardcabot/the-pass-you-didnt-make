@@ -49,10 +49,10 @@ pinned at commit `a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a`:
   file there). The tracking data and anything derived from it at row level (`outputs/cache/`, which is git-ignored)
   must not be redistributed with this repo; only aggregated results are published here.
 - **Rendered images.** The repo publishes rendered figures and animations only (no coordinates): `outputs/figures/`
-  and `outputs/step5_v8_examples/ej3_1925299_8_170.gif` (1.3 MB, a head-pose view-cone example from the frozen
-  26-10 run). The video stage does not read it: `pipeline/step5_v8_perception.py --stage anim` redraws the examples
-  with a seeded draw, and the video shows the first case of the resulting `cases.csv` whose chosen option was
-  scanned (`STEP5_V8_VIDEO_CASE_COLUMN`).
+  and the head-pose view-cone example the video shows, `outputs/step5_v8_examples/` (`cases.csv` and its GIF):
+  `pipeline/step5_v8_perception.py --stage anim` redraws the examples with a seeded draw, and the video shows the
+  first case of `cases.csv` whose chosen option was scanned (`STEP5_V8_VIDEO_CASE_COLUMN`). The per-pass ball-fault
+  flags (`outputs/step5_ball_fault_passes.csv`) are row-level and stay local; their summary is published.
 - **Body pose**: MIT licence (dataset card `license: mit`); the card asks for credit to SkillCorner. Cite as:
   SkillCorner & PySport (2026), *SkillCorner open data - body pose* (initial testing release),
   Hugging Face dataset `SkillCorner/opendata-bodypose`, revision `a62e1ec`.
