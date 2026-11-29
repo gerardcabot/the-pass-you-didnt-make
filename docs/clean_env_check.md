@@ -90,3 +90,8 @@ figure and GIF labels) except `pipeline/build_profiles.py`, whose stage ran at 1
 clean run; the other two are the parameter dump (`step3v7_constants.csv`, new parameters) and
 `figures/fig1_case_choice.csv` (`selected_by = frozen_case` after the re-freeze to 1899585 8_106). The published
 `outputs/` come from this run.
+
+After the final run, `aaa18f4` changed console output only (progress counters, recorded warning summaries) and two
+equivalent idioms (`.fillna(False).astype(bool)` → `.eq(True)` in step1 / step1c, checked identical on the 20
+matches; `out.copy()` in step5_gate). A `--fast` run at `aaa18f4` reproduced all 198 CSVs of the `--fast` run at
+`e15b8ab` byte for byte.
