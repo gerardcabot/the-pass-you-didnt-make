@@ -52,3 +52,18 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
 | EXTRAPOLATION_SENSITIVITY | not run; stated as such in Limitations (planned: detected only, Monte Carlo shifts of 1, 3, 6 m) | `docs/project_plan.md` (step 7 plan); no step 7 result in `outputs/step5_gate.md` |
 | BALL_FAULT_HANDLING | flagged, not filtered (outputs/step5_ball_fault_passes.csv); README gives the lower bound 139 / 15 572 (0.89 %, no player within 5 m, turn > 90 deg in 0.3 s); from 29-11 counted by the chain (139 / 15 572 in the clean run, see above) | `outputs/step5_gate.md` v7.7 §3; `outputs/step5_ball_fault_summary.csv` |
 | DATA_DOWNLOAD_COMMAND, PIPELINE_COMMAND | replaced by `data/README.md` and `run_all.py` | `data/README.md`, `run_all.py` |
+
+## Related work (README "Related work")
+
+- Bajons, R. & Harringer, T. (2026). A context-aware framework to evaluate passing decisions in soccer. Talks at SAW
+  (5 May) and CASSIS (12 Sep); slides, no paper. https://rbstats.netlify.app/projects/decision_making/index_ds
+- Robberechts, P., Van Roy, M. & Davis, J. (2023). un-xPass. KDD 2023. https://github.com/ML-KULeuven/un-xPass
+- Ben Mrad, I. Evaluating Decision-Making and Pressing Performance from SkillCorner Tracking Data. Analytics Cup 1.0.
+  https://github.com/IdrissaBM/analytics_cup_research
+- Abiyev, A. Decision-xT (D-xT): Context-Aware Penalization of xThreat Based on Decision Quality. Analytics Cup 1.0.
+  https://github.com/anarabiyev/analytics_cup_research_submission
+- Carbinatto, G. PADI: Phase-Adjusted Decision Index. Analytics Cup 1.0. https://github.com/gcarbs1/analytics_cup_research
+- Inghilterra, R. (2026). Was the best pass really playable? Pitch to the Pros 3 finalist.
+  https://ringhilterra.github.io/projects/pitch-to-pros-3/
+- Bekkers, J. (2026, unpublished). Wide Open Gazes: Quantifying Visual Exploratory Behavior in Soccer with Pose Enhanced
+  Positional Data. https://github.com/USSoccerFederation/ssac26_visual_exploratory_behavior
