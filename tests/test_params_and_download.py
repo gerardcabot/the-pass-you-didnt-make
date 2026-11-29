@@ -146,3 +146,28 @@ def test_lfs_files_are_fetched_over_https_and_verified_without_git_lfs(tmp_path:
     with pytest.raises(SystemExit, match="differ from the LFS pointer"):
         download.fetch_lfs_http(tmp_path, [f])
     assert not f.with_name(f.name + ".part").exists()
+
+
+def test_progress_lines_name_each_file_and_say_when_it_is_done(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    from dataclasses import replace
+    data = b"pose" * 100
+    files = {"1.jsonl.zip": (len(data), hashlib.sha256(data).hexdigest()),
+             "2.jsonl.zip": (len(data), hashlib.sha256(data).hexdigest())}
+    monkeypatch.setattr(P, "DATA_POSE_FILES", replace(P.DATA_POSE_FILES, value=files))
+    (tmp_path / "1.jsonl.zip").write_bytes(data)
+    monkeypatch.setattr(download.urllib.request, "urlopen", lambda req, timeout: _Resp(data, 200))
+    download.fetch_pose(tmp_path, dry=False)
+    lines = capsys.readouterr().out.splitlines()
+    assert [ln for ln in lines if ln.startswith("[1/2]")][-1] == "[1/2] 1.jsonl.zip: present, size and SHA-256 ok"
+    assert [ln for ln in lines if ln.startswith("[2/2]")][-1] == "[2/2] 2.jsonl.zip: downloaded, size and SHA-256 ok"
+    assert any(ln.startswith("[2/2] 2.jsonl.zip: download https://") for ln in lines)
+
+
+def test_download_prints_are_flushed_so_that_a_pipe_shows_them_at_once(capsys: pytest.CaptureFixture[str],
+                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    flushed: list[bool] = []
+    real = print
+    monkeypatch.setattr("builtins.print", lambda *a, **k: (flushed.append(k.get("flush", False)), real(*a, **k)))
+    download.say("x")
+    assert flushed == [True]

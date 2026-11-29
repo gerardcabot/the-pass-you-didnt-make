@@ -104,5 +104,5 @@ uv venv --python 3.11 .venv && uv pip install -e ".[test]"
 .venv/bin/python run_all.py --fast     # 4 matches
 .venv/bin/python run_all.py            # final chain, ~3.5 h on a laptop, OMP_NUM_THREADS=3
 ```
-`--fast` (`FAST_*`) only proves the code runs: its numbers are not results.
+`--fast` (~22 min on a laptop) only proves the code runs, not results. API: `docs/api.md`.
 Constants: `src/analytics_cup/params.py`. Licence: MIT (code); cite SkillCorner for the data.

@@ -445,13 +445,25 @@ def check_foreign_files(stages: list[tuple[str, list[Cmd]]], fast: bool, setting
     if len(found) > shown:
         lines.append(f"   ... and {len(found) - shown} more")
     if allow:
-        print("\n".join(lines) + "\nContinuing: --allow-foreign-files.")
+        say("\n".join(lines) + "\nContinuing: --allow-foreign-files.")
         return
     sys.exit("\n".join(lines) + "\nUse an empty OUTPUT_DIR and CACHE_DIR (or pass --allow-foreign-files to accept these files).")
 
 
 def module_name(c: Cmd) -> str:
     return Path(c["script"]).stem
+
+
+def say(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def duration(seconds: float) -> str:
+    if seconds < 60:
+        return f"{seconds:.0f} s"
+    if seconds < 3600:
+        return f"{seconds / 60:.1f} min"
+    return f"{seconds // 3600:.0f} h {seconds % 3600 / 60:.0f} min"
 
 
 def main() -> None:
@@ -479,29 +491,33 @@ def main() -> None:
     if a.fast:
         os.environ["POSE_DERIVED_DIR"] = env["POSE_DERIVED_DIR"]
         stages = build_stages(P.FAST_OVERRIDES.value["V2_N_FOLDS"])
-        print(f"FAST MODE (not results): matches {P.FAST_MATCHES.value}, outputs in {FAST_OUT}")
+        say(f"FAST MODE (not results): matches {P.FAST_MATCHES.value}, outputs in {FAST_OUT}")
     if not a.from_cache:
         check_foreign_files(stages, a.fast, settings, a.allow_foreign_files)
     t_start = time.time()
     total, n_run, n_skip, fails = 0.0, 0, 0, []
     done: list[Cmd] = []
+    n_cmds = sum(len(cmds) for name, cmds in stages if name in sel)
+    n_seen = 0
     for name, cmds in stages:
         if name not in sel:
             done += cmds
             continue
         mins = [c["minutes"] for c in cmds]
         known = sum(m for m in mins if m)
-        print(f"\n== stage {name}: {len(cmds)} commands, approx {known:.0f} min{' + unknown' if None in mins else ''}")
+        say(f"\n== stage {name}: {len(cmds)} commands, approx {known:.0f} min{' + unknown' if None in mins else ''}")
         for c in cmds:
             upstream = list(done)
             done.append(c)
+            n_seen += 1
+            pos = f"[{n_seen}/{n_cmds}]"
             if a.fast and fast_skipped(c):
-                print(f"   [skip:fast] {label(c)}  (FAST_SKIP_COMMANDS)")
+                say(f"   {pos} [skip:fast] {label(c)}  (FAST_SKIP_COMMANDS)")
                 n_skip += 1
                 continue
             if a.matches:
                 if not c["debug_flag"]:
-                    print(f"   [no quick mode] {label(c)}")
+                    say(f"   {pos} [no quick mode] {label(c)}")
                     continue
                 args = c["args"] + [c["debug_flag"], str(a.matches)]
                 todo = True
@@ -515,16 +531,16 @@ def main() -> None:
                                    capture_output=True, text=True, env=env)
                 imp = "import OK" if r.returncode == 0 else "IMPORT FAIL: " + (r.stderr.strip().splitlines() or ["?"])[-1]
                 miss = [p for p in c["outs"] if not resolve(p, a.fast).exists()]
-                print(f"   [skip:cache] {line}  | {imp} | outputs {'present' if not miss else 'MISSING ' + ', '.join(miss)}")
+                say(f"   {pos} [skip:cache] {line}  | {imp} | outputs {'present' if not miss else 'MISSING ' + ', '.join(miss)}")
                 if r.returncode != 0:
                     fails.append(line)
                 n_skip += 1
                 continue
             if not todo:
-                print(f"   [skip] {line}  (up to date: stamp newer than every upstream stamp)")
+                say(f"   {pos} [skip] {line}  (up to date: stamp newer than every upstream stamp)")
                 n_skip += 1
                 continue
-            print(f"   [run ] {line}  ({t_})")
+            say(f"   {pos} [run ] {line}  ({t_})")
             n_run += 1
             if a.dry_run:
                 continue
@@ -532,15 +548,16 @@ def main() -> None:
             r = subprocess.run([py, str(PIPE / c["script"])] + args, cwd=ROOT, env=dict(env, **c["env"]))
             total += time.time() - t0
             if r.returncode != 0:
-                sys.exit(f"FAILED ({r.returncode}): {line}")
+                sys.exit(f"FAILED ({r.returncode}) after {duration(time.time() - t0)}: {line}")
+            say(f"   {pos} finished in {duration(time.time() - t0)} (elapsed {duration(time.time() - t_start)})")
             if a.matches:
                 continue
             miss = [p for p in c["outs"] if not resolve(p, a.fast).exists()]
             if miss:
                 sys.exit(f"command finished but declared outputs are missing: {miss}")
             write_stamp(c, a.fast, settings, t0)
-    print(f"\n{n_run} to run, {n_skip} skipped" + (f"; ran {total / 60:.1f} min" if n_run and not a.dry_run else "")
-          + (f"; wall {(time.time() - t_start) / 60:.1f} min" if a.fast and not a.dry_run else ""))
+    say(f"\n{n_run} to run, {n_skip} skipped" + (f"; ran {total / 60:.1f} min" if n_run and not a.dry_run else "")
+        + (f"; wall {(time.time() - t_start) / 60:.1f} min" if a.fast and not a.dry_run else ""))
     if fails:
         sys.exit(f"{len(fails)} import failure(s)")
 

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 from fnmatch import fnmatch
@@ -34,7 +35,8 @@ def test_every_fast_skip_names_a_command_of_the_chain() -> None:
 
 
 def planned(stdout: str) -> list[str]:
-    return [ln.strip() for ln in stdout.splitlines() if ln.lstrip().startswith(("[run ]", "[skip"))]
+    lines = [re.sub(r"^\[\d+/\d+\] ", "", ln.strip()) for ln in stdout.splitlines()]
+    return [ln for ln in lines if ln.startswith(("[run ]", "[skip"))]
 
 
 def test_a_full_run_plans_every_command() -> None:
@@ -44,6 +46,9 @@ def test_a_full_run_plans_every_command() -> None:
     lines = planned(r.stdout)
     assert len(lines) == sum(len(cmds) for _, cmds in run_all.STAGES)
     assert not [ln for ln in lines if ln.startswith("[skip:fast]")]
+    n = len(lines)
+    counters = [m.group(1, 2) for ln in r.stdout.splitlines() if (m := re.match(r"\s*\[(\d+)/(\d+)\] \[(?:run |skip)", ln))]
+    assert counters == [(str(i), str(n)) for i in range(1, n + 1)]
 
 
 def test_a_fast_dry_run_skips_only_the_fast_skip_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,

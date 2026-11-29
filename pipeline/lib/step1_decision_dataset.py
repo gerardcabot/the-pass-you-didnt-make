@@ -129,7 +129,7 @@ def add_flags(p: pd.DataFrame) -> pd.DataFrame:
     p["set_play_phase"] = p["team_in_possession_phase_type"].eq("set_play")
     p["offside"] = p["pass_outcome"].eq("offside")
     for c in ["one_touch", "quick_pass", "is_header", "hand_pass", "high_pass", "fully_extrapolated"]:
-        p[c] = p[c].fillna(False).astype(bool)
+        p[c] = p[c].eq(True)
     return p
 
 

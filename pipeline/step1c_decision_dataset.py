@@ -95,7 +95,7 @@ def select_filter(n_workers):
     with ProcessPoolExecutor(n_workers) as ex:
         rows = [r for rr in ex.map(per_match_select, match_ids()) for r in rr]
     d = pd.DataFrame(rows)
-    d["centred"] = d["centred"].fillna(False).astype(bool)
+    d["centred"] = d["centred"].eq(True)
     s = d.groupby(["centred", "window", "order"]).sum(numeric_only=True).reset_index()
     s["rmse_one_step_m"] = np.sqrt(s["sse"] / s["n"])
     s["jitter_rms_ms_per_frame"] = np.sqrt(s["jit_ss"] / s["jit_n"])  # sqrt(mean |v(t+1) - v(t)|^2), per component
