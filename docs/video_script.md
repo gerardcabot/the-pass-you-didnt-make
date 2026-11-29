@@ -43,9 +43,9 @@ Adjustments to the draft table:
   1.5× slow motion up to the last frame before the decision; the option lines then cross-fade in.
 - **Scene 2**: no new overlay (no simulated interception run drawn): the full `fig1_case.png` already labels every
   option with P (with and without turn time). The subtitle uses the README numbers: AUC 0.905 = SkillCorner xPass;
-  turn time adopted, changes the best option in 9.1 % of passes (resolves `{{TURN_TIME_LINE}}`).
-- **Scene 3**: zoom on `fig1_case.png` to the labels around the passer (★ #25, ◆ #27) with the Figure 1 numbers
-  (P 0.62 → 0.36, EV 0.087 → 0.058, best #25 EV 0.082). EV formula written as in README Method 3.
+  turn time adopted, changes the best option in 9.2 % of passes (resolves `{{TURN_TIME_LINE}}`).
+- **Scene 3**: zoom on `fig1_case.png` to the labels around the passer (★ #22, #10, ◆ #15) with the Figure 1 numbers
+  (#10 P 0.62 → 0.42, EV 0.067 → 0.049, best #22 EV 0.067, chosen #15 EV 0.027). EV formula written as in README Method 3.
 - **Scene 4**: the GIF of the first case of the seeded draw in `outputs/step5_v8_examples/cases.csv` whose chosen
   option was scanned (`chosen_scanned` True, `STEP5_V8_VIDEO_CASE_COLUMN`), so the case shows what the narration's
   94 % describes (★ best-EV option not scanned, ◆ chosen and in view), cropped
@@ -53,7 +53,7 @@ Adjustments to the draft table:
   the draft's "94 % / 72 %" rounded them).
 - **Scene 5**: `outputs/figures/fig2_profiles.png` (both profiles, then a zoom on F. De Vries), instead of
   `profile_4322.png`. `{{DECISION_SCORE_LINE}}` resolved as: score with a 95 % interval, 100 passers profiled,
-  12 of 100 intervals exclude the mean.
+  18 of 100 intervals exclude the mean.
 - **Scene 6**: text card with the pre-registration line and three limits (risk premium undetermined, perception 2
   matches, execution no per-player signal). `{{V11_LIMIT_LINE}}` resolved with the README wording ("undetermined").
   No repo link: the repository has no remote yet; add it to `CARD_LINES` when it exists.

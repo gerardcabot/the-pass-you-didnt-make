@@ -16,11 +16,11 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     archive/step5_v76_score.py. The ratings sheet and key are not in the repo.
   perception subset 1 433 passes, 93.9 % / 72.4 % . outputs/step5_gate.md v8.1
   support reliability 0.71 [0.62; 0.82] ............ outputs/step5_v5_reliability.csv (support v2 q=0.1, period, q0.5)
-  turn time: dlogloss -0.0008 [-0.0019; 0.0005] .... outputs/step3v9_crit1.csv (main)
-  best-EV option changes in 9.1 % of passes ........ outputs/step5_v9_crit4.csv
-  Dturn reliability 0.52 [0.40; 0.68], 111 passers . outputs/step5_v9_main_v4v5.csv (Dturn, V4 rel period)
+  turn time: dlogloss -0.0007 [-0.0017; 0.0006] .... outputs/step3v9_crit1.csv (main)
+  best-EV option changes in 9.2 % of passes ........ outputs/step5_v9_crit4.csv
+  Dturn reliability 0.55 [0.45; 0.70], 111 passers . outputs/step5_v9_main_v4v5.csv (Dturn, V4 rel period)
   Dturn - D reliability -0.03 [-0.08; 0.01] ........ outputs/step5_v9_crit3c_v4.csv (main, period)
-  risk bias D - Dturn 0.002 [-0.080; 0.084] ........ outputs/step5_v9_crit3.csv (main)
+  risk bias D - Dturn -0.010 [-0.080; 0.044] ...... outputs/step5_v9_crit3.csv (main)
   loss point MAE gap, V3 model, n 1 567 ............ outputs/step4_v3_L2.csv (all, variant iii_v3; step4_value.py
     --stage v3report). 29-11 clean run: 0.00098 [0.00083; 0.00116]. v1.0 (frozen, archive/step5_v10_lossloc.py):
     outputs/step4v10_L2.csv (all, "V3 model (new)") 0.00094 [0.00079; 0.00113]. Variant iii of step4_v3_L2.csv is
@@ -33,14 +33,14 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     within STEP5_V77_FREE_M = 5 m, ball inside the pitch; flagged passes in step5_ball_fault_passes.csv).
     29-11 clean run: 139 / 15 572 = 0.89 % [0.70; 1.08] (3 m: 283 = 1.82 %). v1.0 (frozen, outputs/step5_gate.md
     v7.7 §3, scratch count, nearest-player distance missing in 30.9 % of the turn frames): 89 (3 m: 183)
-  O5 vs Dturn player Spearman 0.98 [0.97; 0.99] ... outputs/profiles/profiles_Dturn_sens_agreement.csv (build_profiles.py)
-  100 profiled; 12 CIs exclude the mean;
+  O5 vs Dturn player Spearman 0.97 [0.96; 0.98] ... outputs/profiles/profiles_Dturn_sens_agreement.csv (build_profiles.py)
+  100 profiled; 18 CIs exclude the mean;
     rank width median 0.76 ......................... outputs/profiles/profiles_Dturn.csv
-  bootstrap coverage 0.50-0.86, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
-  Figure 1 case: frozen 1899585 8_414 (rule v3, 28-11;
-    v1.0 rank 1 of the turn-time regret, kept while
+  bootstrap coverage 0.51-0.88, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
+  Figure 1 case: frozen 1899585 8_106 (rule v3, re-frozen 29-11;
+    rank 1 of the turn-time regret, kept while
     within run-to-run noise of rank 1) ............. outputs/figures/fig1_case_choice.csv, fig1_case_selection.csv
-    EV 0.087 / 0.058 / 0.082, P 0.62 -> 0.36 (v1.0)  (pipeline/readme_figures.py, docs/notes/fig1_selection_rule.md)
+    #10 EV 0.067 -> 0.049, P 0.62 -> 0.42; best #22 EV 0.067  (pipeline/readme_figures.py, docs/notes/fig1_selection_rule.md)
 ```
 
 ## Placeholders resolved on 22-10-2026
@@ -48,5 +48,5 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
 | placeholder | resolution | source |
 |---|---|---|
 | EXTRAPOLATION_SENSITIVITY | not run; stated as such in Limitations (planned: detected only, Monte Carlo shifts of 1, 3, 6 m) | `docs/project_plan.md` (step 7 plan); no step 7 result in `outputs/step5_gate.md` |
-| BALL_FAULT_HANDLING | still pending: neither filtered nor flagged; README gives the lower bound 89 / 15 572 (0.57 %, no player within 5 m, turn > 90 deg in 0.3 s); from 29-11 counted by the chain (139 / 15 572 in the clean run, see above) | `outputs/step5_gate.md` v7.7 §3; `outputs/step5_ball_fault_summary.csv` |
+| BALL_FAULT_HANDLING | flagged, not filtered (outputs/step5_ball_fault_passes.csv); README gives the lower bound 139 / 15 572 (0.89 %, no player within 5 m, turn > 90 deg in 0.3 s); from 29-11 counted by the chain (139 / 15 572 in the clean run, see above) | `outputs/step5_gate.md` v7.7 §3; `outputs/step5_ball_fault_summary.csv` |
 | DATA_DOWNLOAD_COMMAND, PIPELINE_COMMAND | replaced by `data/README.md` and `run_all.py` | `data/README.md`, `run_all.py` |
