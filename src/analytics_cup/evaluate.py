@@ -39,7 +39,10 @@ from .dimensions import (OptionFunction, add_dimension_columns, add_priority_col
                          needs_scales, receiver_pressure, registry_key, resolve_priorities, value_dimension)
 
 if TYPE_CHECKING:
+    from matplotlib.artist import Artist
     from matplotlib.axes import Axes
+    from matplotlib.colors import Colormap, Normalize
+    from mplsoccer import Pitch
 
 KEYS = ["match_id", "event_id"]
 OKEYS = KEYS + ["player_id"]
@@ -146,8 +149,6 @@ def plot_pass(match_id: int, event_id: str, *, table: pd.DataFrame | None = None
     import matplotlib as mpl
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
-    from matplotlib.patches import Circle
-    from mplsoccer import Pitch
 
     st = P.API_PLOT_STYLE.value
     if table is None:
@@ -168,25 +169,16 @@ def plot_pass(match_id: int, event_id: str, *, table: pd.DataFrame | None = None
         raise ValueError(f"the players of event {event_id} in {_cache_dir(outputs)} do not match the table: was the "
                          f"table built from another outputs folder?")
     num = {int(p["id"]): p["number"] for p in match["players"]}
-    pitch = Pitch(pitch_type="skillcorner", pitch_length=match["pitch_length"], pitch_width=match["pitch_width"],
-                  pitch_color="white", line_color=st["pitch_line"], line_zorder=1)
+    pitch = _pitch(match, st)
     if ax is None:
         _, ax = pitch.draw(figsize=st["figsize"])
     else:
         pitch.draw(ax=ax)
     passer = pl[pl["is_passer"].astype(bool)].iloc[0]
     opts = o[o["is_option"]]
-    norm = mpl.colors.Normalize(vmin=opts["ev"].min(), vmax=opts["ev"].max())
-    cmap = mpl.colormaps[st["cmap"]]
+    norm, cmap, _ = _option_layer(ax, opts, (passer["x"], passer["y"]), st)
     for r in opts.sort_values("chosen").itertuples(index=False):
         c = cmap(norm(r.ev))
-        ax.annotate("", xy=(r.dest_x, r.dest_y), xytext=(passer["x"], passer["y"]), zorder=4 if r.chosen else 3,
-                    arrowprops=dict(arrowstyle="-|>", color=st["chosen"] if r.chosen else c,
-                                    lw=3.6 if r.chosen else 1.8, mutation_scale=14, alpha=0.95))
-        if np.isfinite(r.def_dist_at_reception):
-            ax.add_patch(Circle((r.dest_x, r.dest_y), r.def_dist_at_reception, fill=False, ls="--", lw=0.9,
-                                color=st["defender"], alpha=st["ring_alpha"], zorder=2))
-        ax.scatter([r.dest_x], [r.dest_y], s=st["marker_size"] * 0.45, color=c, edgecolor="black", lw=0.6, zorder=5)
         if r.is_best_priority:
             ax.scatter([r.dest_x], [r.dest_y], s=st["marker_size"] * 2.2, marker="*", color=st["best"],
                        edgecolor="black", lw=0.6, zorder=6)
@@ -207,12 +199,10 @@ def plot_pass(match_id: int, event_id: str, *, table: pd.DataFrame | None = None
         ax.text(r.x, r.y, str(num.get(int(r.player_id), "")), fontsize=6.5, ha="center", va="center", color="white",
                 fontweight="bold", zorder=9)
     if zoom:
-        half_l, half_w = match["pitch_length"] / 2, match["pitch_width"] / 2
-        xs = np.concatenate([[passer["x"]], o["x"], opts["dest_x"]])
-        ys = np.concatenate([[passer["y"]], o["y"], opts["dest_y"]])
-        pad = st["zoom_pad_m"]
-        ax.set_xlim(max(np.nanmin(xs) - pad, -half_l - pad / 2), min(np.nanmax(xs) + pad, half_l + pad / 2))
-        ax.set_ylim(max(np.nanmin(ys) - pad, -half_w - pad / 2), min(np.nanmax(ys) + pad, half_w + pad / 2))
+        xlim, ylim = _zoom_limits(match, np.concatenate([[passer["x"]], o["x"], opts["dest_x"]]),
+                                  np.concatenate([[passer["y"]], o["y"], opts["dest_y"]]), st["zoom_pad_m"])
+        ax.set_xlim(*xlim)
+        ax.set_ylim(*ylim)
     plt.colorbar(mpl.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, fraction=0.03, pad=0.01).set_label("EV")
     row = o.iloc[0]
     name = row["passer_name"] if pd.notna(row["passer_name"]) else f"player {int(row['passer_id'])}"
@@ -228,6 +218,46 @@ def plot_pass(match_id: int, event_id: str, *, table: pd.DataFrame | None = None
                Line2D([], [], marker="o", ls="", color=st["defender"], label="opponents")]
     ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=3, fontsize=7.5, frameon=False)
     return ax
+
+
+def _pitch(match: dict, st: Mapping) -> "Pitch":
+    """mplsoccer pitch of the match (SkillCorner coordinates, its own length and width) in the plot style."""
+    from mplsoccer import Pitch
+    return Pitch(pitch_type="skillcorner", pitch_length=match["pitch_length"], pitch_width=match["pitch_width"],
+                 pitch_color="white", line_color=st["pitch_line"], line_zorder=1)
+
+
+def _option_layer(ax: "Axes", opts: pd.DataFrame, origin: tuple[float, float], st: Mapping,
+                  scale: float = 1.0) -> tuple["Normalize", "Colormap", dict[int, list["Artist"]]]:
+    """Every option of opts from origin to its reception point: arrow coloured by EV (the chosen one in the chosen
+    colour), dashed ring of radius def_dist_at_reception and a marker at the reception point; line widths times scale.
+    Returns the EV normalisation, the colour map and the artists of each receiver."""
+    import matplotlib as mpl
+    from matplotlib.patches import Circle
+    norm = mpl.colors.Normalize(vmin=opts["ev"].min(), vmax=opts["ev"].max())
+    cmap = mpl.colormaps[st["cmap"]]
+    arts: dict[int, list["Artist"]] = {}
+    for r in opts.sort_values("chosen").itertuples(index=False):
+        c = cmap(norm(r.ev))
+        a = arts.setdefault(int(r.receiver_id), [])
+        a.append(ax.annotate("", xy=(r.dest_x, r.dest_y), xytext=origin, zorder=4 if r.chosen else 3,
+                             arrowprops=dict(arrowstyle="-|>", color=st["chosen"] if r.chosen else c,
+                                             lw=(3.6 if r.chosen else 1.8) * scale, mutation_scale=14 * scale,
+                                             alpha=0.95)))
+        if np.isfinite(r.def_dist_at_reception):
+            a.append(ax.add_patch(Circle((r.dest_x, r.dest_y), r.def_dist_at_reception, fill=False, ls="--",
+                                         lw=0.9 * scale, color=st["defender"], alpha=st["ring_alpha"], zorder=2)))
+        a.append(ax.scatter([r.dest_x], [r.dest_y], s=st["marker_size"] * 0.45, color=c, edgecolor="black",
+                            lw=0.6 * scale, zorder=5))
+    return norm, cmap, arts
+
+
+def _zoom_limits(match: dict, xs: np.ndarray, ys: np.ndarray,
+                 pad: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Axis limits around the points xs, ys with pad metres, at most pad / 2 beyond the pitch."""
+    half_l, half_w = match["pitch_length"] / 2, match["pitch_width"] / 2
+    return ((max(np.nanmin(xs) - pad, -half_l - pad / 2), min(np.nanmax(xs) + pad, half_l + pad / 2)),
+            (max(np.nanmin(ys) - pad, -half_w - pad / 2), min(np.nanmax(ys) + pad, half_w + pad / 2)))
 
 
 def _cache_dir(outputs: str | Path | None) -> Path:

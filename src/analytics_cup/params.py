@@ -1873,6 +1873,43 @@ API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E0
                             pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
                             label_offset_m=3.0),
                        "TABLE_ONLY", "plot_pass display: the palette of pipeline/step5_animate.COL and README FIGURE_1")
+ANIM_FPS = Param(25, "REGLA", "animate_pass video frame rate (video standard); the 10 fps tracking is interpolated "
+                              "linearly between frames, so the play runs at real speed")
+ANIM_SECONDS_BEFORE = Param(4.0, "REGLA", "animate_pass: seconds of play shown before the decision frame (the blind "
+                                          "review clips' lead-in), never before the start of the period")
+ANIM_SECONDS_AFTER = Param(3.0, "REGLA", "animate_pass: seconds of play shown after the decision frame, enough for the "
+                                         "ball to reach the receiver in most open-play passes (README FIGURE_1 case: "
+                                         "1.9 s from decision to reception), never past the end of the period")
+ANIM_PAUSE_S = Param(1.5, "REGLA", "animate_pass: pause on the decision frame before the coach view (or before the "
+                                   "ball travels, without it)")
+ANIM_OPTIONS_S = Param(4.0, "REGLA", "animate_pass coach view: seconds showing every option with P and EV before the "
+                                     "first priority")
+ANIM_PRIORITY_S = Param(3.5, "REGLA", "animate_pass coach view: seconds per priority (star move + caption)")
+ANIM_STAR_MOVE_S = Param(0.8, "REGLA", "animate_pass coach view: seconds the star takes to move from the previous "
+                                       "priority's best option to the next (smoothstep), inside ANIM_PRIORITY_S")
+ANIM_HOLD_S = Param(1.5, "REGLA", "animate_pass: still frames at the end of the clip")
+ANIM_TRAIL_S = Param(1.0, "REGLA", "animate_pass: length of the ball trail")
+ANIM_GIF_FPS = Param(10, "REGLA", "animate_pass GIF frame rate (the tracking rate; the GIF is made from the MP4)")
+ANIM_GIF_WIDTH_PX = Param(960, "REGLA", "animate_pass GIF width (half of 1080p: a README-sized file)")
+ANIM_CRF = Param(18, "TABLE_ONLY", "animate_pass H.264 quality (x264 CRF; 18 = visually lossless for figures)")
+ANIM_ROTATION_TOL_M = Param(0.5, "REGLA", "animate_pass: the median distance between the tracking at the decision frame "
+                                          "turned to the attacking frame and the table's teammate positions must be "
+                                          "below this, else the table and the tracking are not the same pass (the "
+                                          "check of pipeline/step5_animate)")
+ANIM_STYLE = Param(dict(width_px=1920, height_px=1080, dpi=100, marker_size=380, line_scale=1.6, font_header=26,
+                        font_sub=18, font_number=11, font_table=19, font_legend=15, font_caption=30, font_note=18,
+                        font_clock=20, font_label=15, highlight="#FFE8B0", detected_edge="#222222"),
+                   "TABLE_ONLY", "animate_pass layout at 1080p: frame size, markers, line widths (times those of "
+                                 "plot_pass) and font sizes in points; colours otherwise from API_PLOT_STYLE")
+ANIM_PRIORITY_LABELS = Param({"ev": "highest EV", "typical": "typical passer", "progress": "progress",
+                              "free_receiver": "free receiver"}, "TABLE_ONLY",
+                             "animate_pass caption name of each priority preset")
+ANIM_PRIORITY_NOTES = Param({"ev": "the pass with the highest expected value",
+                             "typical": "how passers in the data weigh value, ground gained and a pressed receiver",
+                             "progress": "the typical passer, plus extra weight on gaining ground towards goal",
+                             "free_receiver": "the typical passer, plus extra weight on a receiver with space"},
+                            "TABLE_ONLY", "animate_pass: one plain line under the caption per priority preset "
+                                          "(API_LEARNED_PRESETS, API_DERIVED_PRESETS)")
 API_BUNDLE_DIR = Param("model_bundle", "REGLA", "folder under <OUTPUT_DIR>/cache that pipeline/model_bundle.py writes: "
                                                 "everything API Mode 2 reads (docs/notes/api_mode2.md section 3)")
 API_BUNDLE_CACHE_FILES = Param(("step3v8_v7slim.pkl", "step3v9_state{fold}.json", "step3v9_tmodel.pkl",
