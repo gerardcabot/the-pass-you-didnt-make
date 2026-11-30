@@ -159,6 +159,8 @@ What to paste back:
 
 - Code: every stamp in `cache/run_all_stamps/` (75 of them) records `git_head` `2bfcd0b` with an empty code diff, so each
   output corresponds to the code at `2bfcd0b` (`release/final`).
+  Before the first push the author e-mail of five merge commits was corrected, which rewrote the commit ids from
+  `e15b8ab` on without changing any tree: `2bfcd0b` is now `9510be5` (same tree `135b791`).
 - Commands: those of the block above, `run_all.py` from the empty `~/Desktop/z_repos/tpydm_run_final2`: 75 commands,
   0 skipped, 232.5 min (3 h 53 min) with `OMP_NUM_THREADS=3`; log `~/Desktop/z_repos/tpydm_run_final2.log`.
 - Against the 29-11 run (`tpydm_run_final`): of the 201 CSVs of the output folder, 171 are byte-identical and 30 differ.
