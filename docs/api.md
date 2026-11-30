@@ -74,3 +74,26 @@ One row per teammate of the passer (the ten pass options), with the pass-level v
 
 Coordinates are metres in the attacking frame (the passer's team attacks towards +x, origin at the centre spot). The
 docstrings of `analytics_cup.evaluate` give the exact definition of every column.
+
+## Mode 2: matches outside the run (in progress)
+
+Design, validation rule and status: `docs/notes/api_mode2.md`. The chain ends with the stage `bundle`
+(`pipeline/model_bundle.py`), which writes `<OUTPUT_DIR>/cache/model_bundle/`: every fitted artefact that a match
+outside the run needs (C7 records, turn-time refits, T(a), orientation, motion and value models, the f and pi fold
+models), the run-level files the per-match feature code reads, the frozen step-3 context and a SHA-256 manifest.
+`analytics_cup.newmatch` reads it:
+
+```python
+from analytics_cup import newmatch as N
+b = N.load_bundle("outputs/fast/cache/model_bundle")
+N.model_folds(b, 1996435)   # a match of the run: its own fold only, as the run did
+N.model_folds(b, 123)       # a new match: every fold; the table is the mean of the fold tables
+```
+
+`N.evaluate_components(bundle, match_id, {fold: components})` turns per-fold component tables (`p_success`,
+`p_executable`, `v_success`, `v_loss`, `v_not_executed`, `pi_raw`, `is_option`, `chosen` per option) into the option
+table: EV, pi, `ev_typical`, `d_pass` and `d_if_chosen` per fold, computed as the chain computes them, then their mean,
+`ev_fold_sd`, `d_pass_fold_sd` and `is_best_ev`. `N.predict_f` and `N.predict_pi` give f and pi from the fold fits.
+The builder of the per-option inputs of a raw match (contact-frame state, option set, C7 and turn-time P, step-4
+states) is not implemented yet, so a raw new match cannot be evaluated end to end. `tools/mode2_holdout.py` runs the
+declared held-out check on a match of the run.
