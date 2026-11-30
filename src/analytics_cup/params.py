@@ -49,7 +49,8 @@ def third_x(pitch_length: float) -> float:
 
 # ============================================================================================ model selection (all steps)
 SELECTION_ENV = Param("AC_SELECTION_RULE", "NUMERIC", "environment variable that selects SELECTION_RULE for a "
-                                                      "sensitivity run (READY_robust_selection.md); unset = the value below")
+                                                      "sensitivity run (READY_robust_selection.md in git history); "
+                                                      "unset = the value below")
 SELECTION_RULES = Param(("one_se", "argmin"), "NUMERIC", "accepted values of SELECTION_RULE (checked at import)")
 SELECTION_RULE = Param(os.environ.get(SELECTION_ENV.value, "one_se"), "REGLA",
                        "rule of every grid selection scored by inner cross-validation in the final chain (step 4 "
@@ -78,7 +79,8 @@ SELECTION_SIMPLER = Param(dict(
     "value is simpler, a tuple = values from simplest to most complex. hgb: fewer leaves, then larger leaves (more "
     "regularisation); kernel_h / zone_smooth_h: wider smoothing; zone_grid: fewer cells (nx = 2 ny on every candidate); "
     "press_r: smaller radius, because as r -> 0 press_n_r and n_def_cone_r are 0 on every state and the model reduces "
-    "to the nested one without them (share of zeros by radius in READY_robust_selection.md); turn_speed_bins: fewer "
+    "to the nested one without them (share of zeros by radius in READY_robust_selection.md, git history); "
+    "turn_speed_bins: fewer "
     "speed bins (k = 0 is the speed-free model); orient: fewer leaves, then the attack frame (2 fewer features than "
     "the ball frame); the history window W has no complexity order (one feature either way), so it is not ordered")
 
@@ -202,7 +204,8 @@ V2_TAIL_SIGMAS =Param(3.0, "NUMERIC", "numerical integration of a row runs until
 V2_CHUNK = Param(6000, "NUMERIC", "rows per vectorised chunk (memory); results do not depend on it (per-row "
                                   "horizon, tests/test_ball_continuation.py)")
 BALL_ENV = Param("AC_BALL_AFTER_T", "NUMERIC", "environment variable that selects V4_BALL_AFTER_T for a separate "
-                                               "refit run (READY_physics_continue.md); unset = the value below")
+                                               "refit run (READY_physics_continue.md in git history); "
+                                               "unset = the value below")
 V4_BALL_AFTER_T = Param(os.environ.get(BALL_ENV.value, "rest"), "REGLA",
                         "ball after the flight time T: 'continue' = the ball keeps moving along the pass line from its "
                         "speed at T (ground: the flight's; lofted: lands at D, keeps bounce_h of its horizontal speed "
@@ -717,7 +720,7 @@ STEP4_MOTION_ITERATIONS = Param("mean held-out inner-CV curve", "REGLA",
                                  "and never stopped before the 1000 cap (19 of 20 final fits at the cap, 11-19 run); "
                                  "letting it decide (cap 20000) stops at 1229-3999 iterations and RAISES the out-of-match "
                                  "MSE (ve_perp +1.7%, d_perp +0.5%) while the out-of-match optimum lies at 648-1723 "
-                                 "(READY_robust_selection.md)")
+                                 "(READY_robust_selection.md, git history)")
 STEP4_MOTION_ES_PATIENCE = Param(1000, "NUMERIC",
                                  "iterations an inner-CV motion fit runs past its best held-out score before it stops "
                                  "(only shortens the fits). Check (step4_value.pick_motion raises): every mean curve is "
@@ -1165,7 +1168,7 @@ ORIENT_W_GRID = Param((0.5, 1.0, 2.0), "REGLA", "causal history window grid (s);
 ORIENT_FRAME_GRID = Param(("attack", "ball"), "REGLA", "canonical frame grid; LEARNED by inner CV")
 ORIENT_HGB_LEAVES = Param((15, 63), "REGLA", "HGB max_leaf_nodes grid; LEARNED by inner CV")
 ORIENT_HGB_LR = Param(0.1, "REGLA", "HGB learning rate (early stopping chooses the number of trees)")
-ORIENT_HGB_MAXITER = Param(400, "REGLA", "number of boosting iterations of the orientation HGB, a fixed count (early stopping off since 19-11-2026: its row-wise split of autocorrelated 10-fps frames never stopped, 4000 of 4000 iterations on the 11-19 inputs). Measured leave-one-match-out mean |error| with that split (train 1996435, test 1925299, cfg (2.0, ball, 63)): 18.80 / 18.73 / 18.73 / 18.79 / 18.87 / 18.95 deg at 100 / 200 / 400 / 1000 / 2000 / 4000 iterations, so 400 sits at the out-of-match optimum; sensitivity: the cv stage logs the x2.5 refit (READY_robust_selection.md)")
+ORIENT_HGB_MAXITER = Param(400, "REGLA", "number of boosting iterations of the orientation HGB, a fixed count (early stopping off since 19-11-2026: its row-wise split of autocorrelated 10-fps frames never stopped, 4000 of 4000 iterations on the 11-19 inputs). Measured leave-one-match-out mean |error| with that split (train 1996435, test 1925299, cfg (2.0, ball, 63)): 18.80 / 18.73 / 18.73 / 18.79 / 18.87 / 18.95 deg at 100 / 200 / 400 / 1000 / 2000 / 4000 iterations, so 400 sits at the out-of-match optimum; sensitivity: the cv stage logs the x2.5 refit (READY_robust_selection.md in git history)")
 ORIENT_INNER_BLOCKS = Param(3, "REGLA", "inner CV: contiguous time blocks of the training data")
 ORIENT_TB_BLOCKS = Param(5, "REGLA", "outer time-blocked CV within each match: contiguous blocks")
 ORIENT_INNER_SUB = Param(80_000, "NUMERIC", "rows subsampled for the inner grid search (memory/time); check: chosen "

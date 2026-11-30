@@ -45,8 +45,9 @@ are not allowed) to the real ones), OUTPUT_DIR = outputs/fast and POSE_DERIVED_D
 The real outputs are not touched. Without --fast, AC_FAST is removed from the environment of every stage.
 
 Approximate minutes per command: from the v1.0 logs (football/football-project/outputs/*.log, one desktop CPU, 2 workers)
-or inferred ('?' = no timing); see READY_step0_3.md. Total about 14-15 h on that machine, dominated by the C7 fit, the v9 folds
-and the v7.4 battery; the 29-11-2026 clean run from an empty folder took 3 h 20 min on a laptop with OMP_NUM_THREADS=3.
+or inferred ('?' = no timing); see READY_step0_3.md (git history). Total about 14-15 h on that machine, dominated by
+the C7 fit, the v9 folds and the v7.4 battery; the 29-11-2026 clean run from an empty folder took 3 h 20 min on a
+laptop with OMP_NUM_THREADS=3.
 """
 import argparse
 import hashlib

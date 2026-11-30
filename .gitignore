@@ -8,6 +8,7 @@ outputs/*
 !outputs/.gitkeep
 !outputs/figures/
 outputs/figures/fig1_candidates/
+outputs/figures/fig1_case_selection.csv
 !outputs/check_*.csv
 !outputs/step5_gate.md
 !outputs/step3v7_READY.md
@@ -63,6 +64,10 @@ outputs/step5_v76_blind_KEY
 
 # local machine paths
 .env
+.env.bak*
+
+# local assistant workspace
+.claude/
 
 # local workspace (private working repo, SkillCorner data, old projects)
 football/
