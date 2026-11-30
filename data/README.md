@@ -53,6 +53,10 @@ pinned at commit `a62e1ec1e3b82952042a7f7fa9dafd77c0e0822a`:
   `pipeline/step5_v8_perception.py --stage anim` redraws the examples with a seeded draw, and the video shows the
   first case of `cases.csv` whose chosen option was scanned (`STEP5_V8_VIDEO_CASE_COLUMN`). The per-pass ball-fault
   flags (`outputs/step5_ball_fault_passes.csv`) are row-level and stay local; their summary is published.
+- **Per-pass values.** The only per-pass model outputs published are those of the passes the README figure and the
+  video show: `outputs/figures/fig1_case_choice.csv` (the Figure 1 pass) and the one row of
+  `outputs/step5_v8_examples/cases.csv` (the view-cone example). The candidate table of Figure 1
+  (`fig1_case_selection.csv`) and the per-pass case tables of the working log `outputs/step5_gate.md` stay local.
 - **Body pose**: MIT licence (dataset card `license: mit`); the card asks for credit to SkillCorner. Cite as:
   SkillCorner & PySport (2026), *SkillCorner open data - body pose* (initial testing release),
   Hugging Face dataset `SkillCorner/opendata-bodypose`, revision `a62e1ec`.

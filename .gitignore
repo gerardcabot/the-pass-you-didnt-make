@@ -8,6 +8,7 @@ outputs/*
 !outputs/.gitkeep
 !outputs/figures/
 outputs/figures/fig1_candidates/
+outputs/figures/fig1_case_selection.csv
 !outputs/check_*.csv
 !outputs/step5_gate.md
 !outputs/step3v7_READY.md
@@ -18,6 +19,7 @@ outputs/figures/fig1_candidates/
 !outputs/step5_v9_crit3c_v4.csv
 !outputs/step5_v9_crit4.csv
 !outputs/step5_v9_main_v4v5.csv
+!outputs/step5_v9_main_summary.csv
 !outputs/step5_v5_reliability.csv
 !outputs/step5_v10_v4v5.csv
 !outputs/step4v10_L2.csv
@@ -34,7 +36,12 @@ outputs/figures/fig1_candidates/
 !outputs/step5_v74_o3_appetite.csv
 !outputs/step4_v3_L2.csv
 !outputs/step5_ball_fault_summary.csv
+!outputs/step5_ball_fault_sens.csv
 !outputs/typical_priorities.csv
+!outputs/mode2_holdout_summary.csv
+!outputs/step3v9_leak_summary.csv
+!outputs/continuation_pretest2_contrasts.csv
+!outputs/team_weights_spread.csv
 # the drawn v8 cases and the view-cone GIF the video shows (pipeline/make_video.py, STEP5_V8_VIDEO_CASE_COLUMN)
 !outputs/step5_v8_examples/
 outputs/step5_v8_examples/*
@@ -60,6 +67,10 @@ outputs/step5_v76_blind_KEY
 
 # local machine paths
 .env
+.env.bak*
+
+# local assistant workspace
+.claude/
 
 # local workspace (private working repo, SkillCorner data, old projects)
 football/

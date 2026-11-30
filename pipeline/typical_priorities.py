@@ -13,6 +13,9 @@ Weights: w_d = beta_d / beta_ev, so that w_ev = 1 (priority_score and ev_cost ar
 an option set does not change with the common factor). CI: match bootstrap (STEP5_BOOT_B replicates, STEP5_SEED,
 percentile at STEP5_CI_LEVEL), each replicate refitted with the scales held at the run's values, warm-started at the
 full fit; the weight CI is the percentile of the replicate ratios.
+Also written (same rows): n_best_changes / share_best_changes = the usable passes whose best option under the fitted
+weights (argmax over the option set of sum_d w_d dim_d / s_d) differs from the best option by EV (argmax of ev; ties:
+the first option in table order, as the API), in sample (the weights are fitted on the same passes).
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import json
@@ -97,6 +100,14 @@ def bootstrap(d: dict, beta: np.ndarray, reps: int) -> np.ndarray:
     return out
 
 
+def best_changes(z: np.ndarray, mask: np.ndarray, weights: np.ndarray) -> int:
+    """Passes whose argmax over the option set of z[..., DIMS] @ weights differs from the argmax of the ev term."""
+    dims = z[..., 1:]
+    score = np.where(mask, dims @ weights, -np.inf)
+    ev = np.where(mask, dims[..., DIMS.index(value_dimension())], -np.inf)
+    return int((score.argmax(1) != ev.argmax(1)).sum())
+
+
 def summarise(d: dict, beta: np.ndarray, se: np.ndarray, boot: np.ndarray) -> pd.DataFrame:
     level = P.STEP5_CI_LEVEL.value
     q = [(1 - level) / 2, 1 - (1 - level) / 2]
@@ -104,6 +115,7 @@ def summarise(d: dict, beta: np.ndarray, se: np.ndarray, boot: np.ndarray) -> pd
     w = ratios(beta)
     wlo, whi = np.quantile(np.stack([ratios(b) for b in boot]), q, axis=0)
     v = value_dimension()
+    changed = best_changes(d["Z"], d["M"], w)
     rows = []
     for j, term in enumerate(TERMS):
         i = j - 1
@@ -111,7 +123,8 @@ def summarise(d: dict, beta: np.ndarray, se: np.ndarray, boot: np.ndarray) -> pd
                          scale=d["scale"][term], weight=w[i] if i >= 0 else np.nan,
                          weight_lo=wlo[i] if i >= 0 else np.nan, weight_hi=whi[i] if i >= 0 else np.nan,
                          n_passes=len(d["ci"]), n_matches=len(np.unique(d["match"])), boot_b=len(boot),
-                         ci_level=level, normalised_to=v))
+                         ci_level=level, normalised_to=v, n_best_changes=changed,
+                         share_best_changes=changed / len(d["ci"])))
     return pd.DataFrame(rows)
 
 

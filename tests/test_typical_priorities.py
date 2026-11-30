@@ -80,6 +80,29 @@ def test_the_default_ev_preset_is_unchanged_and_needs_no_file(tree: Tree) -> Non
         dims.resolve_priorities("attack", tree.outputs / "cache")
 
 
+def test_the_coach_presets_add_their_declared_offset_to_the_typical_weights(tree: Tree) -> None:
+    cache = tree.outputs / "cache"
+    write_preset(cache, WEIGHTS)
+    for name, (base, offsets) in P.API_DERIVED_PRESETS.value.items():
+        assert base == "typical"
+        expected = {k: WEIGHTS[k] + offsets.get(k, 0.0) for k in WEIGHTS}
+        assert dims.resolve_priorities(name, cache) == pytest.approx(expected, rel=0, abs=1e-12)
+        named = E.evaluate_pass(1, "8_3", priorities=name, outputs=tree.outputs, opendata=tree.opendata)
+        explicit = E.evaluate_pass(1, "8_3", priorities=expected, outputs=tree.outputs, opendata=tree.opendata)
+        pd.testing.assert_frame_equal(named, explicit)
+    assert dims.resolve_priorities("progress", cache)["progression"] == pytest.approx(1.4, abs=1e-12)
+    assert dims.resolve_priorities("free_receiver", cache)["receiver_pressure"] == pytest.approx(-1.3, abs=1e-12)
+
+
+def test_a_coach_preset_needs_the_learned_base_preset(tree: Tree) -> None:
+    with pytest.raises(ValueError, match="pass the cache folder"):
+        dims.resolve_priorities("progress")
+    with pytest.raises(FileNotFoundError, match=rf"{STEM}.json is missing"):
+        dims.resolve_priorities("free_receiver", tree.outputs / "cache")
+    with pytest.raises(ValueError, match=r"unknown priority preset.*free_receiver.*progress.*typical"):
+        dims.resolve_priorities("attack", tree.outputs / "cache")
+
+
 def synthetic_design(rng: np.random.Generator, beta: np.ndarray, n: int, k: int, n_matches: int) -> dict:
     z = rng.normal(size=(n, k, len(beta)))
     mask = np.ones((n, k), dtype=bool)
@@ -127,6 +150,27 @@ def test_the_written_files_are_what_the_api_reads(tmp_path: Path) -> None:
     np.testing.assert_allclose(csv["weight"].dropna(), [got[k] for k in TP.DIMS], rtol=0, atol=1e-12)
 
 
+def test_best_changes_counts_passes_whose_best_option_moves_away_from_the_best_by_ev() -> None:
+    z = np.zeros((3, 3, len(TP.TERMS)))
+    ev, prog = TP.TERMS.index("ev"), TP.TERMS.index("progression")
+    z[0, :, ev], z[0, :, prog] = [1.0, 0.9, 0.0], [0.0, 1.0, 0.0]
+    z[1, :, ev], z[1, :, prog] = [0.2, 1.0, 0.1], [0.0, 0.1, 5.0]
+    z[2, :, ev], z[2, :, prog] = [0.5, 0.4, 0.3], [0.0, 0.0, 9.0]
+    mask = np.array([[True, True, True], [True, True, True], [True, True, False]])
+    weights = np.array([1.0 if d == "ev" else 0.5 if d == "progression" else 0.0 for d in TP.DIMS])
+    assert TP.best_changes(z, mask, weights) == 2
+    assert TP.best_changes(z, mask, np.array([1.0 if d == "ev" else 0.0 for d in TP.DIMS])) == 0
+
+
+def test_the_table_reports_the_in_sample_share_of_passes_whose_best_option_changes() -> None:
+    d = synthetic_design(np.random.default_rng(4), np.array([1.5, 0.5, -0.2, 0.25]), 500, 5, 5)
+    fitted, se = TP.fit(d)
+    table = TP.summarise(d, fitted, se, TP.bootstrap(d, fitted, 3))
+    expected = TP.best_changes(d["Z"], d["M"], TP.ratios(fitted))
+    assert table["n_best_changes"].eq(expected).all() and 0 < expected < 500
+    np.testing.assert_allclose(table["share_best_changes"], expected / 500, rtol=0, atol=1e-15)
+
+
 def commands() -> list[tuple[str, dict]]:
     return [(name, c) for name, cmds in run_all.STAGES for c in cmds]
 
@@ -150,6 +194,8 @@ def test_the_small_csv_is_whitelisted_and_the_cache_file_is_not() -> None:
         return subprocess.run(["git", "check-ignore", "-q", path], cwd=ROOT).returncode == 0
     assert not ignored(f"outputs/{STEM}.csv")
     assert ignored(f"outputs/cache/{STEM}.json")
+    for published in ("step3v9_leak_summary.csv", "continuation_pretest2_contrasts.csv", "team_weights_spread.csv"):
+        assert not ignored(f"outputs/{published}")
 
 
 def test_the_typical_dimensions_are_registered_with_values_and_include_the_value_dimension() -> None:
@@ -172,6 +218,7 @@ def test_real_run_weights_reproduce_the_team_weights_v2_pooled_fit() -> None:
     np.testing.assert_allclose(csv["beta_per_sd"], beta, rtol=0, atol=1e-9)
     assert ((csv["ci_lo"] < csv["beta_per_sd"]) & (csv["beta_per_sd"] < csv["ci_hi"])).all()
     assert csv["boot_b"].eq(P.STEP5_BOOT_B.value).all() and csv["ci_level"].eq(P.STEP5_CI_LEVEL.value).all()
+    assert csv["n_best_changes"].eq(TP.best_changes(d["Z"], d["M"], TP.ratios(beta))).all()
     got = dims.resolve_priorities("typical", out / "cache")
     np.testing.assert_allclose([got[k] for k in TP.DIMS], beta[1:] / beta[1], rtol=0, atol=1e-9)
     assert got["ev"] == 1.0

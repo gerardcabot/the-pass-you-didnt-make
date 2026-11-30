@@ -45,8 +45,9 @@ are not allowed) to the real ones), OUTPUT_DIR = outputs/fast and POSE_DERIVED_D
 The real outputs are not touched. Without --fast, AC_FAST is removed from the environment of every stage.
 
 Approximate minutes per command: from the v1.0 logs (football/football-project/outputs/*.log, one desktop CPU, 2 workers)
-or inferred ('?' = no timing); see READY_step0_3.md. Total about 14-15 h on that machine, dominated by the C7 fit, the v9 folds
-and the v7.4 battery; the 29-11-2026 clean run from an empty folder took 3 h 20 min on a laptop with OMP_NUM_THREADS=3.
+or inferred ('?' = no timing); see READY_step0_3.md (git history). Total about 14-15 h on that machine, dominated by
+the C7 fit, the v9 folds and the v7.4 battery; the 29-11-2026 clean run from an empty folder took 3 h 20 min on a
+laptop with OMP_NUM_THREADS=3.
 """
 import argparse
 import hashlib
@@ -140,11 +141,13 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                 minutes=0.5),
             cmd("step4_value.py", ["--stage", "final"], outs=[f"{C}/step4_final_option_values.parquet"], minutes=0.1),
             cmd("step5_gate.py", ["--stage", "pictx"], outs=[f"{C}/{P.PI_CTX_FILE.value}.parquet",
-                                                         f"{O}/{P.PI_CTX_FILE.value}_checks.csv"], minutes=5),
+                                                         f"{O}/{P.PI_CTX_FILE.value}_checks.csv",
+                                                         f"{C}/{P.PI_CTX_MODELS_FILE.value}"], minutes=5),
         ]),
         ("s5", [  # execution probability, step 5 build, two-sided target (EV_alt, a battery truth)
             cmd("step5_feasibility.py", ["--stage", "v5"], outs=[f"{O}/step5_v5_feas_chosen.csv",
-                                                             f"{C}/step5v5_final_option_values.parquet"], minutes=1),
+                                                             f"{C}/step5v5_final_option_values.parquet",
+                                                             f"{C}/{P.STEP5_V5_MODELS_FILE.value}"], minutes=1),
             cmd("step5_gate.py", ["--stage", "final"], outs=[f"{C}/step5v5_option_outputs.parquet",
                                                          f"{C}/step5v5_pass_outputs.parquet"], minutes=7),
             cmd("step4_value.py", ["--stage", "altprep"], outs=[f"{C}/step4_alt_targets.parquet", f"{C}/step4_alt_W.json"]),
@@ -198,6 +201,12 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                                            f"{O}/profiles/profiles_Dturn_sens_agreement.csv",
                                            f"{O}/profiles/figures/profile_<PROFILE_A>.png"], minutes=1),
             cmd("build_profiles.py", ["--ci-form", "percentile"], outs=[f"{O}/profiles/profiles_Dturn_percentile.csv"], minutes=1),
+            cmd("step5_ball_fault.py", ["--stage", "sens"], outs=[f"{O}/step5_ball_fault_sens.csv"], minutes=0.1),
+        ]),
+        ("api", [  # the v8 head-scan table the API reads, then the "typical" preset weights that figures ranks by
+            cmd("step5_v8_perception.py", ["--stage", "stats"], outs=[f"{O}/step5_v8_perpass.csv"], minutes=6),
+            cmd("typical_priorities.py", outs=[f"{O}/{P.API_LEARNED_PRESETS.value['typical']}.csv",
+                                               f"{C}/{P.API_LEARNED_PRESETS.value['typical']}.json"], minutes=1),
         ]),
         ("figures", [
             cmd("readme_figures.py", ["--stage", "select"], outs=[f"{O}/figures/fig1_case_selection.csv",
@@ -208,19 +217,17 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                                                             f"{O}/figures/profile_<PROFILE_A>.png"], minutes=0.5),
         ]),
         ("video", [  # the v8 view-cone GIFs, then the 60 s video of one of them (needs imageio + imageio-ffmpeg)
-            cmd("step5_v8_perception.py", ["--stage", "stats"], outs=[f"{O}/step5_v8_perpass.csv"], minutes=6),
             cmd("step5_v8_perception.py", ["--stage", "anim"], outs=[f"{O}/step5_v8_examples/cases.csv"], minutes=2),
             cmd("make_video.py", outs=[f"{O}/figures/video_1min.mp4"], minutes=2),
-        ]),
-        ("api", [  # the pooled choice weights behind the API preset "typical" (reads every file the API reads)
-            cmd("typical_priorities.py", outs=[f"{O}/{P.API_LEARNED_PRESETS.value['typical']}.csv",
-                                               f"{C}/{P.API_LEARNED_PRESETS.value['typical']}.json"], minutes=1),
         ]),
         ("leak", [  # sensitivity of the option P / D to states taken LEAK_LAGS frames before the contact (2 matches)
             cmd("step3v9_leak.py", ["--stage", "p"], outs=[f"{C}/step3v9_leak_states.parquet", f"{C}/step3v9_leak_p.parquet",
                                                          f"{C}/step3v9_leak_p_checks.csv"], minutes=5),
             cmd("step3v9_leak.py", ["--stage", "summary"], outs=[f"{O}/step3v9_leak_summary.csv",
                                                                f"{O}/step3v9_leak_checks.csv"], minutes=0.5),
+        ]),
+        ("bundle", [  # every fitted artefact API Mode 2 needs for a match outside the run (docs/notes/api_mode2.md)
+            cmd("model_bundle.py", outs=[f"{C}/{P.API_BUNDLE_DIR.value}/manifest.json"], minutes=2),
         ]),
     ]
 

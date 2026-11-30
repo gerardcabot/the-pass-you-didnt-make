@@ -1806,6 +1806,17 @@ def second_ball_apply(m, frame, pred):
     return 1 / (1 + np.exp(-(Xf @ m["coef"] + m["icpt"])))
 
 
+def predict_cal(frame, dest, rec, ctx, second_ball=None):
+    """predict4 with the fit record's physics, theta, spec and trajectory prior, plus every Platt-calibrated column of
+    the record (and p_second_ball when a second-ball model is given)."""
+    pr = predict4(frame, dest, rec["par"], rec["theta"], rec["spec"], ctx, rec["pim"])
+    for c, ab in rec["platt"].items():
+        pr[c.replace("_raw", "_cal")] = v3.platt_apply(pr[c].to_numpy(), ab)
+    if second_ball is not None:
+        pr["p_second_ball"] = second_ball_apply(second_ball, frame, pr)
+    return pr
+
+
 def fit_job4(job):
     """Worker: fit one model on a training set; in-fold q, trajectory prior, Platt and second-ball model; predict the
     test executed passes (and options)."""
@@ -1837,12 +1848,7 @@ def fit_job4(job):
     for name, frame in [("ex_te", ex_te), ("o_te", o_te)]:
         if frame is None or len(frame) == 0:
             continue
-        pr = predict4(frame, dest, par, th, spec, ctx, pim)
-        for c, ab in out["platt"].items():
-            pr[c.replace("_raw", "_cal")] = v3.platt_apply(pr[c].to_numpy(), ab)
-        if sb is not None:
-            pr["p_second_ball"] = second_ball_apply(sb, frame, pr)
-        preds[name] = pr
+        preds[name] = predict_cal(frame, dest, out, ctx, sb)
     out["preds"] = preds
     out["secs_total"] = time.time() - t0
     return out
@@ -1850,7 +1856,8 @@ def fit_job4(job):
 
 # ============================================================================================ setup
 def setup4(only=None):
-    """Data, learned ball / playability / directions and the scalers (rows at the full-data q nodes)."""
+    """Data, learned ball / playability / directions and the scalers (rows at the full-data q nodes). With v2.FROZEN
+    set (API Mode 2) the ball physics, playability tables and scalers are the run's and nothing is learned."""
     p, PA, o, ballp, bf, cls, btab, bd = v3.prepare(only)
     p = p.loc[:, ~p.columns.duplicated()]
     if only is not None:  # option index of the full data (the v3 lattice is keyed by it)
@@ -1871,10 +1878,13 @@ def setup4(only=None):
     cc = cc[(cc["succ"] == 1) & cc["theta_dir"].notna()]
     cc = cc.assign(res=wrap(cc["theta_dir"] - np.arctan2(cc["y_rec_event"] - cc["by"], cc["x_rec_event"] - cc["bx"])))
     dir_res = cc[KEY + ["res", "d_dir"]].reset_index(drop=True)
+    ctx = {"PA": PA, "ballp": ballp, "rc": rc[KEY + ["x_rec_event", "y_rec_event"]], "dirs": dirs, "dir_res": dir_res,
+           "cat": cat}
+    if v2.FROZEN is not None:  # API Mode 2: the run's playability tables and scalers, nothing learned
+        ctx.update(play=v2.FROZEN["play"], z_play=v2.FROZEN["z_play"], scal=v2.FROZEN["scal"])
+        return p, o, ex, ctx, {"ball": ballp, "traj_classes": cls}, btab
     pl = play_tables(ex, bf, nxt)
-    ctx = {"PA": PA, "ballp": ballp, "play": {"feet": pl["feet"], "head": pl["head"], "all": pl["all"]},
-           "rc": rc[KEY + ["x_rec_event", "y_rec_event"]], "dirs": dirs, "dir_res": dir_res, "cat": cat,
-           "z_play": pl["z_play"]}
+    ctx.update(play={"feet": pl["feet"], "head": pl["head"], "all": pl["all"]}, z_play=pl["z_play"])
     dq = DestQ(ex, ctx, ["ground", "lofted"])
     R_ex = v3.build_R(ex, dq(ex), PA, ["ground", "lofted"])
     ctx["scal"] = v3.scalers(R_ex)
@@ -2233,13 +2243,18 @@ def choice_metrics(pr, f, label):
             "mean_options": float(np.mean(np.bincount(grp)))}
 
 
-def avail_stage(args):
-    t_start = time.time()
-    log("==== step3v4 AVAIL (block D) start")
+def avail_features() -> pd.DataFrame:
+    """Block-D option features (avail_frame) of the passes with exactly one receiver; geometry and passer state only."""
     p, PA, o, ballp, bf, cls, btab, bd = v3.prepare()
     p = p.loc[:, ~p.columns.duplicated()]
     f = avail_frame(p, o, PA)
-    f = f[f.groupby(KEY)["is_receiver"].transform("sum") == 1].reset_index(drop=True)
+    return f[f.groupby(KEY)["is_receiver"].transform("sum") == 1].reset_index(drop=True)
+
+
+def avail_stage(args):
+    t_start = time.time()
+    log("==== step3v4 AVAIL (block D) start")
+    f = avail_features()
     f["pass_i"] = f.groupby(KEY, sort=False).ngroup()
     matches = np.sort(f["match_id"].unique())
     fold_of = v2.make_folds(matches, P.V2_N_FOLDS.value, P.V2_FOLD_SEED.value)

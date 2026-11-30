@@ -11,6 +11,7 @@ in-fold bandwidth choice; OOF f is written for step5_gate.py --stage v3build. Co
 Outputs: outputs/cache/step5v3_feas.parquet, outputs/step5_v3_feas_{params,ident,curves,fit,folds}.csv
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
+import pickle
 import sys
 import time
 from pathlib import Path
@@ -50,15 +51,9 @@ def load():
     _, cs, cl, sg = [v for v in S.VARS if v[0] == var][0]
     o["EV"] = o["p"] * o[cs] + (1 - o["p"]) * sg * o[cl]
     R = lambda c: o[c].to_numpy(float).reshape(n, K)  # noqa: E731
-    dp = o[[f"dp_{j:02d}" for j in range(22)]].to_numpy(np.float32).reshape(n, K, 22)[:, 0, :]  # pass-level
-    dl = o[[f"dl_{j:02d}" for j in range(22)]].to_numpy(np.float32).reshape(n, K, 22)
-    th = R("th_in")
-    ot = np.nan_to_num(R("one_touch"))
-    D = dict(o=o, n=n, K=K, n_drop=n_drop, EV=R("EV"), off=R("offside").astype(bool),
-             rec=R("is_receiver").astype(bool), lofted=(o["traj"].to_numpy().reshape(n, K) == "lofted").astype(float),
-             v_along=np.nan_to_num(R("passer_v_along")), n_nan_vel=int(np.isnan(R("passer_v_along")).sum()),
-             cos_in_ot=np.where(np.isfinite(th), np.cos(np.nan_to_num(th)), 0.0) * ot, dp=dp, dl=dl,
-             pexec=R("p_exec_oof"))
+    D = dict(o=o, n=n, n_drop=n_drop, EV=R("EV"), off=R("offside").astype(bool),
+             rec=R("is_receiver").astype(bool), n_nan_vel=int(np.isnan(R("passer_v_along")).sum()),
+             pexec=R("p_exec_oof"), **geometry(o, n, K))
     D["M"] = ~D["off"] | D["rec"]
     D["c"] = D["rec"].argmax(1)
     pk = o[KEYS].iloc[::K].reset_index(drop=True)
@@ -67,6 +62,20 @@ def load():
     D["fold"] = pk["match_id"].map(fm).to_numpy()
     D["fit_ok"] = ~D["off"][np.arange(n), D["c"]] & np.isfinite(D["EV"]).all(1)
     return D
+
+
+def geometry(o: pd.DataFrame, n: int, K: int) -> dict:
+    """Per-option inputs of kern from the option rows o (n passes x K options, sorted by pass then player): passer
+    velocity along the pass, cos(incoming angle) x one-touch, pass-level pressure distances dp, lane distances dl and
+    the lofted flag of the C7 trajectory (traj)."""
+    R = lambda c: o[c].to_numpy(float).reshape(n, K)  # noqa: E731
+    th = R("th_in")
+    ot = np.nan_to_num(R("one_touch"))
+    return dict(K=K, lofted=(o["traj"].to_numpy().reshape(n, K) == "lofted").astype(float),
+                v_along=np.nan_to_num(R("passer_v_along")),
+                cos_in_ot=np.where(np.isfinite(th), np.cos(np.nan_to_num(th)), 0.0) * ot,
+                dp=o[[f"dp_{j:02d}" for j in range(22)]].to_numpy(np.float32).reshape(n, K, 22)[:, 0, :],
+                dl=o[[f"dl_{j:02d}" for j in range(22)]].to_numpy(np.float32).reshape(n, K, 22))
 
 
 def kern(D, hp, hl):
@@ -413,6 +422,18 @@ def _draws(mi):
     return d + [np.flatnonzero(mi != u) for u in mu_]
 
 
+def feas_index(model: str, th: np.ndarray, Gs: np.ndarray, Z3: np.ndarray) -> np.ndarray:
+    """Linear index of the v5 execution model `model` (P_exec = expit(index)) from one fold's coefficients th:
+    standardised geometry Gs (n, K, m) for M1 / M2, logit of the v3 f (n, K) for M3. Also used by API Mode 2."""
+    if model == "M1_direct":
+        return th[0] + Gs @ th[1:]
+    if model == "M2_joint":
+        return th[0] + Gs @ th[1:-1]
+    if model == "M3_calmap":
+        return th[0] + th[1] * Z3
+    raise ValueError(f"unknown v5 execution model {model!r} (params.STEP5_V5_MODELS)")
+
+
 def main_v5():
     t0 = time.perf_counter()
     D = load()
@@ -438,6 +459,7 @@ def main_v5():
     names = list(P.STEP5_V5_MODELS.value)
     LIN = {m_: np.full((n, K), np.nan) for m_ in names}
     prow = []
+    fold_models = {}
     for k in np.unique(folds):
         tr, te = rows & (folds != k), folds == k
         mu, sd = standardise(G, M, tr)
@@ -446,11 +468,12 @@ def main_v5():
         EVs = D["EV"] / sdE
         gc_tr = Gs[tr][np.arange(tr.sum()), c[tr]]
         th1, ok1 = _logit_fit(gc_tr, ye[tr], [BD["a"]] + [BD["b"]] * gc_tr.shape[1])
-        LIN["M1_direct"][te] = th1[0] + Gs[te] @ th1[1:]
         th2, ok2 = _joint_fit(Gs[tr], EVs[tr], M[tr], c[tr], ye[tr], sdE, np.concatenate([th1, [0.0]]))
-        LIN["M2_joint"][te] = th2[0] + Gs[te] @ th2[1:-1]
         th3, ok3 = _logit_fit(Z3[tr][np.arange(tr.sum()), c[tr]][:, None], ye[tr], [BD["a"], BD["b"]])
-        LIN["M3_calmap"][te] = th3[0] + th3[1] * Z3[te]
+        fold_models[int(k)] = {"mu": mu, "sd": sd, "sdE": float(sdE), "M1_direct": th1, "M2_joint": th2,
+                               "M3_calmap": th3}
+        for m_ in names:
+            LIN[m_][te] = feas_index(m_, fold_models[int(k)][m_], Gs[te], Z3[te])
         for m_, th_, ok_, pn in (("M1_direct", th1, ok1, ["a"] + GN), ("M2_joint", th2, ok2, ["a"] + GN + ["beta_s"]),
                                  ("M3_calmap", th3, ok3, ["c0", "c1 (per logit v3 f)"])):
             prow += [{"model": m_, "fold": int(k), "param": pn_, "value": v_ / (sdE if pn_ == "beta_s" else 1),
@@ -546,12 +569,14 @@ def main_v5():
     dc = pd.DataFrame(dcr)
     trig = bool(dc.loc[dc["stat"] == "observed / mean p: executed (not immediate)", "lo"].iloc[0] > 1)
     pge = Pm.copy()
+    pge_models = {}
     if trig:
         pcl = np.clip(Pm, 1e-9, 1 - 1e-9)
         lp = np.log(pcl) - np.log1p(-pcl)
         for k in np.unique(folds):
             trm = okd & (folds != k) & (yfail == 0)
             th, _ = _logit_fit(lp[rr, c][trm][:, None], succ[trm], [BD["a"], BD["b"]])
+            pge_models[int(k)] = th
             pge[folds == k] = expit(th[0] + th[1] * lp[folds == k])
             dc.loc[len(dc)] = {"stat": f"p_ge recalibration fold {k}: d0, d1", "value": f"{th[0]:.4f}, {th[1]:.4f}"}
     dc.loc[len(dc)] = {"stat": "rule triggered (p absorbs immediate failures) -> p_ge refitted", "value": trig}
@@ -579,6 +604,9 @@ def main_v5():
         v5f[ev_] = (v5f["f"] * v5f["p_step3"] * v5f[vs_] + v5f["f"] * (1 - v5f["p_step3"]) * v5f["V_loss_dest"]
                     + (1 - v5f["f"]) * v5f["V_feas"])
     v5f.to_parquet(CACHE / P.STEP5_V5_FINAL_PQ.value)
+    with open(CACHE / P.STEP5_V5_MODELS_FILE.value, "wb") as fh:
+        pickle.dump({"chosen": chosen, "kernel_h": (hp, hl), "g_names": GN, "folds": fold_models,
+                     "pge_triggered": bool(trig), "pge_folds": pge_models}, fh)
     labd = pd.DataFrame([{"stat": k_, "value": v_} for k_, v_ in lab.items()] +
                         [{"stat": "immediate failures among step 5 passes", "value": int(yfail.sum())},
                          {"stat": "immediate failures among fit passes", "value": int(yfail[rows].sum())},

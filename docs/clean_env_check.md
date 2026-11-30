@@ -89,9 +89,86 @@ figure and GIF labels) except `pipeline/build_profiles.py`, whose stage ran at 1
 (15:41), so every output corresponds to the code at `e662fbc`. 198 of 200 CSVs are byte-identical to the 29-11
 clean run; the other two are the parameter dump (`step3v7_constants.csv`, new parameters) and
 `figures/fig1_case_choice.csv` (`selected_by = frozen_case` after the re-freeze to 1899585 8_106). The published
-`outputs/` come from this run.
+`outputs/` came from this run until the release/final run below, which replaces it as their source.
 
 After the final run, `aaa18f4` changed console output only (progress counters, recorded warning summaries) and two
 equivalent idioms (`.fillna(False).astype(bool)` → `.eq(True)` in step1 / step1c, checked identical on the 20
 matches; `out.copy()` in step5_gate). A `--fast` run at `aaa18f4` reproduced all 198 CSVs of the `--fast` run at
 `e15b8ab` byte for byte.
+
+## Final run (release/final)
+
+The run that the submission's `outputs/` and the Mode 2 check come from: `run_all.py` from an empty folder on a clean
+checkout of `release/final` (75 commands, 0 skipped: the 73 of 29-11 plus `step5_ball_fault.py --stage sens` and the
+`bundle` stage), then the Mode 2 from-raw held-out check on the 20 matches against that same run. Commands for zsh on
+macOS, from the repository root of the `release/final` checkout:
+
+```
+git status --short                     # must print nothing: the stamps record HEAD and the code diff
+source "$HOME/Desktop/z_repos/the-pass-you-didnt-make/.venv/bin/activate"
+for v in $(env | grep -o '^AC_[A-Z0-9_]*'); do unset "$v"; done
+export OUT="$HOME/Desktop/z_repos/tpydm_run_final2"
+mkdir "$OUT"                           # fails if it exists: the run needs an empty OUTPUT_DIR / CACHE_DIR
+PYTHONPATH=src python -c "import sys; from analytics_cup.config import pose_path; \
+m = [str(p) for p in (pose_path(1925299), pose_path(1996435)) if not p.is_file()]; sys.exit(f'mount POSE_DIR: {m}' if m else 0)"
+OUTPUT_DIR="$OUT" CACHE_DIR="$OUT/cache" python run_all.py --dry-run | tail -1      # 75 to run, 0 skipped
+caffeinate -ims env OUTPUT_DIR="$OUT" CACHE_DIR="$OUT/cache" OMP_NUM_THREADS=3 python run_all.py 2>&1 | tee "$OUT.log"
+```
+
+The pose check reads `POSE_DIR` of `.env` (the raw pose drive, the Toshiba disk): `pose_extract.py` reads the two
+`<match_id>.jsonl.zip` from it, so the drive must stay mounted for the whole run. The log goes next to the folder, not
+inside it, so that the pre-flight does not count it as a foreign file. About 3.9 h on the laptop of the 29-11 runs (232.5 min for the run of 30-11).
+
+Mode 2 held-out check, after the run (design `docs/notes/api_mode2.md`, section 5 as amended 30-11-2026). Each match
+of the run plays a new match: it is rebuilt from its raw folder on a scratch run under `$OUT/mode2_raw/<id>` with its
+own fold's models from `$OUT/cache/model_bundle`, and its out-of-fold P, EV and D must equal the run's, max |delta| <=
+`API_MODE2_EXACT_ATOL` = 1e-12. The reference run is the same run (`--ref-run "$OUT"`), so the run-to-run reference is
+identically 0; the seed noise of the delay nodes is printed as a diagnostic only (`old_rule_pass`).
+
+```
+for m in 1874553 1886347 1899585 1925299 1927964 1953632 1959846 1986691 1996435 1996436 2006229 2006363 \
+         2007448 2007721 2010085 2011166 2013725 2015213 2016236 2017461; do
+  OUTPUT_DIR="$OUT" CACHE_DIR="$OUT/cache" OMP_NUM_THREADS=3 python tools/mode2_holdout.py --match $m --from-raw \
+    --workdir "$OUT/mode2_raw/$m" --ref-run "$OUT" --csv "$OUT/mode2_holdout_$m.csv" 2>&1 | tee -a "$OUT.mode2.log"
+done
+python - <<'PY'
+import os
+from pathlib import Path
+import pandas as pd
+out = Path(os.environ["OUT"])
+r = pd.concat([pd.read_csv(f).assign(match=f.stem.split("_")[2]) for f in sorted(out.glob("mode2_holdout_*[0-9].csv"))])
+c = pd.concat([pd.read_csv(f).assign(match=f.stem.split("_")[2]) for f in sorted(out.glob("mode2_holdout_*_components.csv"))])
+print(r["match"].nunique(), "matches; adopted on every match:", r.groupby("quantity")["adopted"].all().to_dict())
+print(r[["match", "quantity", "mode2_max", "max_diff_with_run_nodes", "adopted", "old_rule_pass"]].to_string(index=False))
+print(c.groupby("component")["max_abs_diff"].max().to_string())
+PY
+```
+
+What to paste back:
+
+1. `git rev-parse --short HEAD`, `tail -30 "$OUT.log"` and `grep -n -i -E "warn|error|traceback" "$OUT.log" | tail -40`.
+2. `cat "$OUT/figures/fig1_case_choice.csv"` and the `readme_figures.py --stage select` lines of the log: the turn-delay
+   draws are now seeded per option, so P, EV and D differ from the 29-11 run by the Monte Carlo draw; if rank 1 of rule
+   v5 is not `README_FIG1_CASE`, the select stage warns, and the Figure 1 caption, the video narration and the README
+   numbers taken from the run are re-read from this run before publishing.
+3. The output of the summary script above (20 matches; the adoption verdict per quantity, P, EV and D, the per-match
+   table and the per-component maximum), and any match whose loop iteration failed (`grep -n -i traceback
+   "$OUT.mode2.log"`).
+
+### Provenance of the published outputs (run of 30-11-2026)
+
+- Code: every stamp in `cache/run_all_stamps/` (75 of them) records `git_head` `2bfcd0b` with an empty code diff, so each
+  output corresponds to the code at `2bfcd0b` (`release/final`).
+- Commands: those of the block above, `run_all.py` from the empty `~/Desktop/z_repos/tpydm_run_final2`: 75 commands,
+  0 skipped, 232.5 min (3 h 53 min) with `OMP_NUM_THREADS=3`; log `~/Desktop/z_repos/tpydm_run_final2.log`.
+- Against the 29-11 run (`tpydm_run_final`): of the 201 CSVs of the output folder, 171 are byte-identical and 30 differ.
+  The 30 depend on turn time (step 3 / 5 v9 criteria and batteries, profiles and their coverage simulation,
+  `typical_priorities.csv`, the Figure 1 tables, parameter dumps), because the turn-delay draws are now seeded per option. Figure 1 keeps its case, 1996435 8_337 (rank 1 of rule v5).
+- Mode 2 from-raw held-out check on all 20 matches against this run: max |delta| P 4.4e-16, EV 7.3e-17, D 1.4e-17
+  (rule 1e-12, adopted on every match), every other component of the option table 0. Per-match files
+  `mode2_holdout_<match>.csv` and `_components.csv` in the run folder; the published summary is
+  `outputs/mode2_holdout_summary.csv` (max over the 20 matches, tolerance, verdict per quantity).
+- Published `outputs/`: every git-tracked file under `outputs/` that exists in the run folder was copied from it. The
+  tracked files that are not in the run folder are frozen results (`step5_gate.md`, `step5_v76_result.csv`, ...) described
+  in `docs/README_sources.md`. The video was regenerated from this run after the EV in its scene 3 text changed from 0.106
+  to 0.107 (`pipeline/make_video.py`).

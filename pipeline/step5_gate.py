@@ -12,6 +12,7 @@ only rewrites the part below the RESULTS marker. Constants: STEP5_ block of src/
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import argparse
+import pickle
 import sys
 import time
 from dataclasses import dataclass
@@ -778,24 +779,37 @@ def fit_pi_ctx(X: np.ndarray, d1a: np.ndarray, grp: np.ndarray, ch: np.ndarray, 
     return CtxFit(beta, knots, mu, sd, steps)
 
 
+def pi_predict(X: np.ndarray, d1a: np.ndarray, grp: np.ndarray, b_block: np.ndarray,
+               fit: CtxFit) -> tuple[np.ndarray, np.ndarray]:
+    """Block D and pi' of whole passes (grp = pass index, sorted) from one fold's fits; a pass with a non-finite d1a on
+    any option keeps block D. The prediction step of pi_ctx_oof, also used by API Mode 2 (analytics_cup.newmatch)."""
+    import step3v4_pass_success as v4
+    ok = pd.Series(np.isfinite(d1a)).groupby(grp).transform("all").to_numpy(bool)
+    p_pi, _ = v4.softmax_grp(X @ b_block, grp)
+    p_ctx = p_pi.copy()
+    if ok.any():
+        Xe = np.hstack([X[ok], ctx_columns(d1a[ok], fit)])
+        p_ctx[ok], _ = v4.softmax_grp(Xe @ fit.beta, grp[ok])
+    return p_pi, p_ctx
+
+
 def pi_ctx_oof(X: np.ndarray, d1a: np.ndarray, grp: np.ndarray, ch: np.ndarray, fold: np.ndarray,
-               quantiles: tuple[float, ...]) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
+               quantiles: tuple[float, ...]) -> tuple[np.ndarray, np.ndarray, pd.DataFrame, dict[int, dict]]:
     """Out of fold over `fold`: the block-D refit (as step3v4 avail_stage) and pi' (fit_pi_ctx on the training passes
     whose every option has a finite d1a, started at that fold's block-D fit); passes without d1a keep block D.
-    Returns (block D, pi', one check row per fold)."""
+    Returns (block D, pi', one check row per fold, {fold: {"block_d": beta, "ctx": CtxFit}})."""
     import step3v4_pass_success as v4
     ok = pd.Series(np.isfinite(d1a)).groupby(grp).transform("all").to_numpy(bool)
     p_pi, p_ctx = np.zeros(len(grp)), np.zeros(len(grp))
     rows = []
+    models = {}
     for fo in np.unique(fold):
         tr, te = fold != fo, fold == fo
         b_pi, _, conv = v4.clogit_fit(X[tr], grp[tr], ch[tr])
-        p_pi[te], _ = v4.softmax_grp(X[te] @ b_pi, grp[te])
-        p_ctx[te] = p_pi[te]
-        t2, e2 = tr & ok, te & ok
-        fit = fit_pi_ctx(X, d1a, grp, ch, t2, quantiles, b_pi)
-        Xe = np.hstack([X[e2], ctx_columns(d1a[e2], fit)])
-        p_ctx[e2], _ = v4.softmax_grp(Xe @ fit.beta, grp[e2])
+        fit = fit_pi_ctx(X, d1a, grp, ch, tr & ok, quantiles, b_pi)
+        p_pi[te], p_ctx[te] = pi_predict(X[te], d1a[te], grp[te], b_pi, fit)
+        models[int(fo)] = {"block_d": b_pi, "ctx": fit}
+        e2 = te & ok
         row = {"fold": int(fo), "block_d_converged": conv, "ctx_newton_steps": fit.newton_steps,
                "n_test_pass": int(ch[te].sum()), "n_test_pass_ctx": int((ch & e2).sum()),
                **{f"knot{j}": k for j, k in enumerate(fit.knots)},
@@ -805,7 +819,7 @@ def pi_ctx_oof(X: np.ndarray, d1a: np.ndarray, grp: np.ndarray, ch: np.ndarray, 
         rows.append(row)
         log(f"pictx fold {fo}: block D converged {conv}, pi' Newton steps {row['ctx_newton_steps']}, OOF mean log "
             f"p(chosen) {row['ll_block_d']:.5f} -> {row['ll_ctx']:.5f}")
-    return p_pi, p_ctx, pd.DataFrame(rows)
+    return p_pi, p_ctx, pd.DataFrame(rows), models
 
 
 def pi_ctx_nn() -> pd.DataFrame:
@@ -840,7 +854,7 @@ def stage_pictx() -> None:
     q = P.PI_CTX_KNOT_Q.value[P.PI_CTX_KNOTS.value]
     log(f"pictx: {len(f)} options, {int(ch.sum())} passes, D1a from {P.PI_CTX_STATES.value}, {P.PI_CTX_KNOTS.value} "
         f"knots; D uses it: {P.PI_CTX.value}")
-    p_pi, p_ctx, tab = pi_ctx_oof(X, d1a, f["pass_i"].to_numpy(), ch, f["fold"].to_numpy(), q)
+    p_pi, p_ctx, tab, models = pi_ctx_oof(X, d1a, f["pass_i"].to_numpy(), ch, f["fold"].to_numpy(), q)
     err = float(np.max(np.abs(p_pi - f["p_avail_oof"].to_numpy())))
     if not err <= P.PI_CTX_REPRO_ATOL.value:
         raise RuntimeError(f"block-D refit does not reproduce p_avail_oof: max |diff| {err:.3e}")
@@ -855,6 +869,10 @@ def stage_pictx() -> None:
     out = f[KEYS + ["player_id", "is_receiver", "fold", "p_avail_oof", "nn_def_d"]].assign(
         d1a=d1a, **{P.PI_CTX_COL.value: p_ctx})
     out.to_parquet(CACHE / f"{P.PI_CTX_FILE.value}.parquet", index=False)
+    with open(CACHE / P.PI_CTX_MODELS_FILE.value, "wb") as fh:
+        pickle.dump({"avail_knots": knots, "avail_scal": scal,
+                     "folds": {k: {"block_d": m["block_d"], "ctx_beta": m["ctx"].beta, "ctx_knots": m["ctx"].knots,
+                                   "ctx_mu": m["ctx"].mu, "ctx_sd": m["ctx"].sd} for k, m in models.items()}}, fh)
     pd.concat([tab.assign(check="fold"), pd.DataFrame([{"check": k, "value": v} for k, v in summary.items()])],
               ignore_index=True).to_csv(OUT / f"{P.PI_CTX_FILE.value}_checks.csv", index=False)
     log(f"pictx done in {time.perf_counter() - t0:.0f} s")

@@ -82,9 +82,9 @@ def test_bootstrap_interval_covers_the_mean():
     assert lo < x.mean() < hi and hi - lo == pytest.approx(2 * 1.96 * 0.02 / np.sqrt(2000), rel=0.15)
 
 
-def test_leak_stage_runs_last_and_declares_its_outputs():
+def test_leak_stage_runs_after_every_result_stage_and_declares_its_outputs():
     names = [s for s, _ in run_all.STAGES]
-    assert names[-1] == "leak"
+    assert names[-2:] == ["leak", "bundle"]
     outs = [o for _, cmds in run_all.STAGES if _ == "leak" for c in cmds for o in c["outs"]]
     assert {"step3v9_leak_summary.csv", "step3v9_leak_p.parquet"} <= {o.rsplit("/", 1)[-1] for o in outs}
     assert set(P.LEAK_MATCHES.value) <= set(P.FAST_MATCHES.value)

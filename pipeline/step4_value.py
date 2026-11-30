@@ -2153,6 +2153,64 @@ def comps_of(L, nb):
     return out
 
 
+def v3_state_inputs(op, pl):
+    """Contact-frame player arrays (event_arrays), the event row e of every option of op, the option player's attacker
+    slot rs (-1 if absent), the goalkeeper ids and the half pitch length per match."""
+    ev, E = event_arrays(pl)
+    e = op[["match_id", "event_id"]].merge(ev, on=["match_id", "event_id"], how="left")["e"].to_numpy()
+    assert np.isfinite(e.astype(float)).all()
+    e = e.astype(int)
+    rs = np.full(len(op), -1, np.int16)
+    hit = E["Apid"][e] == op["player_id"].to_numpy()[:, None]
+    rs[hit.any(1)] = np.argmax(hit, 1)[hit.any(1)]
+    gk = set().union(*(gk_ids(m) for m in op["match_id"].unique()))
+    half = {m: load_match(m)["pitch_length"] / 2 for m in op["match_id"].unique()}
+    return E, e, rs, gk, half
+
+
+def v3_fold_rows(op, r, E, e, rs, half):
+    """Per-option inputs of the state builders for the rows r of op (step4_hyp3_options with opt_row)."""
+    er = e[r]
+    return dict(er=er, rr=rs[r], dest=op.loc[r, ["dest_x_v2", "dest_y_v2"]].to_numpy(float),
+                T=op.loc[r, "dest_T_v2"].to_numpy(float), lof=(op.loc[r, "traj"] == "lofted").to_numpy(float),
+                b0=op.loc[r, ["ball_x", "ball_y"]].to_numpy(float), hv=op.loc[r, "match_id"].map(half).to_numpy(float),
+                Dpid=E["Dpid"][er])
+
+
+def v3_succ_states(op, r, E, e, rs, gk, half, mods, k):
+    """succ_iii: features3 of the success state (learned motion of fold k's model, option player at the destination)."""
+    x = v3_fold_rows(op, r, E, e, rs, half)
+    rr, dest = x["rr"], x["dest"]
+    mv = move_players(E, x["er"], rr, dest, x["T"], x["lof"], x["b0"], gk, mods)
+    A3 = mv["A"][1].copy()
+    ok = np.flatnonzero(rr >= 0)
+    A3[ok, rr[ok], 0], A3[ok, rr[ok], 1] = dest[ok, 0], dest[ok, 1]
+    Fs = features3(dest.astype(np.float32), A3, mv["D"][1], rr, x["hv"])
+    Fs.insert(0, "opt_row", op.loc[r, "opt_row"].to_numpy())
+    Fs["fold"] = k
+    return Fs
+
+
+def v3_feas_states(op, r, E, e, rs, gk, half, mods, k, fz):
+    """feas_ii / feas_iii: failure to execute = ball + the learned offset (fz = step4_v3_feas.json) in the intended-pass
+    frame at the learned time; the defender nearest that point takes the ball."""
+    x = v3_fold_rows(op, r, E, e, rs, half)
+    dest, b0 = x["dest"], x["b0"]
+    u = dest - b0
+    un = np.maximum(np.hypot(u[:, 0], u[:, 1]), 1e-6)
+    ux, uy = u[:, 0] / un, u[:, 1] / un
+    Lp = np.column_stack([b0[:, 0] + fz["along"] * ux - fz["perp"] * uy, b0[:, 1] + fz["along"] * uy + fz["perp"] * ux])
+    Tf = np.full(len(r), fz["t_imm"])
+    mv = move_players(E, x["er"], x["rr"], Lp, Tf, x["lof"], b0, gk, mods)
+    out = {}
+    for vi, var in enumerate(("ii", "iii")):
+        Fl, cp = loss_feats(Lp, mv["A"][vi], mv["D"][vi], x["Dpid"], x["hv"])
+        Fl.insert(0, "opt_row", op.loc[r, "opt_row"].to_numpy())
+        Fl["comp"], Fl["M"], Fl["Lx"], Fl["Ly"], Fl["Lt"], Fl["ctrl_pid"], Fl["fold"] = -1, 1.0, Lp[:, 0], Lp[:, 1], Tf, cp, k
+        out[f"feas_{var}"] = Fl
+    return out
+
+
 def stage_v3states(n):
     pl = pd.read_parquet(CACHE / "step1c_players.parquet")
     op = pd.read_parquet((CACHE / "step4_hyp3_options.parquet"))
@@ -2163,15 +2221,7 @@ def stage_v3states(n):
     log(f"v3states: loss density found for {L['M0'].notna().mean():.4f} of {len(op)} options")
     with open((CACHE / "step4_v3_feas.json")) as fh:
         fz = json.load(fh)
-    ev, E = event_arrays(pl)
-    e = op[["match_id", "event_id"]].merge(ev, on=["match_id", "event_id"], how="left")["e"].to_numpy()
-    assert np.isfinite(e.astype(float)).all()
-    e = e.astype(int)
-    rs = np.full(len(op), -1, np.int16)
-    hit = E["Apid"][e] == op["player_id"].to_numpy()[:, None]
-    rs[hit.any(1)] = np.argmax(hit, 1)[hit.any(1)]
-    gk = set().union(*(gk_ids(m) for m in op["match_id"].unique()))
-    half = {m: load_match(m)["pitch_length"] / 2 for m in op["match_id"].unique()}
+    E, e, rs, gk, half = v3_state_inputs(op, pl)
     out = {k_: [] for k_ in V3_KINDS}
     fsel = sorted(op["fold"].unique()) if FOLD_ARG == "all" else [int(x) for x in FOLD_ARG.split(",")]
     for k in fsel:
@@ -2182,22 +2232,9 @@ def stage_v3states(n):
         r = np.flatnonzero((op["fold"] == k).to_numpy())
         if n:
             r = r[np.isin(op.loc[r, "match_id"].to_numpy(), op.loc[r, "match_id"].unique()[:1])]
-        er, rr = e[r], rs[r]
-        dest = op.loc[r, ["dest_x_v2", "dest_y_v2"]].to_numpy(float)
-        T = op.loc[r, "dest_T_v2"].to_numpy(float)
-        lof = (op.loc[r, "traj"] == "lofted").to_numpy(float)
-        b0 = op.loc[r, ["ball_x", "ball_y"]].to_numpy(float)
-        hv = op.loc[r, "match_id"].map(half).to_numpy(float)
-        Dpid = E["Dpid"][er]
-        # success (iii), features3
-        mv = move_players(E, er, rr, dest, T, lof, b0, gk, mods)
-        A3 = mv["A"][1].copy()
-        ok = np.flatnonzero(rr >= 0)
-        A3[ok, rr[ok], 0], A3[ok, rr[ok], 1] = dest[ok, 0], dest[ok, 1]
-        Fs = features3(dest.astype(np.float32), A3, mv["D"][1], rr, hv)
-        Fs.insert(0, "opt_row", op.loc[r, "opt_row"].to_numpy())
-        Fs["fold"] = k
-        out["succ_iii"].append(Fs)
+        x = v3_fold_rows(op, r, E, e, rs, half)
+        er, rr, lof, b0, hv, Dpid = (x[c] for c in ("er", "rr", "lof", "b0", "hv", "Dpid"))
+        out["succ_iii"].append(v3_succ_states(op, r, E, e, rs, gk, half, mods, k))
         Lk = L.iloc[r].reset_index(drop=True)
         for kind, nb, sel in (("loss", NBM, np.ones(len(r), bool)),
                               ("loss6", NBC, op.loc[r, "is_receiver"].astype(bool).to_numpy())):
@@ -2215,18 +2252,8 @@ def stage_v3states(n):
                     Fl["comp"], Fl["M"], Fl["Lx"], Fl["Ly"], Fl["Lt"], Fl["ctrl_pid"], Fl["fold"] = \
                         c, M[v], X[v], Y[v], Tc[v], cp, k
                     out[f"{kind}_{var}"].append(Fl)
-        # failure to execute: ball + learned offset in the intended-pass frame, at the learned time
-        u = dest - b0
-        un = np.maximum(np.hypot(u[:, 0], u[:, 1]), 1e-6)
-        ux, uy = u[:, 0] / un, u[:, 1] / un
-        Lp = np.column_stack([b0[:, 0] + fz["along"] * ux - fz["perp"] * uy, b0[:, 1] + fz["along"] * uy + fz["perp"] * ux])
-        Tf = np.full(len(r), fz["t_imm"])
-        mv = move_players(E, er, rr, Lp, Tf, lof, b0, gk, mods)
-        for vi, var in enumerate(("ii", "iii")):
-            Fl, cp = loss_feats(Lp, mv["A"][vi], mv["D"][vi], Dpid, hv)
-            Fl.insert(0, "opt_row", op.loc[r, "opt_row"].to_numpy())
-            Fl["comp"], Fl["M"], Fl["Lx"], Fl["Ly"], Fl["Lt"], Fl["ctrl_pid"], Fl["fold"] = -1, 1.0, Lp[:, 0], Lp[:, 1], Tf, cp, k
-            out[f"feas_{var}"].append(Fl)
+        for kind, F_ in v3_feas_states(op, r, E, e, rs, gk, half, mods, k, fz).items():
+            out[kind].append(F_)
         for kind, lst in out.items():
             pd.concat(lst, ignore_index=True).to_parquet((CACHE / f"step4_v3_states_{kind}_f{k}.parquet"), index=False)
         log(f"v3states fold {k}: {len(r)} options in {time.perf_counter() - t0:.0f} s")

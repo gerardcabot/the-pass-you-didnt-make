@@ -2,7 +2,7 @@ stat,value,lo,hi,n,approaches_0,changes_sign
 median rho before,-0.21666666666666667,-0.23636363636363633,-0.19999999999999998,,False,False
 median rho after,-0.22424242424242422,-0.24848484848484845,-0.19999999999999998,,False,False
 delta rho,-0.007575757575757541,-0.012121212121212116,0.0,,False,False
-share of passes whose argmax-EV option changes,0.09170305676855896,,,,False,False
-options |theta_hat| > 90 deg: mean p_turn - p,-0.03054833395169512,,,59108.0,False,False
-options |theta_hat| <= 90 deg: mean p_turn - p,0.0037832254931097413,,,91520.0,False,False
+share of passes whose argmax-EV option changes,0.09189571024916517,,,,False,False
+options |theta_hat| > 90 deg: mean p_turn - p,-0.03071288975765979,,,59108.0,False,False
+options |theta_hat| <= 90 deg: mean p_turn - p,0.003745194482414257,,,91520.0,False,False
 passes with >= MIN_K options,15572.0,,,,False,False
