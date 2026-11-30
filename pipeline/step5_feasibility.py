@@ -51,15 +51,9 @@ def load():
     _, cs, cl, sg = [v for v in S.VARS if v[0] == var][0]
     o["EV"] = o["p"] * o[cs] + (1 - o["p"]) * sg * o[cl]
     R = lambda c: o[c].to_numpy(float).reshape(n, K)  # noqa: E731
-    dp = o[[f"dp_{j:02d}" for j in range(22)]].to_numpy(np.float32).reshape(n, K, 22)[:, 0, :]  # pass-level
-    dl = o[[f"dl_{j:02d}" for j in range(22)]].to_numpy(np.float32).reshape(n, K, 22)
-    th = R("th_in")
-    ot = np.nan_to_num(R("one_touch"))
-    D = dict(o=o, n=n, K=K, n_drop=n_drop, EV=R("EV"), off=R("offside").astype(bool),
-             rec=R("is_receiver").astype(bool), lofted=(o["traj"].to_numpy().reshape(n, K) == "lofted").astype(float),
-             v_along=np.nan_to_num(R("passer_v_along")), n_nan_vel=int(np.isnan(R("passer_v_along")).sum()),
-             cos_in_ot=np.where(np.isfinite(th), np.cos(np.nan_to_num(th)), 0.0) * ot, dp=dp, dl=dl,
-             pexec=R("p_exec_oof"))
+    D = dict(o=o, n=n, n_drop=n_drop, EV=R("EV"), off=R("offside").astype(bool),
+             rec=R("is_receiver").astype(bool), n_nan_vel=int(np.isnan(R("passer_v_along")).sum()),
+             pexec=R("p_exec_oof"), **geometry(o, n, K))
     D["M"] = ~D["off"] | D["rec"]
     D["c"] = D["rec"].argmax(1)
     pk = o[KEYS].iloc[::K].reset_index(drop=True)
@@ -68,6 +62,20 @@ def load():
     D["fold"] = pk["match_id"].map(fm).to_numpy()
     D["fit_ok"] = ~D["off"][np.arange(n), D["c"]] & np.isfinite(D["EV"]).all(1)
     return D
+
+
+def geometry(o: pd.DataFrame, n: int, K: int) -> dict:
+    """Per-option inputs of kern from the option rows o (n passes x K options, sorted by pass then player): passer
+    velocity along the pass, cos(incoming angle) x one-touch, pass-level pressure distances dp, lane distances dl and
+    the lofted flag of the C7 trajectory (traj)."""
+    R = lambda c: o[c].to_numpy(float).reshape(n, K)  # noqa: E731
+    th = R("th_in")
+    ot = np.nan_to_num(R("one_touch"))
+    return dict(K=K, lofted=(o["traj"].to_numpy().reshape(n, K) == "lofted").astype(float),
+                v_along=np.nan_to_num(R("passer_v_along")),
+                cos_in_ot=np.where(np.isfinite(th), np.cos(np.nan_to_num(th)), 0.0) * ot,
+                dp=o[[f"dp_{j:02d}" for j in range(22)]].to_numpy(np.float32).reshape(n, K, 22)[:, 0, :],
+                dl=o[[f"dl_{j:02d}" for j in range(22)]].to_numpy(np.float32).reshape(n, K, 22))
 
 
 def kern(D, hp, hl):

@@ -1880,3 +1880,7 @@ API_BUNDLE_MAIN_MODULES = Param({"cache/step3v9_tmodel.pkl": "step3v9_turn"}, "N
 API_BUNDLE_CTX_KEYS = Param(("ballp", "play", "z_play", "scal"), "REGLA",
                             "keys of step3v6_diag.setup_all's ctx that are learned from every match of the run (ball "
                             "physics, playability tables, scalers) and must be frozen for a new match")
+API_BUNDLE_CUT_KEY = Param("traj_cut", "REGLA",
+                           "entry of the bundle's step-3 context holding the run's trajectory cut (m, the GMM cut of "
+                           "step3v2 classify_trajectories on every pass of the run), used by step3v2 ball_physics when "
+                           "FROZEN is set to label the trajectories of a new match")

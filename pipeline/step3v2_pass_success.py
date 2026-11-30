@@ -79,6 +79,7 @@ from analytics_cup.loaders import load_ball, load_events, load_match  # noqa: E4
 
 CACHE = OUTPUT_DIR / "cache"
 LOG = OUTPUT_DIR / "step3v2_run.log"
+FROZEN: dict | None = None
 KEY = ["match_id", "event_id"]
 FPS = P.TRACKING_FPS.value
 DT = P.V2_DT.value
@@ -227,11 +228,18 @@ def classify_trajectories(bf: pd.DataFrame):
     post = gm.predict_proba(grid)[:, hi]
     lo_mean = gm.means_[:, 0].min()
     cut = float(10 ** grid[np.argmax((post > 0.5) & (grid[:, 0] > lo_mean)), 0])
-    bf = bf.copy()
-    bf["traj_obs"] = np.where(ok, np.where(bf["max_z"] > cut, "lofted", "ground"), "unknown")
+    bf = label_trajectories(bf, cut)
     info = {"cut_m": cut, "means_m": sorted(10 ** gm.means_[:, 0]), "sds_log10": list(np.sqrt(gm.covariances_.ravel())),
             "weights": list(gm.weights_), "n": int(ok.sum())}
     return bf, info
+
+
+def label_trajectories(bf: pd.DataFrame, cut: float) -> pd.DataFrame:
+    """traj_obs: lofted when the tracked max z exceeds the cut (m), ground otherwise, unknown without a tracked z."""
+    bf = bf.copy()
+    ok = bf["max_z"].notna()
+    bf["traj_obs"] = np.where(ok, np.where(bf["max_z"] > cut, "lofted", "ground"), "unknown")
+    return bf
 
 
 def fit_ball(p, bf, fr, rc):
@@ -1104,7 +1112,13 @@ def scalers(o):
 
 
 def ball_physics(p):
+    """Learned ball physics (flight lines, deceleration, apex, continuation) and the per-pass trajectory class. With
+    FROZEN set (API Mode 2, a match outside the run) nothing is learned: the run's ball physics and trajectory cut are
+    used and only the per-pass tracked-ball table is built (fit table empty, fit data None)."""
     bf, fr = ball_stage(p)
+    if FROZEN is not None:
+        cut = FROZEN[P.API_BUNDLE_CUT_KEY.value]
+        return FROZEN["ballp"], label_trajectories(bf, cut), {"cut_m": cut}, pd.DataFrame(), None
     bf, cls = classify_trajectories(bf)
     rc = pd.read_parquet(CACHE / "step2_receptions.parquet")
     flight, tab, d = fit_ball(p, bf, fr, rc)

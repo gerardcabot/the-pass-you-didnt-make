@@ -220,13 +220,12 @@ def load_contest_or_build(only):
 
 # ============================================================================================ fit stage
 def full_pred_c(fC, o, ctx):
-    """full-data C7 predictions per option (calibrated columns and the second-ball probability), no Cmax."""
-    dC = v4.dest_of_fit(fC, ctx)
-    full_pred = v4.predict4(o, dC, fC["par"], fC["theta"], fC["spec"], ctx, fC["pim"])
-    for c, ab in fC["platt"].items():
-        full_pred[c.replace("_raw", "_cal")] = v3.platt_apply(full_pred[c].to_numpy(), ab)
-    full_pred["p_second_ball"] = v4.second_ball_apply(fC["second_ball"], o, full_pred)
-    return full_pred
+    """full-data C7 predictions per option (calibrated columns and the second-ball probability), no Cmax. A record
+    without a second-ball model (the slim records of the model bundle, API Mode 2) gives no p_second_ball."""
+    sb = fC["second_ball"] if "second_ball" in fC else None
+    if "second_ball" in fC and sb is None:
+        raise ValueError("the full C7 record has an empty second-ball model")
+    return v4.predict_cal(o, v4.dest_of_fit(fC, ctx), fC, ctx, sb)
 
 
 def p_hgb_oof(o, ex, folds, full_pred, ctx):

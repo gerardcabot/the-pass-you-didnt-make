@@ -58,10 +58,13 @@ def listed_files(folds: list[int]) -> list[tuple[Path, str]]:
 
 
 def step3_context() -> dict:
-    """ballp, play, z_play and scal of the run, from the setup the step 3 v9 folds predict with."""
+    """ballp, play, z_play and scal of the run, from the setup the step 3 v9 folds predict with, and the run's
+    trajectory cut (API_BUNDLE_CUT_KEY) as that setup's ball physics computes it."""
     import step3v9_turn as T9
+    import step3v2_pass_success as v2
     _, _, ctx, _ = T9.setup()
-    return {k: ctx[k] for k in P.API_BUNDLE_CTX_KEYS.value}
+    cut = v2.classify_trajectories(v2.ball_stage(v2.base_passes())[0])[1]["cut_m"]
+    return {**{k: ctx[k] for k in P.API_BUNDLE_CTX_KEYS.value}, P.API_BUNDLE_CUT_KEY.value: cut}
 
 
 def code_state() -> dict[str, str]:
