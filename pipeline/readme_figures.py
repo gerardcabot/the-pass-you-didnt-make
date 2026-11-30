@@ -1,4 +1,5 @@
-"""README figures: FIGURE_1 (one illustrative pass: all options coloured by EV with turn time) and FIGURE_2 (profiles).
+"""README figures: FIGURE_1 (one illustrative pass: every option coloured by EV, the best option by EV and under the coach
+priority presets with their EV cost) and FIGURE_2 (profiles).
 
 Stages
   select : FIGURE_1 case rule v2 (22-10-2026), fixed BEFORE ranking any case (README_FIG1_METRIC in params.py,
@@ -16,7 +17,10 @@ Stages
            flagged.
            -> outputs/figures/fig1_case_choice.csv
   fig1   : still frame at the decision frame (PNG) + short GIF of the FIGURE_1 case of fig1_case_choice.csv (or of
-           rank --rank of the v2 table, for the owner's review) -> outputs/figures/fig1_case.png/.gif
+           rank --rank of the v2 table, for the owner's review) -> outputs/figures/fig1_case.png/.gif. Display rule v4
+           (docs/notes/fig1_selection_rule.md): every option with P and EV (turn time), ◆ chosen, ★ best by EV, the
+           best under each preset of README_FIG1_PRESETS (public API evaluate_pass) and a table of their EV cost; the
+           best option without turn time is one line under the table
   candidates : PNG + GIF of the top README_FIG1_N_CANDIDATES -> outputs/figures/fig1_candidates/
   fig2   : the two pre-chosen profile figures side by side -> outputs/figures/fig2_profiles.png
 
@@ -31,6 +35,7 @@ import numpy as np
 import pandas as pd
 
 import step5_animate as A
+from analytics_cup import evaluate_pass
 from analytics_cup import params as P
 from analytics_cup.tracking import tracking_arrays
 
@@ -236,6 +241,24 @@ def place_labels(fig, ax, items, obstacles, bounds):
     return out
 
 
+def coach_bests(mid: int, eid: str, oi: pd.DataFrame, best: int) -> dict[str, int]:
+    """Best option of the pass under each preset of README_FIG1_PRESETS, from the public API on this run; checks that
+    the API's options, EV and best by EV are the figure's, and that its ev_cost is the EV gap the table shows."""
+    out = {}
+    for name in P.README_FIG1_PRESETS.value:
+        t = evaluate_pass(mid, eid, priorities=name, outputs=OUT)
+        t = t[t["is_option"]].set_index("receiver_id")
+        if set(t.index) != set(oi.index) or not np.allclose(t["ev"], oi.loc[t.index, "EV"], rtol=0, atol=1e-9):
+            raise RuntimeError(f"{mid} {eid}: the API option table differs from the figure's cache")
+        if int(t.index[t["is_best_ev"]][0]) != best:
+            raise RuntimeError(f"{mid} {eid}: the API best by EV differs from the figure's")
+        pid = int(t.index[t["is_best_priority"]][0])
+        if not np.isclose(t["ev_cost"].iloc[0], oi.at[best, "EV"] - oi.at[pid, "EV"], rtol=0, atol=1e-9):
+            raise RuntimeError(f"{mid} {eid} {name}: ev_cost differs from the EV gap")
+        out[name] = pid
+    return out
+
+
 def render(s_, png, gif):
     import matplotlib
     matplotlib.use("Agg")
@@ -268,10 +291,13 @@ def render(s_, png, gif):
     cmap = matplotlib.colormaps["viridis"]
     home, away = m["home_team"]["short_name"], m["away_team"]["short_name"]
     oi = o.set_index("player_id")
-    summary = (f"Without turn time the best pass is to #{num.get(best0, '?')} (EV {oi.at[best0, 'EV_noturn']:+.3f}, "
-               f"P {oi.at[best0, 'p_step3_v5']:.2f}).\nWith turn time its P falls to {oi.at[best0, 'p_turn']:.2f} "
-               f"(EV {oi.at[best0, 'EV']:+.3f}) and the best becomes #{num.get(best, '?')} "
-               f"(EV {oi.at[best, 'EV']:+.3f}). Chosen: #{num.get(rec, '?')} (EV {oi.at[rec, 'EV']:+.3f}).")
+    presets = coach_bests(mid, eid, oi, best)
+    rows = ([("★ best by EV", best)] + [(name.replace("_", " "), pid) for name, pid in presets.items()]
+            + [("◆ chosen", rec), ("best without turn time", best0)])
+    marks = {pid: [lab for lab, q in rows[1:len(presets) + 1] if q == pid] for pid in oi.index}
+    summary = (f"Turn time: without it the best pass would be #{num.get(best0, '?')} (P {oi.at[best0, 'p_step3_v5']:.2f}, "
+               f"EV {oi.at[best0, 'EV_noturn']:+.3f}); the passer must turn, so its P falls to "
+               f"{oi.at[best0, 'p_turn']:.2f} (EV {oi.at[best0, 'EV']:+.3f}).")
 
     def draw(fi, fig, ax, still):
         arts = []
@@ -316,20 +342,36 @@ def render(s_, png, gif):
         pitch = Pitch(pitch_type="skillcorner", pitch_length=m["pitch_length"], pitch_width=m["pitch_width"],
                       pitch_color="white", line_color="#9a9a9a", line_zorder=1)
         fig, ax = pitch.draw(figsize=P.README_FIG1_SIZE.value)
-        fig.subplots_adjust(left=0.01, right=0.88, top=0.9, bottom=0.12)
+        fig.set_layout_engine("none")
+        ax.set_position([0.02, 0.255, 0.85, 0.655])
         fig.suptitle(f"{home} vs {away}, min {int(ctx.get('minute_start', s_['minute_start']))}: passer "
                      f"#{num.get(passer, '?')} (attacking left to right)\n"
-                     f"Every pass he could have made, coloured by "
-                     f"expected value (EV, with turn time); P = P(success) with turn time", fontsize=11)
-        ax.text(0.5, -0.02, "★ best option (EV with turn time)   ◆ chosen pass   black arrow: estimated passer "
-                "orientation   hollow marker: extrapolated position", transform=ax.transAxes, fontsize=8,
-                va="top", ha="center")
-        ax.text(0.5, -0.06, summary, transform=ax.transAxes, fontsize=8.5, va="top", ha="center", fontweight="bold")
-        cax = fig.add_axes([0.895, 0.15, 0.015, 0.65])
+                     f"Every pass he could have made (P = chance it arrives, EV = expected value) and the best pass "
+                     f"under each priority", fontsize=11)
+        ax.text(0.5, -0.01, "★ best by EV   ◆ chosen pass   black arrow: estimated passer orientation   hollow "
+                "marker: extrapolated position", transform=ax.transAxes, fontsize=8, va="top", ha="center")
+        tax = fig.add_axes([0.17, 0.055, 0.62, 0.155])
+        tax.axis("off")
+        cells = [[lab, f"#{num.get(pid, '?')}", f"{oi.at[pid, 'p_turn']:.2f}", f"{oi.at[pid, 'EV']:+.3f}",
+                  f"{oi.at[best, 'EV'] - oi.at[pid, 'EV']:.3f}"] for lab, pid in rows]
+        tb = tax.table(cellText=cells, colLabels=["", "pass to", "P", "EV", "EV cost vs best by EV"],
+                       cellLoc="center", colLoc="center", loc="center", colWidths=[0.30, 0.13, 0.11, 0.13, 0.33])
+        tb.auto_set_font_size(False)
+        tb.set_fontsize(8.5)
+        for (r_, c_), cell in tb.get_celld().items():
+            cell.set_edgecolor("#bbbbbb")
+            if r_ == 0:
+                cell.set_text_props(fontweight="bold")
+            elif cells[r_ - 1][0].startswith("◆"):
+                cell.set_facecolor("#eaf6f1")
+            elif r_ <= len(presets) + 1:
+                cell.set_facecolor("#fdf3e1")
+        fig.text(0.48, 0.022, summary, fontsize=8.5, va="center", ha="center")
+        cax = fig.add_axes([0.895, 0.28, 0.015, 0.6])
         fig.colorbar(cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax).set_label("EV (with turn time)", fontsize=8)
         return fig, ax
 
-    imp = (best, rec, best0)  # label priority: best, chosen, best without turn time, then the rest by EV
+    imp = tuple(dict.fromkeys((best, rec, *presets.values(), best0)))
     order = list(dict.fromkeys([p_ for p_ in imp if p_ in oi.index]
                                + [int(p_) for p_ in oi.sort_values("EV", ascending=False).index]))
     L = {}
@@ -366,13 +408,12 @@ def render(s_, png, gif):
         for pid in order:
             rr = oi.loc[pid]
             c = cmap(norm(rr["EV"]))
-            tag = ("★ best " if pid == best else "") + ("◆ chosen " if pid == rec else "") + \
-                  ("(best w/o turn) " if pid == best0 else "")
+            tag = ("★ " if pid == best else "") + ("◆ chosen " if pid == rec else "")
+            under = f"\nbest: {', '.join(marks[pid])}" if marks.get(pid) else ""
             important = pid in imp
             items[pid] = dict(key=pid, anchor=(rr["dest_x"], rr["dest_y"]),
                               pref=float(np.arctan2(rr["dest_y"] - pxy[1], rr["dest_x"] - pxy[0])),
-                              text=f"{tag}#{num.get(pid, '?')}\nP {rr['p_turn']:.2f} (no turn "
-                                   f"{rr['p_step3_v5']:.2f})\nEV {rr['EV']:+.3f}",
+                              text=f"{tag}#{num.get(pid, '?')}{under}\nP {rr['p_turn']:.2f}  EV {rr['EV']:+.3f}",
                               kw=dict(fontsize=7.5 if still else 7, ha="center", va="center",
                                       zorder=13 if important else 12,
                                       bbox=dict(boxstyle="round,pad=0.15", fc="white", ec=c,

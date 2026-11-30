@@ -69,8 +69,12 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     ball-fault "inside the pitch" condition added 29-11-2026 (commit 8b78ef8), 351 passes without it
   Figure 1 case: frozen 1899585 8_106 (rule v3, re-frozen 29-11;
     rank 1 of the turn-time regret, kept while
-    within run-to-run noise of rank 1) ............. outputs/figures/fig1_case_choice.csv, fig1_case_selection.csv
-    #10 EV 0.067 -> 0.049, P 0.62 -> 0.42; best #22 EV 0.067  (pipeline/readme_figures.py, docs/notes/fig1_selection_rule.md)
+    within run-to-run noise of rank 1) ............. outputs/figures/fig1_case_choice.csv (the candidate table
+    fig1_case_selection.csv stays local)
+  Figure 1 content (display rule v4, 30-11-2026) .. pipeline/readme_figures.py --stage fig1, docs/notes/fig1_selection_rule.md:
+    best by EV #22 EV 0.067 (P 0.70); best under typical / progress / free_receiver (evaluate_pass presets,
+    params.API_DERIVED_PRESETS) #22, ev_cost 0; chosen #15 EV 0.027, cost 0.040; without turn time the best is #10
+    (P 0.62 -> 0.42 with turn time, EV 0.067 -> 0.049, cost 0.018)
 ```
 
 ## Placeholders resolved on 22-10-2026

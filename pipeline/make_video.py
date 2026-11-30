@@ -11,7 +11,7 @@ Material: only the project's own figures and tracking animations (no broadcast v
 Script: docs/video_script.md (adjustments to the draft are documented there).
 
 Every constant below is a [REGLA] of presentation (layout, timing, typography), not a modelling constant.
-Every number in the on-screen text is copied from docs/README_draft.md, which cites its source file.
+Every number in the on-screen text is copied from README.md, whose sources are in docs/README_sources.md.
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import argparse
@@ -48,24 +48,24 @@ SCENES = [
       "We grade the passes he could have made."]),
     (12, "1 · How likely is each pass to arrive?",
      ["A physical model simulates the ball and every player's run for each teammate:",
-      "out-of-match AUC 0.905, equal to SkillCorner's xPass. The passer's turn time,",
-      "learned from body pose, changes the best option in 9.2 % of passes."]),
+      "out-of-match AUC 0.905 where SkillCorner's xPass exists, equal to xPass.",
+      "The passer's turn time, learned from body pose, changes the best option in 9.2 %."]),
     (10, "2 · What is each pass worth?",
      ["EV = P(success) · value if it arrives + (1 − P) · value if it is lost.",
-      "Here, with turn time #10's P falls 0.62 → 0.42 (EV 0.067 → 0.049):",
-      "★ the best option becomes #22 (EV 0.067); ◆ he chose #15 (EV 0.027)."]),
+      "★ #22 is the best by EV (0.067) and under every coach priority shown;",
+      "◆ he chose #15 (EV 0.027): it cost 0.040 of EV."]),
     (10, "3 · Did he see it?",
      ["Head pose gives a ±60° view cone. ★ = best-EV option, not scanned; ◆ = chosen.",
       "In the 2 matches with pose (1 433 passes) the chosen option was in view",
       "93.9 % of the time; the other options 72.4 %."]),
     (12, "4 · Every passer gets a profile",
-     ["How well he chooses, with a 95 % interval: 18 of 100 passers differ from the mean.",
-      "Each option also shows progression and pressure on the receiver: a coach sets",
-      "priorities and gets the best pass under them and the EV it costs."]),
+     ["How well he chooses, with a 95 % interval: 18 of 100 exclude the mean,",
+      "about 5 by chance. A coach sets priorities (progression, a free receiver)",
+      "and gets the best pass under them and the EV it costs."]),
     (8, "Honest limits", []),
 ]
 CARD_LINES = [  # scene 6 text card (README "What decision means" + "Limitations")
-    ("Every test was pre-registered before its numbers existed.", FG_TEXT),
+    ("Tests pre-registered; amendments and later choices documented.", FG_TEXT),
     ("", FG_TEXT),
     ("• Risk: whether outcomes support the risk premium is undetermined.", FG_TEXT),
     ("• Perception: head pose for 2 matches only (proof of concept).", FG_TEXT),
@@ -80,8 +80,8 @@ FULL = (0.0, 0.0, 1.0, 1.0)
 # [REGLA] zooms: (start box, end box, (start, end) as fractions of the scene); hold before and after, so that the
 # verification frame (FRAME_AT) and most of the scene show a static, uncut view. End boxes were chosen so that no
 # label box is cut (checked on the PNG pixel layout).
-S2_ZOOM = (FULL, FULL, (0.0, 1.0))                                   # full figure: every option with its P
-S3_ZOOM = (FULL, (0.40, 0.14, 0.89, 0.78), (0.10, 0.40))             # labels around the passer, ★ #22, #10 and ◆ #15
+S2_ZOOM = (FULL, (0.36, 0.08, 0.86, 0.72), (0.10, 0.40))             # the pitch labels around the passer: P per option
+S3_ZOOM = (FULL, FULL, (0.0, 1.0))                                   # full figure: the table of bests and EV costs
 S5_ZOOM = (FULL, (0.0, 0.0, 0.50, 1.0), (0.35, 0.55))                # both profiles, then the first one (F. De Vries)
 CRF = 18                                # [REGLA] x264 quality (lower = sharper); 18 keeps small figure text clean and the file far under ~20 MB
 FRAME_AT = 0.6                          # [REGLA] verification frame: 60 % into each scene

@@ -1693,7 +1693,10 @@ README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
 README_FIG1_NOISE_POWER = Param(0.36684, "LEARNED",
                                 "exponent of README_FIG1_NOISE_SCALE: OLS slope of log|d| on log m, same passes (the SD "
                                 "grows less than proportionally with the regret)")
-README_FIG1_SIZE = Param((12.0, 7.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
+README_FIG1_SIZE = Param((12.0, 8.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
+README_FIG1_PRESETS = Param(("typical", "progress", "free_receiver"), "TABLE_ONLY",
+                            "priority presets whose best option and EV cost FIGURE_1 shows next to the best by EV "
+                            "(display rule v4, docs/notes/fig1_selection_rule.md)")
 
 # ============================================================================================ data download (data/download.py)
 DATA_OPENDATA_URL = Param("https://github.com/SkillCorner/opendata.git", "GEOMETRY", "SkillCorner open data repository")
@@ -1837,6 +1840,14 @@ API_LEARNED_PRESETS = Param({"typical": "typical_priorities"}, "LEARNED",
                             "failed the pre-registered rule, football/team_weights_sim_2026-11-29/v2/GATE.md), as "
                             "ratios to the EV coefficient so that w_ev = 1 and priority_score / ev_cost stay in EPV "
                             "(the argmax is scale-invariant)")
+API_DERIVED_PRESETS = Param({"progress": ("typical", {"progression": 1.0}),
+                             "free_receiver": ("typical", {"receiver_pressure": -1.0})}, "REGLA",
+                            "coach presets derived from a learned preset: name -> (base preset, offsets added to its "
+                            "weights, per within-option-set SD as API_PRIORITY_SCALE). The two main scenarios of the "
+                            "blind analyst review (football/blind_review_2026-11-29/GATE.md, Amendments 2 and 3, fixed "
+                            "before any answer): progress = typical + 1 SD on progression; free_receiver = typical - 1 "
+                            "SD extra on receiver_pressure (more space at reception; it does not weigh P). The offset 1 "
+                            "is a declared size, not fitted; that review also reports 0.5 and 2.0 as sensitivity")
 API_TYPICAL_DIMENSIONS = Param(("ev", "receiver_pressure", "progression"), "REGLA",
                                "dimensions of the pooled choice model behind the 'typical' preset (ev, the VALUE one, "
                                "and the two PREFERENCE dimensions with values); log pi enters as a fourth, free term "

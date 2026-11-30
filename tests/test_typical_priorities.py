@@ -80,6 +80,29 @@ def test_the_default_ev_preset_is_unchanged_and_needs_no_file(tree: Tree) -> Non
         dims.resolve_priorities("attack", tree.outputs / "cache")
 
 
+def test_the_coach_presets_add_their_declared_offset_to_the_typical_weights(tree: Tree) -> None:
+    cache = tree.outputs / "cache"
+    write_preset(cache, WEIGHTS)
+    for name, (base, offsets) in P.API_DERIVED_PRESETS.value.items():
+        assert base == "typical"
+        expected = {k: WEIGHTS[k] + offsets.get(k, 0.0) for k in WEIGHTS}
+        assert dims.resolve_priorities(name, cache) == pytest.approx(expected, rel=0, abs=1e-12)
+        named = E.evaluate_pass(1, "8_3", priorities=name, outputs=tree.outputs, opendata=tree.opendata)
+        explicit = E.evaluate_pass(1, "8_3", priorities=expected, outputs=tree.outputs, opendata=tree.opendata)
+        pd.testing.assert_frame_equal(named, explicit)
+    assert dims.resolve_priorities("progress", cache)["progression"] == pytest.approx(1.4, abs=1e-12)
+    assert dims.resolve_priorities("free_receiver", cache)["receiver_pressure"] == pytest.approx(-1.3, abs=1e-12)
+
+
+def test_a_coach_preset_needs_the_learned_base_preset(tree: Tree) -> None:
+    with pytest.raises(ValueError, match="pass the cache folder"):
+        dims.resolve_priorities("progress")
+    with pytest.raises(FileNotFoundError, match=rf"{STEM}.json is missing"):
+        dims.resolve_priorities("free_receiver", tree.outputs / "cache")
+    with pytest.raises(ValueError, match=r"unknown priority preset.*free_receiver.*progress.*typical"):
+        dims.resolve_priorities("attack", tree.outputs / "cache")
+
+
 def synthetic_design(rng: np.random.Generator, beta: np.ndarray, n: int, k: int, n_matches: int) -> dict:
     z = rng.normal(size=(n, k, len(beta)))
     mask = np.ones((n, k), dtype=bool)

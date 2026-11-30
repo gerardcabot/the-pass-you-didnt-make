@@ -4,7 +4,7 @@
 
 ![Figure 1](outputs/figures/fig1_case.png)
 
-*Figure 1. The pass where ignoring turn time costs most (rule in `docs/notes/fig1_selection_rule.md`): #10's P falls 0.62→0.42 (EV 0.067→0.049); best becomes #22 (EV 0.067).*
+*Figure 1. Best by EV, ★ #22 (EV 0.067), is also best under typical, progress and free-receiver priorities; the chosen #15 (EV 0.027) costs 0.040 EV.*
 
 ## Question
 

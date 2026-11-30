@@ -49,3 +49,34 @@ The decision and its numbers are written to `outputs/figures/fig1_case_choice.cs
 `gap_to_top`, `gap_sd`, `gap_z`, `frozen_check`); `fig1_case_selection.csv` keeps its v2 content and format. On the
 11-19 run: gap 0.0010 = 0.49 SD, frozen case kept; rank 3 is 0.0062 below rank 1 (3.0 SD), so only ranks 1 and 2
 are inside the noise.
+
+**Re-freeze (29-11-2026).** The clean run at de59959 made 1899585 / 8_414 ineligible (its best option no longer
+changes with turn time), so the rule fell back to rank 1 and `README_FIG1_CASE` became 1899585 / 8_106.
+
+# Display rule v4 (30-11-2026): the coach output on the same case
+
+Written before the new figure was rendered. No new selection: the case stays `README_FIG1_CASE` = 1899585 / 8_106
+and rule v3 still checks it. Only what the figure shows changes. Reason: the figure should show what a coach gets
+(the best pass under a priority and what it costs), not the turn-time effect, which becomes one annotation.
+
+Disclosure: while checking the case, the four best options below were looked up with the API before this rule was
+written. In this pass they are all #22 with EV cost 0. The rule fixes what is shown, not which case, and that
+agreement is shown as it is.
+
+**Shown.**
+- Pitch at the decision frame, every option of the option set as an arrow coloured by EV (headline EV, P with turn
+  time), labelled with shirt number, P(success) with turn time and EV.
+- Marks: ◆ chosen pass; ★ best by EV; the best option under each of three priority presets of the public API
+  (`evaluate_pass(..., priorities=<name>)`):
+  - `typical`: the learned pooled weights (`outputs/typical_priorities.csv`);
+  - `progress`: typical + 1 SD of weight on progression;
+  - `free_receiver`: typical − 1 SD of extra weight on receiver pressure.
+
+  The last two are the main coach scenarios of the blind analyst review (its gate, Amendments 2 and 3), declared as
+  `API_DERIVED_PRESETS` in `params.py` ([REGLA] offsets on the learned typical weights; the 0.5 / 2.0 sensitivity
+  offsets of that review are not shown).
+- A table under the pitch, one row each for best by EV, typical, progress, free receiver, chosen, and the best option
+  if turn time were ignored: shirt number, P (turn time), EV, and EV cost = EV of the best by EV minus EV of that row
+  (the API's `ev_cost` for the three presets).
+- One line under the table: the best without turn time and how its P and EV change with turn time.
+- Caption: at most 30 words, with the numbers of the table.
