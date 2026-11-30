@@ -1873,6 +1873,10 @@ API_BUNDLE_RUN_FILES = Param((STEP4_FOLDS_CSV.value, "step3v7_kappa.csv", "step3
                              "run-level files learned from every match of the run that the per-match feature code reads "
                              "from <OUTPUT_DIR> (feature-stage map, docs/notes/api_mode2.md section 4)")
 API_BUNDLE_CTX_FILE = Param("step3_ctx.pkl", "REGLA", "bundle file with the step-3 run-level context of the run")
+API_BUNDLE_MAIN_MODULES = Param({"cache/step3v9_tmodel.pkl": "step3v9_turn"}, "NUMERIC",
+                                "bundle pickles written by a pipeline script run as __main__ (they reference "
+                                "__main__.<class>), with the module that defines the class; newmatch.Bundle.pickle "
+                                "resolves __main__ to it. Found 30-11-2026 by scanning the bundle: only the T(a) model")
 API_BUNDLE_CTX_KEYS = Param(("ballp", "play", "z_play", "scal"), "REGLA",
                             "keys of step3v6_diag.setup_all's ctx that are learned from every match of the run (ball "
                             "physics, playability tables, scalers) and must be frozen for a new match")

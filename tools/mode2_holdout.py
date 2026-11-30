@@ -20,7 +20,6 @@ for each quantity: q95 and max of |Mode 2 - run| at most q95 and max of the unio
 import argparse
 import json
 import os
-import pickle
 import sys
 from pathlib import Path
 
@@ -58,9 +57,9 @@ def run_values(out: Path, match_id: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     return opt.sort_values(OKEYS).reset_index(drop=True), d.rename(columns={f"D_{P.API_EV_VARIANT.value}": "D"})
 
 
-def p_turn(bundle: N.Bundle, k: int, match_id: int, seeds: list[int]) -> tuple[pd.DataFrame, dict[int, np.ndarray]]:
-    """P with turn time of the match's options from the bundle (fold k), with the run's delay nodes, and with nodes
-    re-drawn under each seed."""
+def p_turn(bundle: N.Bundle, k: int, match_id: int, seeds: list[int]) -> tuple[pd.DataFrame, list[str]]:
+    """P with turn time of the match's options from the bundle (fold k): column P with the run's delay nodes, one
+    column P_seed<s> per seed with the nodes re-drawn (returned names)."""
     import step3v9_turn as T9
     o, _, ctx, _ = T9.setup()
     ctx.update(bundle.pickle(P.API_BUNDLE_CTX_FILE.value))
@@ -74,16 +73,14 @@ def p_turn(bundle: N.Bundle, k: int, match_id: int, seeds: list[int]) -> tuple[p
     tab = osub[OKEYS].copy()
     tab["event_id"] = tab["event_id"].astype(str)
     tab["P"] = T9.opt_predict(r, osub, ctx, th, pl, nodes)
-    with open(bundle.path("cache/step3v9_tmodel.pkl"), "rb") as fh:
-        tm = pickle.load(fh)["final"]
+    tm = bundle.pickle("cache/step3v9_tmodel.pkl")["final"]
     op = T9.option_table()
     op = s_eid(op[op["match_id"] == match_id].copy())
     al = tab[OKEYS].merge(op, on=OKEYS, how="left", validate="one_to_one")
-    redrawn = {}
     for s in seeds:
         nd, _ = T9.nodes_for(al, tm, "face_n", True, np.random.default_rng(s))
-        redrawn[s] = T9.opt_predict(r, osub, ctx, th, pl, nd)
-    return tab, redrawn
+        tab[f"P_seed{s}"] = T9.opt_predict(r, osub, ctx, th, pl, nd)
+    return tab, [f"P_seed{s}" for s in seeds]
 
 
 def f_of(bundle: N.Bundle, k: int, match_id: int) -> pd.DataFrame:
@@ -120,9 +117,8 @@ def v_of(bundle: N.Bundle, k: int, match_id: int) -> pd.DataFrame:
     return op.assign(v_success=op["opt_row"].map(vs), v_not_executed=op["opt_row"].map(vf)).drop(columns="opt_row")
 
 
-def table(bundle: N.Bundle, match_id: int, k: int, base: pd.DataFrame, p: np.ndarray) -> pd.DataFrame:
-    comp = base.assign(p_success=p)
-    out = N.evaluate_components(bundle, match_id, {k: comp})
+def table(bundle: N.Bundle, match_id: int, k: int, comp: pd.DataFrame, pcol: str, pcols: list[str]) -> pd.DataFrame:
+    out = N.evaluate_components(bundle, match_id, {k: comp.assign(p_success=comp[pcol]).drop(columns=pcols)})
     return out.sort_values(OKEYS).reset_index(drop=True)
 
 
@@ -152,7 +148,7 @@ def main() -> None:
           f"output dir {OUTPUT_DIR}, AC_FAST={os.environ.get(P.FAST_ENV.value, '')}", flush=True)
     run_o, run_d = run_values(OUTPUT_DIR, a.match)
     seeds = [P.STEP3_V9_SEED.value + 1 + i for i in range(a.seeds)]
-    pt, redrawn = p_turn(bundle, k, a.match, seeds)
+    pt, seed_cols = p_turn(bundle, k, a.match, seeds)
     comp = run_o[OKEYS + ["is_receiver", "is_option", "V_loss_dest"]].rename(
         columns={"is_receiver": "chosen", "V_loss_dest": "v_loss"})
     for part in (f_of(bundle, k, a.match).rename(columns={"f": "p_executable"}), pi_of(bundle, k, a.match),
@@ -161,7 +157,7 @@ def main() -> None:
     comp = comp.sort_values(OKEYS).reset_index(drop=True)
     missing = comp[["p_executable", "pi_raw", "v_success", "v_not_executed", "P"]].isna().sum()
     print("options without a recomputed component:", missing.to_dict(), flush=True)
-    m2 = table(bundle, a.match, k, comp.drop(columns="P"), comp["P"].to_numpy())
+    m2 = table(bundle, a.match, k, comp, "P", ["P", *seed_cols])
     ex = run_o.merge(comp, on=OKEYS, validate="one_to_one")
     comp_err = {"f": np.abs(ex["p_executable"] - ex["f"]), "pi (renormalised)": np.abs(
         m2["pi"].to_numpy() - run_o["pi"].to_numpy()), "V_success": np.abs(ex["v_success"] - ex["V_success"]),
@@ -170,8 +166,8 @@ def main() -> None:
     dm = deltas(*as_run(m2), run_o, run_d)
     ref_o, ref_d = run_values(a.ref_run, a.match)
     refs = {q: [v] for q, v in deltas(run_o, run_d, ref_o, ref_d).items()}
-    for s, p in redrawn.items():
-        for q, v in deltas(*as_run(table(bundle, a.match, k, comp.drop(columns="P"), p)), *as_run(m2)).items():
+    for col in seed_cols:
+        for q, v in deltas(*as_run(table(bundle, a.match, k, comp, col, ["P", *seed_cols])), *as_run(m2)).items():
             refs[q].append(v)
     rows = []
     for q in QUANTITIES:

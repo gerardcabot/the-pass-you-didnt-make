@@ -68,6 +68,19 @@ def test_fold_table_keeps_a_chosen_offside_option_and_nan_pi_when_the_set_has_no
     assert t.loc[t["event_id"] != "8_0", "d_pass"].notna().all()
 
 
+def test_fold_table_gives_the_same_scores_when_passes_have_different_option_counts():
+    c = components(8)
+    full = N.fold_table(c)
+    drop = c[~((c["event_id"] == "8_1") & (c["player_id"] == 103))]
+    part = N.fold_table(drop.sample(frac=1.0, random_state=0))
+    keep = full["event_id"] != "8_1"
+    np.testing.assert_allclose(part.loc[part["event_id"] != "8_1", "d_pass"], full.loc[keep, "d_pass"], atol=1e-15)
+    g = part[part["event_id"] == "8_1"]
+    assert len(g) == 3 and abs(g["pi"].sum() - 1) < 1e-15
+    typ = float((g["pi"] * np.where(g["is_option"], g["ev"], 0.0)).sum())
+    assert abs(g["ev_typical"].iloc[0] - typ) < 1e-15
+
+
 def test_fold_table_needs_one_chosen_option_per_pass():
     c = components(2)
     c.loc[c.index[0], "chosen"] = True

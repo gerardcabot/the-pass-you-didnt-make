@@ -12,12 +12,15 @@ of this module yet, so callers pass per-fold component tables.
 Needs a source checkout: the prediction functions live in pipeline/.
 """
 import hashlib
+import importlib
 import json
 import pickle
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
+from typing import BinaryIO
 
 import numpy as np
 import pandas as pd
@@ -51,8 +54,25 @@ class Bundle:
         return self.root / rel
 
     def pickle(self, rel: str) -> object:
+        """Unpickled bundle file; a pickle written by a pipeline script run as __main__ (params.API_BUNDLE_MAIN_MODULES)
+        resolves __main__ to that script's module."""
+        main = P.API_BUNDLE_MAIN_MODULES.value.get(rel)
         with open(self.path(rel), "rb") as fh:
-            return pickle.load(fh)
+            if main is None:
+                return pickle.load(fh)
+            _pipeline()
+            return _MainUnpickler(fh, importlib.import_module(main)).load()
+
+
+class _MainUnpickler(pickle.Unpickler):
+    def __init__(self, fh: BinaryIO, main: ModuleType):
+        super().__init__(fh)
+        self.main = main
+
+    def find_class(self, module: str, name: str) -> object:
+        if module == "__main__":
+            return getattr(self.main, name)
+        return super().find_class(module, name)
 
 
 def load_bundle(path: str | Path, verify: bool = True) -> Bundle:
@@ -128,11 +148,12 @@ def predict_pi(bundle: Bundle, fold: int, avail: pd.DataFrame, nn_def_d: np.ndar
 def fold_table(c: pd.DataFrame) -> pd.DataFrame:
     """EV, pi, typical EV and D of one fold, as step5_gate.stage_v2build: c holds per option OKEYS, is_option (M,
     non-offside options plus the chosen one), chosen and COMPONENTS. EV = f (P V_s + (1 - P) V_l) + (1 - f) V_ne;
-    pi = pi_raw renormalised over M (NaN for the whole pass when it sums to 0); D = EV_chosen - sum_M pi EV."""
+    pi = pi_raw renormalised over M (NaN for the whole pass when it sums to 0); D = EV_chosen - sum_M pi EV. Rows are
+    returned sorted by OKEYS."""
     missing = [x for x in OKEYS + ["is_option", "chosen"] + COMPONENTS if x not in c]
     if missing:
         raise ValueError(f"component table misses {missing}")
-    t = c.copy()
+    t = c.sort_values(OKEYS).reset_index(drop=True)
     m = t["is_option"].to_numpy(bool) | t["chosen"].to_numpy(bool)
     if (t.groupby(KEYS)["chosen"].sum() != 1).any():
         raise ValueError("every pass needs exactly one chosen option")
@@ -140,16 +161,25 @@ def fold_table(c: pd.DataFrame) -> pd.DataFrame:
     t["ev"] = (f * p * t["v_success"].to_numpy(float) + f * (1 - p) * t["v_loss"].to_numpy(float)
                + (1 - f) * t["v_not_executed"].to_numpy(float))
     pir = np.where(m, np.nan_to_num(t["pi_raw"].to_numpy(float), nan=0.0), 0.0)
-    s = pd.Series(pir).groupby([t["match_id"].to_numpy(), t["event_id"].to_numpy()]).transform("sum").to_numpy()
+    s = _pass_sum(pir, t)
     t["pi"] = np.where(s > 0, pir / np.where(s > 0, s, 1.0), np.nan)
     t["is_option"] = m
-    contrib = pd.Series(t["pi"].to_numpy() * np.where(m, t["ev"].to_numpy(), 0.0))
-    t["ev_typical"] = contrib.groupby([t["match_id"].to_numpy(), t["event_id"].to_numpy()]).transform(
-        lambda x: x.sum(min_count=len(x))).to_numpy()
+    t["ev_typical"] = _pass_sum(t["pi"].to_numpy() * np.where(m, t["ev"].to_numpy(), 0.0), t)
     chosen_ev = t["ev"].where(t["chosen"].astype(bool)).groupby([t["match_id"], t["event_id"]]).transform("max")
     t["d_pass"] = chosen_ev.to_numpy() - t["ev_typical"].to_numpy()
     t["d_if_chosen"] = np.where(m, t["ev"] - t["ev_typical"], np.nan)
     return t
+
+
+def _pass_sum(x: np.ndarray, t: pd.DataFrame) -> np.ndarray:
+    """Sum of x over the rows of each pass, repeated on every row (NaN if any term is NaN); t sorted by OKEYS. With
+    the same number of options in every pass it is the row sum of the (pass, option) matrix, the reduction
+    stage_v2build uses, so the result is the chain's bit for bit."""
+    sizes = t.groupby(KEYS, sort=False).size().to_numpy()
+    if (sizes == sizes[0]).all():
+        return np.repeat(x.reshape(len(sizes), sizes[0]).sum(1), sizes[0])
+    return pd.Series(x).groupby([t["match_id"].to_numpy(), t["event_id"].to_numpy()]).transform(
+        lambda v: v.sum(min_count=len(v))).to_numpy()
 
 
 def combine_folds(tables: Mapping[int, pd.DataFrame]) -> pd.DataFrame:
