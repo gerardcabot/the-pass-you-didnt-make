@@ -141,11 +141,13 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                 minutes=0.5),
             cmd("step4_value.py", ["--stage", "final"], outs=[f"{C}/step4_final_option_values.parquet"], minutes=0.1),
             cmd("step5_gate.py", ["--stage", "pictx"], outs=[f"{C}/{P.PI_CTX_FILE.value}.parquet",
-                                                         f"{O}/{P.PI_CTX_FILE.value}_checks.csv"], minutes=5),
+                                                         f"{O}/{P.PI_CTX_FILE.value}_checks.csv",
+                                                         f"{C}/{P.PI_CTX_MODELS_FILE.value}"], minutes=5),
         ]),
         ("s5", [  # execution probability, step 5 build, two-sided target (EV_alt, a battery truth)
             cmd("step5_feasibility.py", ["--stage", "v5"], outs=[f"{O}/step5_v5_feas_chosen.csv",
-                                                             f"{C}/step5v5_final_option_values.parquet"], minutes=1),
+                                                             f"{C}/step5v5_final_option_values.parquet",
+                                                             f"{C}/{P.STEP5_V5_MODELS_FILE.value}"], minutes=1),
             cmd("step5_gate.py", ["--stage", "final"], outs=[f"{C}/step5v5_option_outputs.parquet",
                                                          f"{C}/step5v5_pass_outputs.parquet"], minutes=7),
             cmd("step4_value.py", ["--stage", "altprep"], outs=[f"{C}/step4_alt_targets.parquet", f"{C}/step4_alt_W.json"]),
@@ -223,6 +225,9 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                                                          f"{C}/step3v9_leak_p_checks.csv"], minutes=5),
             cmd("step3v9_leak.py", ["--stage", "summary"], outs=[f"{O}/step3v9_leak_summary.csv",
                                                                f"{O}/step3v9_leak_checks.csv"], minutes=0.5),
+        ]),
+        ("bundle", [  # every fitted artefact API Mode 2 needs for a match outside the run (docs/notes/api_mode2.md)
+            cmd("model_bundle.py", outs=[f"{C}/{P.API_BUNDLE_DIR.value}/manifest.json"], minutes=2),
         ]),
     ]
 

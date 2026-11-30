@@ -903,6 +903,10 @@ PI_CTX_FILE = Param("step5_pi_ctx", "REGLA", "stem of the --stage pictx outputs:
                                              "option: p_avail_oof, nn_def_d, d1a, PI_CTX_COL) and <stem>_checks.csv")
 PI_CTX_COL = Param("p_avail_ctx_oof", "REGLA", "pi' column: out-of-fold choice probability over every teammate of the "
                                                "pass (as p_avail_oof); stage_v2build renormalises it over M")
+PI_CTX_MODELS_FILE = Param("step5_pi_ctx_models.pkl", "REGLA",
+                           "cache file of --stage pictx with the fitted pi models that the OOF columns come from: the run's "
+                           "avail_scaling (knots, scalings) and per outer fold the block-D beta and the pi' spline fit "
+                           "(beta, knots, mu, sd); read by the model bundle (API Mode 2)")
 
 # ---------------------------------------------------------------------------------------- step 5 v3 (pre-registered 19-10)
 STEP5_V3_OFFSIDE_RULE = Param("options with offside=True are not options (EV max, pi weights, support, viable); the "
@@ -1038,6 +1042,11 @@ STEP5_V5_SUPPORT_COL = Param("g_supported", "REGLA", "sensitivity (d): keep only
 STEP5_V5_FINAL_PQ = Param("step5v5_final_option_values.parquet", "REGLA",
                           "v5 per-option file: f = P_exec (OOF), p_step3 = p_ge, EV = P_exec p V_s + P_exec (1-p) V_loss_dest "
                           "+ (1-P_exec) V_feas")
+STEP5_V5_MODELS_FILE = Param("step5v5_feas_models.pkl", "REGLA",
+                             "cache file of step5_feasibility --stage v5 with the fitted f models the OOF P_exec comes "
+                             "from: per outer fold mu, sd (standardisation of g), sdE, th1 (M1), th2 (M2), th3 (M3), the "
+                             "chosen model, whether the double-counting rule fired and the per-fold p_ge coefficients; "
+                             "read by the model bundle (API Mode 2)")
 STEP5_V5_EV_TOL = Param(1e-9, "NUMERIC", "max abs error when reproducing the final file's v4 EV columns from f")
 STEP5_V5_GIF_REUSE = Param("reuse a v4 GIF only if chosen, best and typical options are unchanged and EV labels are not "
                            "drawn", "REGLA", "review-set animation reuse rule")
@@ -1544,7 +1553,12 @@ STEP3_V9_Q_NODES = Param(28, "NUMERIC", "delay quadrature nodes per option (mid-
                                           "(1024,28) mean 0.0036, max 0.039 (~5% of the row-level turn effect) -> "
                                           "(1024, 28) by the fix-if-fixable rule (owner rule); (256, 14) = pretest setting")
 STEP3_V9_M_DRAWS = Param(1024, "NUMERIC", "orientation draws per pass from the MIX predictive (see STEP3_V9_Q_NODES)")
-STEP3_V9_SEED = Param(20261022, "NUMERIC", "seed of the orientation draws and the bootstraps")
+STEP3_V9_SEED = Param(20261022, "NUMERIC", "seed of the orientation draws and the bootstraps. Orientation draws "
+                                           "(30-11-2026): one generator per option, numpy default_rng with entropy "
+                                           "[STEP3_V9_SEED, match_id, crc32(event_id as UTF-8), player_id] "
+                                           "(step3v9_turn.option_seed), so an option's delay nodes are the same "
+                                           "alone, in its match, in a full run and in API Mode 2; before, one "
+                                           "sequential stream over all options of the run")
 STEP3_V9_BOOT_B = Param(2000, "NUMERIC", "match / pass bootstrap replicates (v9 criteria 1, 2, 4)")
 STEP3_V9_NO_ORIENT = Param("delay 0 (= C7) where the passer's facing or spread is NaN or the option has no x, y; "
                            "count reported", "REGLA", "fallback (v9.0 1)")
@@ -1859,3 +1873,54 @@ API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E0
                             pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
                             label_offset_m=3.0),
                        "TABLE_ONLY", "plot_pass display: the palette of pipeline/step5_animate.COL and README FIGURE_1")
+API_BUNDLE_DIR = Param("model_bundle", "REGLA", "folder under <OUTPUT_DIR>/cache that pipeline/model_bundle.py writes: "
+                                                "everything API Mode 2 reads (docs/notes/api_mode2.md section 3)")
+API_BUNDLE_CACHE_FILES = Param(("step3v8_v7slim.pkl", "step3v9_state{fold}.json", "step3v9_tmodel.pkl",
+                                "orient_model.pkl", "orient_spread.pkl", "step3v7_contest.npz",
+                                "step4_motion_model_f{fold}.pkl", "step4_models3.pkl", "step4_models_v3.pkl",
+                                "step4_v3_feas.json", PI_CTX_MODELS_FILE.value, STEP5_V5_MODELS_FILE.value,
+                                f"{API_LEARNED_PRESETS.value['typical']}.json"), "REGLA",
+                               "cache files the bundle copies ({fold} = every outer fold of the run): C7 records "
+                               "(cv5 per fold + full), turn-time refit per fold, T(a), orientation, trajectory cut, "
+                               "motion and value models per fold, loss-location constants, pi and f fold models, the "
+                               "learned 'typical' priorities")
+API_BUNDLE_RUN_FILES = Param((STEP4_FOLDS_CSV.value, "step3v7_kappa.csv", "step3v5_unhardcode_incoming.csv",
+                              "step3v5_unhardcode_sigv.csv", "step1c_causal_velocity_selection.csv",
+                              "step3v5_contact_tol_noise.csv", "step1c_speed_quantiles.csv"), "REGLA",
+                             "run-level files learned from every match of the run that the per-match feature code reads "
+                             "from <OUTPUT_DIR> (feature-stage map, docs/notes/api_mode2.md section 4)")
+API_BUNDLE_CTX_FILE = Param("step3_ctx.pkl", "REGLA", "bundle file with the step-3 run-level context of the run")
+API_BUNDLE_MAIN_MODULES = Param({"cache/step3v9_tmodel.pkl": "step3v9_turn"}, "NUMERIC",
+                                "bundle pickles written by a pipeline script run as __main__ (they reference "
+                                "__main__.<class>), with the module that defines the class; newmatch.Bundle.pickle "
+                                "resolves __main__ to it. Found 30-11-2026 by scanning the bundle: only the T(a) model")
+API_MODE2_EXACT_ATOL = Param(1e-12, "NUMERIC",
+                             "adoption rule of API Mode 2 (docs/notes/api_mode2.md section 5, amended 30-11-2026): max "
+                             "|Mode 2 - run| of the out-of-fold P, EV and D of a held-out match built from raw must not "
+                             "exceed this float64 round-off bound (|P|, |EV|, |D| <= 1, eps 2.2e-16: room for "
+                             "reordered sums and BLAS paths over thousands of operations, far below the 1e-4 seed noise "
+                             "of D); the computation is the same, so the expected value is 0")
+API_BUNDLE_CTX_KEYS = Param(("ballp", "play", "z_play", "scal"), "REGLA",
+                            "keys of step3v6_diag.setup_all's ctx that are learned from every match of the run (ball "
+                            "physics, playability tables, scalers) and must be frozen for a new match")
+API_NEWMATCH_COMMANDS = Param((("lib/step1_decision_dataset.py",), ("step1c_decision_dataset.py",),
+                               ("step2_option_set.py", "--frame", "event"), ("step2_option_set.py", "--frame", "contact"),
+                               ("step3v4_pass_success.py", "--stage", "next")), "REGLA",
+                              "per-match feature commands of the chain (class A of the feature-stage map, "
+                              "docs/notes/api_mode2.md section 4) that API Mode 2 runs, in chain order, on a scratch run "
+                              "folder holding only the new match; step1c with the run's default contact rule and the "
+                              "bundle's causal-velocity selection and contact-noise files")
+API_NEWMATCH_RESTORE = Param(("step1c_speed_quantiles.csv",), "REGLA",
+                             "run-level files a per-match command rewrites from the scratch match only; API Mode 2 "
+                             "restores the bundle's copy after the commands (step1c rewrites the pooled speed quantiles "
+                             "that the reception credibility threshold reads)")
+API_NEWMATCH_DRIVER = Param("newmatch_inputs.py", "REGLA",
+                            "pipeline script that builds the per-option component tables of the scratch match with the "
+                            "bundle's models (frozen step-3 context, orientation, delay nodes, P, step 4 states, f, pi)")
+API_NEWMATCH_COMPONENTS = Param("newmatch_components_f{fold}.parquet", "REGLA",
+                                "component table of the scratch match for one fold's models, written by "
+                                "API_NEWMATCH_DRIVER under <scratch OUTPUT_DIR>/cache")
+API_BUNDLE_CUT_KEY = Param("traj_cut", "REGLA",
+                           "entry of the bundle's step-3 context holding the run's trajectory cut (m, the GMM cut of "
+                           "step3v2 classify_trajectories on every pass of the run), used by step3v2 ball_physics when "
+                           "FROZEN is set to label the trajectories of a new match")

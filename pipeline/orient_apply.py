@@ -23,12 +23,10 @@ def log(*a):
     s = " ".join(str(x) for x in a); print(s, flush=True); LOG.append(s)
 
 
-def stage_predict():
-    M = pickle.load(open(MODEL_PKL, "rb"))
-    W = M["cfg"][0]; kmax = int(round(max(P.ORIENT_W_GRID.value) * C.FPS)) + 3
-    ps = pd.read_parquet(C.CACHE / "step5v5_pass_outputs.parquet", columns=["match_id", "event_id", "passer_id", "frame", "fold"])
-    pc = pd.read_parquet(C.CACHE / "step1c_passes.parquet", columns=["match_id", "event_id", "passer_x", "passer_y", "attack_sign"])
-    ps = ps.merge(pc, on=["match_id", "event_id"], how="left", validate="one_to_one")
+def predict_passers(M: dict, ps: pd.DataFrame) -> pd.DataFrame:
+    """Facing (face_n), R, kappa and the spread inputs of the passer at the contact frame of every pass of ps
+    (match_id, event_id, passer_id, frame, passer_x, passer_y, attack_sign) with the orientation model M."""
+    kmax = int(round(max(P.ORIENT_W_GRID.value) * C.FPS)) + 3
     outs = []
     for mid, g in ps.groupby("match_id"):
         t0 = time.perf_counter()
@@ -48,7 +46,15 @@ def stage_predict():
         log(f"{mid}: {len(gg)} passes predicted ({(~ok).sum()} passer not in roster), {time.perf_counter() - t0:.0f} s; "
             f"attack sign agrees with step 1c {np.mean(gg.s_chk == gg.attack_sign):.3f}")
         del D
-    R = pd.concat(outs, ignore_index=True)
+    return pd.concat(outs, ignore_index=True)
+
+
+def stage_predict():
+    M = pickle.load(open(MODEL_PKL, "rb"))
+    ps = pd.read_parquet(C.CACHE / "step5v5_pass_outputs.parquet", columns=["match_id", "event_id", "passer_id", "frame", "fold"])
+    pc = pd.read_parquet(C.CACHE / "step1c_passes.parquet", columns=["match_id", "event_id", "passer_x", "passer_y", "attack_sign"])
+    ps = ps.merge(pc, on=["match_id", "event_id"], how="left", validate="one_to_one")
+    R = predict_passers(M, ps)
     # pose facing where available (passer at contact, pose matches)
     gt = pd.concat([pd.read_parquet(C.DER / f"orient_oof_{m}.parquet", columns=["match_id", "frame", "player_id", "torso_n", "pred_lomo", "R_lomo"]) for m in MIDS])
     R = R.merge(gt.rename(columns={"player_id": "passer_id", "torso_n": "face_pose_n"}), on=["match_id", "frame", "passer_id"], how="left")
@@ -182,6 +188,20 @@ def stage_eval():
     D.round(4).to_csv(OUT / "orient_theta_dist.csv", index=False); log("theta distribution:\n" + D.round(3).to_string(index=False))
 
 
+def add_spread(R: pd.DataFrame, S: dict) -> pd.DataFrame:
+    """sp_* spread parameters, spread_model and A_pred of every passer row of R (predict_passers columns) with the
+    spread model S; rows with a non-finite spread input get NaN."""
+    import orient_model as OM
+    mod = S["model"]
+    X = OM.spread_X(R.R, R.spd, R.bdist, R.role, R.poss)
+    fin = np.isfinite(X).all(1); log(f"spread model {mod}; passes with non-finite spread inputs: {(~fin).sum()} (left NaN)")
+    pr = OM.spread_params(mod, S["theta"], np.nan_to_num(X), R.R.to_numpy(float))
+    for k, v in pr.items():
+        R[f"sp_{k}"] = np.where(fin, v, np.nan)
+    R["spread_model"] = mod; R["A_pred"] = np.where(fin, OM.a_pred(mod, pr), np.nan)
+    return R
+
+
 def stage_spread():
     """orient.md 2.3: re-predict (adds role, poss; old columns unchanged), apply the chosen heavier-tailed spread."""
     import orient_model as OM
@@ -192,12 +212,7 @@ def stage_spread():
         chk = old.merge(R, on=["match_id", "event_id"], suffixes=("_o", ""))
         log(f"re-predict check: max |face_n diff| {np.abs(wrap(chk.face_n - chk.face_n_o)).max():.2e}, max |R diff| {np.abs(chk.R - chk.R_o).max():.2e}")
     S = pickle.load(open(OM.SPREAD_PKL, "rb")); mod = S["model"]
-    X = OM.spread_X(R.R, R.spd, R.bdist, R.role, R.poss)
-    fin = np.isfinite(X).all(1); log(f"spread model {mod}; passes with non-finite spread inputs: {(~fin).sum()} (left NaN)")
-    pr = OM.spread_params(mod, S["theta"], np.nan_to_num(X), R.R.to_numpy(float))
-    for k, v in pr.items():
-        R[f"sp_{k}"] = np.where(fin, v, np.nan)
-    R["spread_model"] = mod; R["A_pred"] = np.where(fin, OM.a_pred(mod, pr), np.nan)
+    R = add_spread(R, S)
     R.to_parquet(CACHE_PQ, index=False)
     log(f"A_pred passers: median {np.nanmedian(R.A_pred):.3f}, p10 {np.nanpercentile(R.A_pred, 10):.3f}; old R-hat median {R.R.median():.3f}")
     op = pd.read_parquet(C.CACHE / "step5v5_option_outputs.parquet", columns=["match_id", "event_id", "player_id", "x", "y", "is_option", "is_receiver"])

@@ -18,6 +18,7 @@ import json
 import pickle
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -241,8 +242,28 @@ def option_table():
     return op.merge(pc, on=["match_id", "event_id"], how="left")
 
 
-def nodes_for(op, tm, centre, spread, rng, m_draws=M, q=Q):
-    """(n_opt, q) delay nodes; NaN facing / spread / x -> 0 (STEP3_V9_NO_ORIENT)."""
+def option_seed(seed: int, match_id: int, event_id: str, player_id: int) -> list[int]:
+    """Entropy of the orientation draws of one option (params.STEP3_V9_SEED): the same draws for the option alone, in
+    its match, in a full run or in API Mode 2."""
+    return [int(seed), int(match_id), zlib.crc32(str(event_id).encode("utf-8")), int(player_id)]
+
+
+def orientation_draws(op: pd.DataFrame, rows: np.ndarray, seed: int, m_draws: int, w: np.ndarray, k1: np.ndarray,
+                      k2: np.ndarray) -> np.ndarray:
+    """(len(rows), m_draws) facing errors from the two-component von Mises spread, one generator per option seeded by
+    option_seed (component draw, then von Mises draw)."""
+    mids, eids, pids = (op[c].to_numpy() for c in ("match_id", "event_id", "player_id"))
+    out = np.empty((len(rows), m_draws))
+    for j, i in enumerate(rows):
+        g = np.random.default_rng(option_seed(seed, mids[i], eids[i], pids[i]))
+        kap = np.where(g.uniform(size=m_draws) < w[i], k1[i], k2[i])
+        out[j] = g.vonmises(0.0, np.maximum(kap, 1e-8))
+    return out
+
+
+def nodes_for(op, tm, centre, spread, seed, m_draws=M, q=Q):
+    """(n_opt, q) delay nodes; NaN facing / spread / x -> 0 (STEP3_V9_NO_ORIENT). Orientation draws per option
+    (orientation_draws, seeded by option_seed), so an option's nodes do not depend on the other rows of op."""
     n = len(op)
     psi = np.arctan2(op["y"].to_numpy(float) - op["passer_y"].to_numpy(float),
                      op["x"].to_numpy(float) - op["passer_x"].to_numpy(float))
@@ -258,9 +279,7 @@ def nodes_for(op, tm, centre, spread, rng, m_draws=M, q=Q):
     for s in range(0, len(idx), 2000):
         ii = idx[s:s + 2000]
         if spread:
-            comp = rng.uniform(size=(len(ii), m_draws)) < w[ii, None]
-            kap = np.where(comp, k1[ii, None], k2[ii, None])
-            e = rng.vonmises(0.0, np.maximum(kap, 1e-8))
+            e = orientation_draws(op, ii, seed, m_draws, w, k1, k2)
             a = np.abs(wrap(psi[ii, None] - (c[ii, None] + e)))
         else:
             a = np.abs(wrap(psi[ii] - c[ii]))[:, None]
@@ -276,20 +295,19 @@ def stage_nodes(a):
     op = option_table()
     if a.mids:
         op = op[op["match_id"].isin([int(x) for x in a.mids.split(",")])].reset_index(drop=True)
-    rng = np.random.default_rng(SEED)
     res = {"match_id": op["match_id"].to_numpy(), "event_id": op["event_id"].to_numpy().astype(str),
            "player_id": op["player_id"].to_numpy()}
     t1 = time.time()
     for var, tm, cen, spr in (("main", mods["final"], "face_n", True), ("point", mods["final"], "face_n", False),
                               ("press", mods["press"], "face_n", True)):
-        res[var], nbad = nodes_for(op, tm, cen, spr, rng)
+        res[var], nbad = nodes_for(op, tm, cen, spr, SEED)
         log(f"nodes {var}: options {len(op)}, fallback delta=0 {nbad}; {time.time() - t1:.0f}s")
     for var, cen, spr in (("pose_est", "pred_lomo", True), ("pose_true", "face_pose_n", False)):
         arr = np.zeros((len(op), Q), np.float32)
         for mid in POSE:
             m = (op["match_id"] == mid).to_numpy()
             if m.any():
-                arr[m], nbad = nodes_for(op[m].reset_index(drop=True), mods["lomo"][mid], cen, spr, rng)
+                arr[m], nbad = nodes_for(op[m].reset_index(drop=True), mods["lomo"][mid], cen, spr, SEED)
                 log(f"nodes {var} {mid}: options {m.sum()}, fallback {nbad}")
         res[var] = arr
     np.savez_compressed(NPZ if not a.mids else CC / "step3v9_nodes_pretest.npz", **res)
@@ -490,9 +508,8 @@ def stage_checks(a):
         mods = pickle.load(fh)
     op = option_table()
     op = op[op["match_id"] == mid].reset_index(drop=True)
-    rng = np.random.default_rng(SEED + 1)
-    for mm, qq in ((M, Q), (4 * M, 2 * Q)):
-        nd, _ = nodes_for(op, mods["final"], "face_n", True, rng, m_draws=mm, q=qq)
+    for j, (mm, qq) in enumerate(((M, Q), (4 * M, 2 * Q))):
+        nd, _ = nodes_for(op, mods["final"], "face_n", True, SEED + 1 + j, m_draws=mm, q=qq)
         kk = op[OKEY].assign(event_id=op["event_id"].astype(str))
         j = e1[OKEY].assign(event_id=e1["event_id"].astype(str)).merge(kk.reset_index(), on=OKEY, how="left")["index"]
         nd_e = np.zeros((len(e1), qq), np.float32)

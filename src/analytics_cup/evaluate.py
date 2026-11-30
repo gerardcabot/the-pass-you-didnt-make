@@ -19,17 +19,11 @@ from the pi' file's distance) and raises RuntimeError if they come from differen
 possessions read the SkillCorner open data (`opendata`, default OPENDATA_DIR); without it names are missing and
 evaluate_possession cannot group passes.
 
-Mode 2, from raw data for a new possession (TODO, not implemented): it needs, per new pass, (1) the contact-frame state
-of step1c_decision_dataset and the option set of step2_option_set; (2) P with turn time: the C7 physics of
-step3v7_fits.pkl / step3v8_v7slim.pkl, the orientation model (orient_model.pkl, orient_spread.pkl) and the turn-delay
-model step3v9_tmodel.pkl, through step3v9_turn.nodes_for and the fold simulation; (3) the hypothetical success, loss and
-non-execution states of step4_value --stage v3states (motion models step4_motion_model_f*.pkl) valued with
-step4_models_v3.pkl; (4) f from step5_feasibility --stage v5; (5) pi from the step 3 block D choice model, plus the
-receiver-pressure spline of step5_gate --stage pictx when params.PI_CTX is on; (6) the
-support references (out-of-fold HGB quantile regressions of step5_gate.stage_v2build), which are refitted per run and
-not stored. Every one of these models is fitted per outer fold of matches, so a new match must be assigned a fold, or
-the five fold models averaged, and the references refitted; that is a separate, validated piece of work rather than a
-wrapper, which is why it is left out.
+Mode 2, a match outside the run (analytics_cup.newmatch.evaluate_new_match, design docs/notes/api_mode2.md): the run
+writes a model bundle (run_all.py stage `bundle`, pipeline/model_bundle.py) with every fitted artefact and run-level
+quantity; a raw match folder is built by the chain's per-match code on a scratch run folder and predicted with every
+fold model (the mean of the K fold tables, with their SD), a match of the run with its own fold's models. Same columns
+as here; no_good_option, viable and the perception columns are missing.
 """
 import json
 from collections.abc import Mapping

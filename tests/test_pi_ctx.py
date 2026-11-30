@@ -58,7 +58,7 @@ def test_spline_fit_recovers_a_known_receiver_pressure_effect():
 
 def test_out_of_fold_pi_ctx_beats_block_d_when_the_effect_exists():
     d = synthetic(3000, 10, 2)
-    p_pi, p_ctx, tab = G.pi_ctx_oof(d["X"], d["d1a"], d["grp"], d["ch"], d["fold"], K7)
+    p_pi, p_ctx, tab, _ = G.pi_ctx_oof(d["X"], d["d1a"], d["grp"], d["ch"], d["fold"], K7)
     assert np.mean(np.log(p_ctx[d["ch"]])) - np.mean(np.log(p_pi[d["ch"]])) > 0.05
     p_true, _ = v4.softmax_grp(d["u"], d["grp"])
     assert np.mean(np.abs(p_ctx - p_true)) < 0.5 * np.mean(np.abs(p_pi - p_true))
@@ -68,7 +68,7 @@ def test_out_of_fold_pi_ctx_beats_block_d_when_the_effect_exists():
 def test_the_block_d_refit_reproduces_the_avail_stage_oof_exactly():
     d = synthetic(1500, 10, 3)
     ref = block_d_oof(d["X"], d["grp"], d["ch"], d["fold"])
-    p_pi, p_ctx, _ = G.pi_ctx_oof(d["X"], d["d1a"], d["grp"], d["ch"], d["fold"], K7)
+    p_pi, p_ctx, _, _ = G.pi_ctx_oof(d["X"], d["d1a"], d["grp"], d["ch"], d["fold"], K7)
     assert np.array_equal(p_pi, ref) and not np.allclose(p_ctx, ref)
 
 
@@ -77,7 +77,7 @@ def test_passes_without_d1a_keep_the_block_d_probability():
     d1a = d["d1a"].copy()
     gone = np.isin(d["grp"], [5, 6, 700])
     d1a[np.flatnonzero(gone)[::10]] = np.nan
-    p_pi, p_ctx, _ = G.pi_ctx_oof(d["X"], d1a, d["grp"], d["ch"], d["fold"], K7)
+    p_pi, p_ctx, _, _ = G.pi_ctx_oof(d["X"], d1a, d["grp"], d["ch"], d["fold"], K7)
     assert np.array_equal(p_ctx[gone], p_pi[gone])
     assert not np.allclose(p_ctx[~gone], p_pi[~gone])
     np.testing.assert_allclose(pd.Series(p_ctx).groupby(d["grp"]).sum(), 1.0)
@@ -191,7 +191,7 @@ def test_pi_ctx_stage_sits_between_its_inputs_and_every_pi_reader(n_folds):
     assert pictx < position(st, "step5_gate.py", ("--stage", "final"))
     assert pictx < position(st, "step5_v9_turn.py", ("--stage", "ev"))
     outs = [Path(o).name for o in s4[-1]["outs"]]
-    assert outs == [f"{P.PI_CTX_FILE.value}.parquet", f"{P.PI_CTX_FILE.value}_checks.csv"]
+    assert outs == [f"{P.PI_CTX_FILE.value}.parquet", f"{P.PI_CTX_FILE.value}_checks.csv", P.PI_CTX_MODELS_FILE.value]
     v2 = s4[[c["args"] for c in s4].index(["--stage", "v2"])]
     assert any(Path(o).name == P.PI_CTX_STATE_FILES.value["ii2"] for o in v2["outs"])
     assert not run_all.fast_skipped(s4[-1])
