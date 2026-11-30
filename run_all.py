@@ -203,6 +203,11 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
             cmd("build_profiles.py", ["--ci-form", "percentile"], outs=[f"{O}/profiles/profiles_Dturn_percentile.csv"], minutes=1),
             cmd("step5_ball_fault.py", ["--stage", "sens"], outs=[f"{O}/step5_ball_fault_sens.csv"], minutes=0.1),
         ]),
+        ("api", [  # the v8 head-scan table the API reads, then the "typical" preset weights that figures ranks by
+            cmd("step5_v8_perception.py", ["--stage", "stats"], outs=[f"{O}/step5_v8_perpass.csv"], minutes=6),
+            cmd("typical_priorities.py", outs=[f"{O}/{P.API_LEARNED_PRESETS.value['typical']}.csv",
+                                               f"{C}/{P.API_LEARNED_PRESETS.value['typical']}.json"], minutes=1),
+        ]),
         ("figures", [
             cmd("readme_figures.py", ["--stage", "select"], outs=[f"{O}/figures/fig1_case_selection.csv",
                                                                f"{O}/figures/fig1_case_choice.csv"], minutes=1),
@@ -212,13 +217,8 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                                                             f"{O}/figures/profile_<PROFILE_A>.png"], minutes=0.5),
         ]),
         ("video", [  # the v8 view-cone GIFs, then the 60 s video of one of them (needs imageio + imageio-ffmpeg)
-            cmd("step5_v8_perception.py", ["--stage", "stats"], outs=[f"{O}/step5_v8_perpass.csv"], minutes=6),
             cmd("step5_v8_perception.py", ["--stage", "anim"], outs=[f"{O}/step5_v8_examples/cases.csv"], minutes=2),
             cmd("make_video.py", outs=[f"{O}/figures/video_1min.mp4"], minutes=2),
-        ]),
-        ("api", [  # the pooled choice weights behind the API preset "typical" (reads every file the API reads)
-            cmd("typical_priorities.py", outs=[f"{O}/{P.API_LEARNED_PRESETS.value['typical']}.csv",
-                                               f"{C}/{P.API_LEARNED_PRESETS.value['typical']}.json"], minutes=1),
         ]),
         ("leak", [  # sensitivity of the option P / D to states taken LEAK_LAGS frames before the contact (2 matches)
             cmd("step3v9_leak.py", ["--stage", "p"], outs=[f"{C}/step3v9_leak_states.parquet", f"{C}/step3v9_leak_p.parquet",

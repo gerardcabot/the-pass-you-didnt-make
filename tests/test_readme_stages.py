@@ -54,6 +54,11 @@ def test_new_readme_stages_follow_their_inputs():
     assert index_of("step5_v7_battery.py") < index_of("step5_v11_riskpays.py")
 
 
+def test_figure1_selection_runs_after_the_typical_priorities_it_ranks_by():
+    assert index_of("typical_priorities.py") < index_of("readme_figures.py", ("--stage", "select"))
+    assert index_of("step5_v9_turn.py", ("--stage", "ev")) < index_of("typical_priorities.py")
+
+
 def test_ball_fault_sensitivity_runs_after_its_inputs_and_is_published():
     i = index_of("step5_ball_fault.py", ("--stage", "sens"))
     assert index_of("build_profiles.py") < i and index_of("profile_inputs_v9.py", ("--stage", "verify")) < i
