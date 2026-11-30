@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,7 @@ import pandas as pd
 import pytest
 
 import step3v2_pass_success as v2
+import step3v9_turn as T9
 from analytics_cup import newmatch as N
 from analytics_cup import params as P
 from conftest import ROOT
@@ -98,15 +100,37 @@ def test_frozen_ball_physics_learns_nothing(monkeypatch):
     assert out["traj_obs"].tolist() == ["ground", "lofted"]
 
 
-def test_gate_uses_the_seed_noise_alone_when_the_runs_are_identical():
+def test_gate_keeps_the_old_noise_verdict_as_a_diagnostic():
     x = np.array([0.0, 0.01, 0.02, 0.03])
     zero, seeds = np.zeros(4), [np.array([0.0, 0.02, 0.03, 0.04]), np.array([0.01, 0.01, 0.02, 0.05])]
     row = holdout.gate_row("P", x, [zero, *seeds], 0.0)
     assert row["reference"].startswith("seed noise")
     assert row["ref_max"] == 0.05 and row["ref_q95"] == np.quantile(np.concatenate(seeds), 0.95)
     assert row["union_q95"] == np.quantile(np.concatenate([zero, *seeds]), 0.95)
-    assert row["adopted"]
-    assert not holdout.gate_row("P", x, [zero, *seeds], 1e-12)["adopted"]
+    assert row["old_rule_pass"] and not row["adopted"]
+    assert not holdout.gate_row("P", x, [zero, *seeds], 1e-12)["old_rule_pass"]
     run = np.array([0.0, 0.0, 0.0, 0.001])
     row = holdout.gate_row("P", x, [run, *seeds], None)
     assert row["reference"].startswith("union") and row["ref_q95"] == row["union_q95"]
+
+
+def test_gate_adopts_only_an_exact_reproduction():
+    tol = P.API_MODE2_EXACT_ATOL.value
+    refs = [np.zeros(3), np.array([0.01, 0.02, 0.03])]
+    assert holdout.gate_row("D", np.array([0.0, tol / 2, tol]), refs, 0.0)["adopted"]
+    assert not holdout.gate_row("D", np.array([0.0, 0.0, 2 * tol]), refs, 0.0)["adopted"]
+
+
+def test_an_option_gets_the_same_delay_draws_alone_and_in_a_batch():
+    rng = np.random.default_rng(3)
+    n = 40
+    op = pd.DataFrame({"match_id": np.repeat([7, 8], n // 2), "event_id": [f"8_{i}" for i in range(n)],
+                       "player_id": rng.integers(1, 99, n)})
+    w, k1, k2 = rng.uniform(0.2, 0.8, n), rng.uniform(1, 9, n), rng.uniform(0.1, 1, n)
+    allrows = T9.orientation_draws(op, np.arange(n), 5, 16, w, k1, k2)
+    sub = op.iloc[[3, 17, 30]].reset_index(drop=True)
+    alone = T9.orientation_draws(sub, np.arange(3), 5, 16, w[[3, 17, 30]], k1[[3, 17, 30]], k2[[3, 17, 30]])
+    assert np.array_equal(alone, allrows[[3, 17, 30]])
+    other = T9.orientation_draws(op, np.arange(n), 6, 16, w, k1, k2)
+    assert not np.allclose(other, allrows)
+    assert T9.option_seed(5, 7, "8_3", 12) == [5, 7, zlib.crc32(b"8_3"), 12]

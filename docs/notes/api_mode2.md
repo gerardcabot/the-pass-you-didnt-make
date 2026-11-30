@@ -97,6 +97,16 @@ bit-for-bit reproducible chain), the rule requires Mode 2 to be bit-for-bit as w
 Monte Carlo by construction (the nodes), whose reference is the seed noise. A failure is reported per component (P,
 f, V, pi) so the diverging piece is identified; nothing is tuned to pass.
 
+**Amendment (30-11-2026, before the full-chain check).** The rule above is superseded. It compared one Mode 2 draw of
+the delay nodes with reference draws of the same Monte Carlo: Mode 2's draw is exchangeable with them, so the q95 test
+fails about half of the time and the max test about a quarter of the time by chance alone (the fast check failed 3 of
+6 quantity tests while the builder reproduced every component exactly with the run's nodes). The draws are now seeded
+per option (`params.STEP3_V9_SEED`: entropy [seed, match_id, crc32(event_id), player_id]), so an option gets the same
+nodes alone, in its match, in a full run and in Mode 2. New rule: a held-out match built from raw with its own fold's
+models must reproduce the run's out-of-fold P, EV and D exactly, max |Delta| <= `params.API_MODE2_EXACT_ATOL` = 1e-12
+(a float64 round-off bound, not a statistical tolerance), for every q in {P, EV, D}; the per-component table locates
+any divergence. The seed noise is still printed as a diagnostic (`old_rule_pass` keeps the superseded verdict).
+
 Diagnostics, not part of the gate: the fold spread of EV and D for the new match (SD over the K fold models), and the
 difference between the fold-k prediction and the K-fold average on m (the effect of the combination rule).
 

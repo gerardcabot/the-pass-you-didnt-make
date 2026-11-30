@@ -76,7 +76,7 @@ def delay_nodes(bundle: N.Bundle, o: pd.DataFrame, T9: ModuleType) -> tuple[np.n
     R.to_parquet(CC / "orient_passer_contact.parquet", index=False)
     op = op.merge(s_eid(R), on=KEYS, how="left")
     tm = bundle.pickle("cache/step3v9_tmodel.pkl")["final"]
-    nd, nbad = T9.nodes_for(op, tm, "face_n", True, np.random.default_rng(P.STEP3_V9_SEED.value))
+    nd, nbad = T9.nodes_for(op, tm, "face_n", True, P.STEP3_V9_SEED.value)
     np.savez_compressed(T9.NPZ, match_id=op["match_id"].to_numpy(), event_id=op["event_id"].to_numpy(),
                         player_id=op["player_id"].to_numpy(), **{P.API_TURN_VARIANT.value: nd})
     nodes, miss = T9.map_nodes(o, op[OKEYS], {P.API_TURN_VARIANT.value: nd}, P.API_TURN_VARIANT.value)

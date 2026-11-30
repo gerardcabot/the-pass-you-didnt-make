@@ -1550,7 +1550,12 @@ STEP3_V9_Q_NODES = Param(28, "NUMERIC", "delay quadrature nodes per option (mid-
                                           "(1024,28) mean 0.0036, max 0.039 (~5% of the row-level turn effect) -> "
                                           "(1024, 28) by the fix-if-fixable rule (owner rule); (256, 14) = pretest setting")
 STEP3_V9_M_DRAWS = Param(1024, "NUMERIC", "orientation draws per pass from the MIX predictive (see STEP3_V9_Q_NODES)")
-STEP3_V9_SEED = Param(20261022, "NUMERIC", "seed of the orientation draws and the bootstraps")
+STEP3_V9_SEED = Param(20261022, "NUMERIC", "seed of the orientation draws and the bootstraps. Orientation draws "
+                                           "(30-11-2026): one generator per option, numpy default_rng with entropy "
+                                           "[STEP3_V9_SEED, match_id, crc32(event_id as UTF-8), player_id] "
+                                           "(step3v9_turn.option_seed), so an option's delay nodes are the same "
+                                           "alone, in its match, in a full run and in API Mode 2; before, one "
+                                           "sequential stream over all options of the run")
 STEP3_V9_BOOT_B = Param(2000, "NUMERIC", "match / pass bootstrap replicates (v9 criteria 1, 2, 4)")
 STEP3_V9_NO_ORIENT = Param("delay 0 (= C7) where the passer's facing or spread is NaN or the option has no x, y; "
                            "count reported", "REGLA", "fallback (v9.0 1)")
@@ -1877,6 +1882,12 @@ API_BUNDLE_MAIN_MODULES = Param({"cache/step3v9_tmodel.pkl": "step3v9_turn"}, "N
                                 "bundle pickles written by a pipeline script run as __main__ (they reference "
                                 "__main__.<class>), with the module that defines the class; newmatch.Bundle.pickle "
                                 "resolves __main__ to it. Found 30-11-2026 by scanning the bundle: only the T(a) model")
+API_MODE2_EXACT_ATOL = Param(1e-12, "NUMERIC",
+                             "adoption rule of API Mode 2 (docs/notes/api_mode2.md section 5, amended 30-11-2026): max "
+                             "|Mode 2 - run| of the out-of-fold P, EV and D of a held-out match built from raw must not "
+                             "exceed this float64 round-off bound (|P|, |EV|, |D| <= 1, eps 2.2e-16: room for "
+                             "reordered sums and BLAS paths over thousands of operations, far below the 1e-4 seed noise "
+                             "of D); the computation is the same, so the expected value is 0")
 API_BUNDLE_CTX_KEYS = Param(("ballp", "play", "z_play", "scal"), "REGLA",
                             "keys of step3v6_diag.setup_all's ctx that are learned from every match of the run (ball "
                             "physics, playability tables, scalers) and must be frozen for a new match")

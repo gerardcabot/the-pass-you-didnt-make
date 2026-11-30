@@ -21,9 +21,9 @@ written to <csv stem>_components.csv. EV and D come from newmatch.evaluate_compo
 
 Reference noise, per option (P, EV) or pass (D): |run B - run A| on the same match (--ref-run), and the seed noise of
 the Monte Carlo delay nodes (P recomputed on the run's inputs with nodes drawn under --seeds other seeds, EV and D
-propagated). Adoption for each quantity (gate_row): q95 and max of |Mode 2 - run| at most q95 and max of the union of
-the references; when the run-to-run reference is identically 0 the reference is the seed noise alone and a raw build
-must also reproduce the run exactly with the run's nodes (design section 5).
+propagated); reported as diagnostics. Adoption for each quantity (gate_row, design section 5 as amended 30-11-2026):
+max |Mode 2 - run| <= params.API_MODE2_EXACT_ATOL, since the delay draws are seeded per option and Mode 2 must
+reproduce the run's out-of-fold values exactly; old_rule_pass = the superseded noise-comparison rule.
 """
 import argparse
 import json
@@ -86,7 +86,7 @@ def p_turn(bundle: N.Bundle, k: int, match_id: int, seeds: list[int]) -> tuple[p
     op = s_eid(op[op["match_id"] == match_id].copy())
     al = tab[OKEYS].merge(op, on=OKEYS, how="left", validate="one_to_one")
     for s in seeds:
-        nd, _ = T9.nodes_for(al, tm, "face_n", True, np.random.default_rng(s))
+        nd, _ = T9.nodes_for(al, tm, "face_n", True, s)
         tab[f"P_seed{s}"] = T9.opt_predict(r, osub, ctx, th, pl, nd)
     return tab, [f"P_seed{s}" for s in seeds]
 
@@ -194,10 +194,12 @@ def gate_row(q: str, x: np.ndarray, refs: list[np.ndarray], exact_run_nodes: flo
            "seed_q95_each": ";".join(f"{np.nanquantile(v, 0.95):.6f}" for v in seeds),
            "seed_max_each": ";".join(f"{np.nanmax(v):.6f}" for v in seeds),
            "max_diff_with_run_nodes": np.nan if exact_run_nodes is None else float(exact_run_nodes)}
-    ok = row["mode2_q95"] <= row["ref_q95"] and row["mode2_max"] <= row["ref_max"]
+    old = row["mode2_q95"] <= row["ref_q95"] and row["mode2_max"] <= row["ref_max"]
     if zero_run and exact_run_nodes is not None:
-        ok = ok and exact_run_nodes == 0
-    row["adopted"] = bool(ok)
+        old = old and exact_run_nodes == 0
+    row["old_rule_pass"] = bool(old)
+    row["tolerance"] = P.API_MODE2_EXACT_ATOL.value
+    row["adopted"] = bool(row["mode2_max"] <= P.API_MODE2_EXACT_ATOL.value)
     return row
 
 
