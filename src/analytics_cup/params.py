@@ -1672,18 +1672,16 @@ README_PROFILE_IDS = Param((133498, 9520), "REGLA",
                            "frozen 27-10-2026 (was readme_figures.PROFILE_IDS): PLAYER_A, PLAYER_B of FIGURE_2 = the "
                            "most-passing eligible player of two teams (docs/profile_spec.md); PLAYER_A's card is also "
                            "copied to outputs/figures/profile_<id>.png")
-README_FIG1_CASE = Param((1899585, "8_106"), "REGLA",
-                         "FIGURE_1 rule v3 (28-11-2026; docs/notes/fig1_selection_rule.md), replaces the frozen rank "
-                         "README_FIG1_RANK = 1: rank 1 changed between runs (v1.0 1899585 8_414, regret 0.0235 vs "
-                         "0.0218; 11-19 run 1996435 8_445, 0.0220 vs 0.0210) because the top-2 gap is inside the "
-                         "run-to-run noise. Editorial freeze of the v1.0 rank 1, the case the README caption and the "
-                         "video narration describe; kept while it is eligible and rank 1 does not exceed it in a "
-                         "one-sided test at STEP5_CI_LEVEL with the per-run noise of README_FIG1_NOISE_*, else rank 1 "
-                         "and a warning (outputs/figures/fig1_case_choice.csv). Re-frozen 29-11-2026 to 1899585 8_106: the clean run "
-                         "at de59959 (physics rest, one-SE, pi') made 8_414 ineligible (best option no longer changes "
-                         "with turn time) and the rule fell back to rank 1, 8_106")
+README_FIG1_CASE = Param((1996435, "8_337"), "REGLA",
+                         "the FIGURE_1 case the README caption and the video narration describe: rank 1 of rule v5 "
+                         "(30-11-2026, docs/notes/fig1_selection_rule.md) on the final run tpydm_run_final, recorded "
+                         "after the ranking; readme_figures --stage select always takes rank 1 and warns when it is not "
+                         "this case. History: rule v3 froze 1899585 8_414 (v1.0 rank 1 of the turn-time regret), "
+                         "re-frozen 29-11 to 1899585 8_106; rule v4 showed that no priority changes its best option, so "
+                         "rule v5 selects by the coach output")
 README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
-                                "SD of the change of the turn-time regret between two runs = SCALE * m ** POWER (one "
+                                "rule v3 only (superseded by rule v5; kept for tools/fig1_regret_noise.py): SD of "
+                                "the change of the turn-time regret between two runs = SCALE * m ** POWER (one "
                                 "run's deviation: that / sqrt(2)); scale = root mean square of d / m ** POWER over the "
                                 "1 684 passes with a regret > 0 in the v1.0 run (football/football-project/outputs, "
                                 "22-10-2026) or the 11-19 run, each run with its own bests (d = change, m = mean "

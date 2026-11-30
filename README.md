@@ -4,7 +4,7 @@
 
 ![Figure 1](outputs/figures/fig1_case.png)
 
-*Figure 1. Best by EV, ★ #22 (EV 0.067), is also best under typical, progress and free-receiver priorities; the chosen #15 (EV 0.027) costs 0.040 EV.*
+*Figure 1. Best by EV is ★ #6 (EV 0.106), also under typical and progress priorities; free-receiver priority picks #20, the chosen pass (EV 0.038), costing 0.069 EV.*
 
 ## Question
 

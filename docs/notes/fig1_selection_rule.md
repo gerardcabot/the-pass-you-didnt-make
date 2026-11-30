@@ -80,3 +80,38 @@ agreement is shown as it is.
   (the API's `ev_cost` for the three presets).
 - One line under the table: the best without turn time and how its P and EV change with turn time.
 - Caption: at most 30 words, with the numbers of the table.
+
+# Rule v5 (30-11-2026): the pass where a coach priority changes the best option most
+
+Written before any pass was ranked under it. Code: `pipeline/readme_figures.py --stage select`.
+
+**Why the rule changed.** Under rule v4 the frozen case 1899585 / 8_106 (picked on 29-11 for its turn-time regret)
+shows no priority change: the best by EV and the best under typical, progress and free receiver are all #22, EV cost
+0. A figure meant to show what a coach gets from priorities cannot show that on a pass where priorities change
+nothing. The owner chose (30-11) to select the case by the coach output instead. The turn-time case is not used any
+more; this is a new selection, made because the earlier case failed to show the point, and it is stated as such.
+
+**Rule.**
+- Universe: every pass with finite `D_ev` (as before).
+- Eligible:
+  - passer orientation available (finite `face_n`, as before);
+  - not a ball-track fault: not flagged by the main rule of `pipeline/step5_ball_fault.py`
+    (`step5_ball_fault_passes.csv`, `flag main`) and not in `README_FIG1_EXCLUDE`;
+  - at least one preset of `README_FIG1_PRESETS` (typical, progress, free_receiver; public API priorities) has a
+    best option different from the best by EV;
+  - the passer, the chosen receiver, the best-by-EV receiver and the receiver of every preset best that differs from
+    it are detected (not extrapolated) at the decision frame.
+- Metric: the largest `ev_cost` (EV of the best by EV minus EV of the preset's best) among the presets whose best
+  differs from the best by EV.
+- Ties: more presets that change the best option first, then `(match_id, event_id)` ascending.
+- FIGURE_1 = rank 1. There is no frozen case, so the run-to-run noise guard of rule v3 (calibrated on the turn-time
+  regret, another metric) does not apply. `README_FIG1_CASE` records the case the caption and the video describe
+  (rank 1 on the final run); `select` warns when rank 1 differs from it, so the caption is re-read.
+- Display as rule v4 (every option with P and EV, ★ best by EV, the preset bests and their EV cost, ◆ chosen); the
+  turn-time line is shown only when turn time changes the best option of that pass.
+
+**Result (written after the ranking, final run `tpydm_run_final`).** 11 975 oriented, non-fault passes have at least
+one preset that changes the best option; in rank order the first passes the detection check: 1996435 / 8_337 (Sydney
+FC v Adelaide United, minute 24). Best by EV #6 (EV 0.106), also under typical and progress; free_receiver picks #20,
+the chosen pass (EV 0.038), EV cost 0.069. Turn time does not change its best option. Recorded as
+`README_FIG1_CASE`.
