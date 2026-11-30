@@ -35,6 +35,9 @@ outputs/figures/fig1_candidates/
 !outputs/step4_v3_L2.csv
 !outputs/step5_ball_fault_summary.csv
 !outputs/typical_priorities.csv
+!outputs/step3v9_leak_summary.csv
+!outputs/continuation_pretest2_contrasts.csv
+!outputs/team_weights_spread.csv
 # the drawn v8 cases and the view-cone GIF the video shows (pipeline/make_video.py, STEP5_V8_VIDEO_CASE_COLUMN)
 !outputs/step5_v8_examples/
 outputs/step5_v8_examples/*
