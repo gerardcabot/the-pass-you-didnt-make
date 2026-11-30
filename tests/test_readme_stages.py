@@ -58,8 +58,8 @@ def test_ball_fault_sensitivity_runs_after_its_inputs_and_is_published():
     i = index_of("step5_ball_fault.py", ("--stage", "sens"))
     assert index_of("build_profiles.py") < i and index_of("profile_inputs_v9.py", ("--stage", "verify")) < i
     assert index_of("step5_v9_turn.py", ("--stage", "ev")) < i and index_of("step5_ball_fault.py") < i
-    ignored = subprocess.run(["git", "check-ignore", "-q", "outputs/step5_ball_fault_sens.csv"], cwd=ROOT).returncode == 0
-    assert not ignored
+    for published in ("step5_ball_fault_sens.csv", "step5_v9_main_summary.csv"):
+        assert subprocess.run(["git", "check-ignore", "-q", f"outputs/{published}"], cwd=ROOT).returncode != 0
 
 
 def test_t_cluster_matches_the_closed_form_and_counts_exclusions_of_the_mean():

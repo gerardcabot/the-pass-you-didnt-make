@@ -25,6 +25,12 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     period: 0.5544 [0.4523; 0.6987])
   Dturn - D reliability -0.03 [-0.07; 0.00] ........ outputs/step5_v9_crit3c_v4.csv (main, period: -0.0286 [-0.0743; 0.0016])
   risk bias D - Dturn -0.010 [-0.080; 0.044] ...... outputs/step5_v9_crit3.csv (main)
+  battery: D tracks risk appetite, bias 0.59 [0.38; 0.99] vs placebo 0.16 [0.05; 0.45]
+    ................................................. outputs/step5_v9_main_summary.csv (pipeline/step5_v9_turn.py
+    --stage battery --world main; rows Dturn|bias 0.5912 [0.3812; 0.9852] and Dturn|null_bias 0.1619 [0.0528; 0.4526],
+    median and 95 % interval over the battery replicates; bias = the V1b score gap between synthetic passers of equal
+    skill and different risk appetite, in units of a typical skill difference, outputs/step5_gate.md v7.0 / v7.3;
+    placebo = the same with the null agents; every truth shares our P)
   loss point MAE gap, V3 model, n 1 567 ............ outputs/step4_v3_L2.csv (all, variant iii_v3; step4_value.py
     --stage v3report). 29-11 clean run: 0.00098 [0.00083; 0.00116]. v1.0 (frozen, archive/step5_v10_lossloc.py):
     outputs/step4v10_L2.csv (all, "V3 model (new)") 0.00094 [0.00079; 0.00113]. Variant iii of step4_v3_L2.csv is
