@@ -1,17 +1,24 @@
 # Calling the API
 
-`evaluate_pass`, `evaluate_possession` and `plot_pass` read the cached outputs of `run_all.py`; they fit nothing and need
-a finished run. Run them from the repository root with the project environment (`.venv/bin/python`).
+Two modes, same option table (columns below):
+
+- **Mode 1, passes of the run**: `evaluate_pass`, `evaluate_possession` and `plot_pass` read the cached outputs of a
+  finished `run_all.py`; they fit nothing.
+- **Mode 2, matches outside the run**: `evaluate_new_match` builds every pass of a raw SkillCorner match folder with the
+  chain's per-match code and predicts it with the run's model bundle (stage `bundle`); it fits nothing either.
+
+Run them from the repository root with the project environment (`.venv/bin/python`). Mode 2 needs the source checkout
+(the per-match code lives in `pipeline/`), not the installed package alone.
+
+## Mode 1: passes of the run
 
 | After | `outputs` | `opendata` | Passes covered |
 |---|---|---|---|
 | `run_all.py` (final chain) | omit (`OUTPUT_DIR` of `.env`, default `outputs/`) | omit (`OPENDATA_DIR` of `.env`) | the 15 572 open-play passes of the 20 matches |
-| `run_all.py --fast` (~22 min on a laptop) | `"outputs/fast"` | `"outputs/fast/opendata"` | the passes of the 4 `FAST_MATCHES` (1874553, 1886347, 1925299, 1996435) |
+| `run_all.py --fast` (~20 min on a laptop) | `"outputs/fast"` | `"outputs/fast/opendata"` | the passes of the 4 `FAST_MATCHES` (1874553, 1886347, 1925299, 1996435) |
 
 `--fast` only proves that the code runs: its numbers are not results. Any other event raises `ValueError`; cached files
 that come from different runs raise `RuntimeError`.
-
-## Example
 
 ```python
 from analytics_cup import evaluate_possession, plot_pass
@@ -23,8 +30,6 @@ ax.figure.savefig("pass.png", dpi=150, bbox_inches="tight")
 ```
 
 After a full run drop `outputs=` and `opendata=`.
-
-## Functions
 
 - `evaluate_pass(match_id, event_id=None, *, frame=None, priorities="ev", outputs=None, opendata=None)`: the ten options
   of one pass, given its dynamic-event id or a tracking frame inside it.
@@ -39,9 +44,54 @@ After a full run drop `outputs=` and `opendata=`.
 Names and shirt numbers come from `opendata`; without it the name columns are missing and `evaluate_possession` cannot
 group passes.
 
+## Mode 2: matches outside the run
+
+Design, adoption rule and status: `docs/notes/api_mode2.md`. The chain ends with the stage `bundle`
+(`pipeline/model_bundle.py`), which writes `<OUTPUT_DIR>/cache/model_bundle/`: every fitted artefact that a match
+outside the run needs (C7 records, turn-time refits, T(a), orientation, motion and value models, the f and pi fold
+models), the run-level files the per-match feature code reads, the frozen step-3 context (with the trajectory cut), the
+learned `typical` weights and a SHA-256 manifest. `evaluate_new_match(match_dir, bundle, *, workdir=None,
+priorities="ev")` takes a raw match folder in the open-data format (`<id>_match.json`,
+`<id>_tracking_extrapolated.jsonl`, `<id>_dynamic_events.csv`) and that bundle, and returns the option table of every
+pass of the match. Example on the bundle of a fast run for 1899585, a match the fast run does not contain (after a full
+run the bundle is `outputs/cache/model_bundle`, or under its `OUTPUT_DIR`):
+
+```python
+from analytics_cup.config import OPENDATA_DIR
+from analytics_cup.newmatch import evaluate_new_match, load_bundle
+b = load_bundle("outputs/fast/cache/model_bundle")
+t = evaluate_new_match(OPENDATA_DIR / "matches" / "1899585", b, workdir="outputs/mode2/1899585", priorities="typical")
+t[t["chosen"]][["event_id", "receiver_name", "p_success", "ev", "d_pass", "d_pass_fold_sd"]].head()
+```
+
+What it does (`analytics_cup.newmatch.build_components`): a scratch run folder in `workdir` holds only that match and
+the bundle's run-level files; the chain's own per-match commands run on it (step 1, step 1c, step 2 event / contact,
+step 3 v4 next possession), then `pipeline/newmatch_inputs.py` builds every per-option input with the chain's code and
+the bundle's models, nothing fitted: the step-3 setup with the run's ball physics, playability tables and scalers
+(`step3v2.FROZEN`), block-D features, passer orientation, turn-delay nodes, P with turn time, the C7 destinations, the
+step-4 states and values, f and pi. A match of the bundle's run uses its own fold's models (as the run did); any other
+match every fold model, and the table is the mean of the fold tables, with `ev_fold_sd`, `d_pass_fold_sd` and
+`n_folds` appended. `workdir` keeps the scratch run and a log per command (`<workdir>/logs`); without it a temporary
+folder is used and removed. In fast mode 1899585 (705 passes, 3 folds) took 84 s on a laptop.
+
+The turn-delay nodes are drawn per option, from a generator seeded by (`STEP3_V9_SEED`, match, event, player), so an
+option gets the same nodes alone, in its match, in a full run and in Mode 2. Adoption rule (design section 5, as
+amended 30-11-2026): a match of the run, built from its raw folder with its own fold's models, must reproduce the
+run's out-of-fold P, EV and D within `API_MODE2_EXACT_ATOL` = 1e-12 (`tools/mode2_holdout.py --from-raw`; the check
+over the 20 matches of the final run is in `docs/clean_env_check.md`, "Final run (release/final)").
+
+Not reported in Mode 2 (design section 6): `no_good_option`, `no_good_option_kind` and `viable` (their run-level
+references are refitted per run and not in the bundle) and the perception columns (pose files); they are missing. The
+presets `typical`, `progress` and `free_receiver` and the within-set scales of non-EV priorities are the bundle run's
+(`typical_priorities.json`).
+
+The pieces are public too: `load_bundle`, `model_folds`, `build_components` (per-fold component tables),
+`evaluate_components` (EV, pi, `ev_typical`, `d_pass`, `d_if_chosen` per fold as the chain computes them, then their
+mean), `predict_f`, `predict_pi`.
+
 ## Priorities
 
-`priorities` is a preset name or a dict `{dimension: weight}`.
+`priorities` (both modes) is a preset name or a dict `{dimension: weight}`.
 
 - `"ev"` (default): `{"ev": 1}`. The best option is the one of highest EV and `ev_cost` is 0.
 - `"typical"`: the pooled choice weights of the passers, learned by the chain (`outputs/typical_priorities.csv`) and
@@ -73,46 +123,8 @@ One row per teammate of the passer (the ten pass options), with the pass-level v
 - Priorities: `priority_score` (EPV; NaN when `is_option` is False), `is_best_priority` (the option with the highest score
   in its pass), `ev_cost` (pass level, `>= 0`: EV of the best option by EV minus EV of the best option under the
   priorities).
+- Mode 2 only: `ev_fold_sd`, `d_pass_fold_sd`, `n_folds`; `no_good_option`, `no_good_option_kind`, `viable` and the
+  perception columns are missing values.
 
 Coordinates are metres in the attacking frame (the passer's team attacks towards +x, origin at the centre spot). The
 docstrings of `analytics_cup.evaluate` give the exact definition of every column.
-
-## Mode 2: matches outside the run
-
-Design, validation rule and status: `docs/notes/api_mode2.md`. The chain ends with the stage `bundle`
-(`pipeline/model_bundle.py`), which writes `<OUTPUT_DIR>/cache/model_bundle/`: every fitted artefact that a match
-outside the run needs (C7 records, turn-time refits, T(a), orientation, motion and value models, the f and pi fold
-models), the run-level files the per-match feature code reads, the frozen step-3 context (with the trajectory cut) and
-a SHA-256 manifest. `evaluate_new_match` takes a raw SkillCorner match folder (`<id>_match.json`,
-`<id>_tracking_extrapolated.jsonl`, `<id>_dynamic_events.csv`, the open-data format) and that bundle, and returns the
-option table of every pass of the match with the columns above. Example on the bundle of a fast run
-(`python run_all.py --fast`, about 20 min) for 1899585, a match the fast run does not contain:
-
-```python
-from analytics_cup.config import OPENDATA_DIR
-from analytics_cup.newmatch import evaluate_new_match, load_bundle
-b = load_bundle("outputs/fast/cache/model_bundle")
-t = evaluate_new_match(OPENDATA_DIR / "matches" / "1899585", b, workdir="outputs/mode2/1899585", priorities="typical")
-t[t["chosen"]][["event_id", "receiver_name", "p_success", "ev", "d_pass", "d_pass_fold_sd"]].head()
-```
-
-What it does (`analytics_cup.newmatch.build_components`): a scratch run folder in `workdir` holds only that match and
-the bundle's run-level files; the chain's own per-match commands run on it (step 1, step 1c, step 2 event / contact,
-step 3 v4 next possession), then `pipeline/newmatch_inputs.py` builds every per-option input with the chain's code and
-the bundle's models, nothing fitted: the step-3 setup with the run's ball physics, playability tables and scalers
-(`step3v2.FROZEN`), block-D features, passer orientation, delay nodes, P with turn time, the C7 destinations, the
-step-4 states and values, f and pi. A match of the bundle's run uses its own fold's models (as the run did); any other
-match every fold model, and the table is the mean of the fold tables, with `ev_fold_sd`, `d_pass_fold_sd` and
-`n_folds` appended. `workdir` keeps the scratch run and a log per command (`<workdir>/logs`); without it a temporary
-folder is used and removed. In fast mode 1899585 (705 passes, 3 folds) took 84 s on a laptop.
-
-Not reported in Mode 2 (design section 6): `no_good_option`, `no_good_option_kind` and `viable` (their run-level
-references are refitted per run and not in the bundle) and the perception columns (pose files); they are missing. The
-preset `typical` and the within-set scales of non-EV priorities are the bundle run's (`typical_priorities.json`).
-The delay nodes are Monte Carlo draws of this match's options, so P, EV and D of a match of the run differ from the
-run's by that draw only; with the run's own nodes the raw build reproduces the run bit for bit
-(`tools/mode2_holdout.py --from-raw`, `docs/notes/api_mode2.md` section 7).
-
-The pieces are public too: `load_bundle`, `model_folds`, `build_components` (per-fold component tables),
-`evaluate_components` (EV, pi, `ev_typical`, `d_pass`, `d_if_chosen` per fold as the chain computes them, then their
-mean), `predict_f`, `predict_pi`.

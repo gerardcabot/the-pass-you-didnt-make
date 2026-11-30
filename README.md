@@ -94,7 +94,7 @@ none survives a Benjamini–Hochberg correction; the median rank interval spans 
 
 ## Reproduce
 
-Python 3.11.15. `data/download.py` fetches the pinned data (not redistributed, `data/README.md`).
+Python 3.11.15. `data/download.py` fetches pinned data (not redistributed, `data/README.md`).
 
 ```
 uv venv --python 3.11 .venv && uv pip install -e ".[test]"
@@ -103,5 +103,5 @@ uv venv --python 3.11 .venv && uv pip install -e ".[test]"
 .venv/bin/python run_all.py --fast     # 4 matches
 .venv/bin/python run_all.py            # ~3.5 h, OMP_NUM_THREADS=3
 ```
-`--fast` only proves the code runs. API: `docs/api.md`. Constants: `src/analytics_cup/params.py`. Licence: MIT
-(code); cite SkillCorner for the data.
+`--fast` only proves the code runs. API (also new matches): `docs/api.md`. Constants: `src/analytics_cup/params.py`.
+Licence: MIT (code); data: cite SkillCorner.

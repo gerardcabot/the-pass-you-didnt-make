@@ -205,16 +205,8 @@ held-out matches in one frame while Mode 2 predicts one match; rows are predicte
 bit for bit is only shown by the full-chain check below. The perception columns, `no_good_option` and `viable` stay
 out of scope (section 6).
 
-Full-chain validation (long run, about 3.5 h on a laptop): a full run of this code into an empty folder writes the
-fold models and the bundle; then the from-raw held-out check on every match, with the 11-19 run as the run reference
-(older code: its differences mix code changes with run-to-run noise; the seed-noise part does not depend on it):
-
-```
-OUT="$HOME/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_mode2"
-OUTPUT_DIR="$OUT" OMP_NUM_THREADS=3 .venv/bin/python run_all.py
-for m in 1874553 1886347 1899585 1925299 1927964 1953632 1959846 1986691 1996435 1996436 2006229 2006363 \
-         2007448 2007721 2010085 2011166 2013725 2015213 2016236 2017461; do
-  OUTPUT_DIR="$OUT" .venv/bin/python tools/mode2_holdout.py --match $m --from-raw --workdir "$OUT/mode2_raw/$m" \
-    --ref-run "$HOME/Desktop/z_repos/the-pass-you-didnt-make/outputs" --csv "$OUT/mode2_holdout_$m.csv"
-done
-```
+Full-chain validation (amended 30-11-2026 with the exact rule of section 5): the final run of `release/final` into
+an empty folder writes the fold models and the bundle; then the from-raw held-out check on each of the 20 matches
+uses that same run as the run reference (`--ref-run` = its `OUTPUT_DIR`, so the run-to-run part is identically 0)
+and adopts Mode 2 for P, EV and D when max |Mode 2 - run| <= `API_MODE2_EXACT_ATOL` on every match. Commands and
+what to report: `docs/clean_env_check.md`, "Final run (release/final)".
