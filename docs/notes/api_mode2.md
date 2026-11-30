@@ -130,26 +130,81 @@ has q95 / max 0.012 / 0.09-0.10 for P, 0.0004 / 0.007 for EV, 0.0002 / 0.004 for
 declared rule. What this does not test: the inputs are the run's cached inputs of the match, so the builder of section
 4 is not covered, and V_loss is not recomputed.
 
-Not implemented:
-- The input builder of section 4 for a raw match: scratch run folder, pre-seeded run-level files, the per-match
-  commands, and an injection point for the frozen step-3 context in `step3v6_diag.setup_all` / `step3v4.setup4` (which
-  today recompute ball physics, playability tables and scalers from every match), plus the step-4 state construction
-  (`move_players`, `features3`, `loss_feats`, `build_states`) and the C7 destination (`full_pred_c`) for one match.
-  The validation of the builder is the same tool fed with the builder's inputs instead of the run's.
-- V_loss recomputed in the held-out tool (its states come from step 4 `--stage v2`).
+### Raw-match builder (section 4) and full-path held-out check (30-11-2026)
+
+Implemented:
+- `analytics_cup.newmatch.build_components(match_dir, bundle, workdir)`: scratch run folder (`scratch_run`: opendata
+  with only the match, outputs pre-seeded with the bundle's `run/` files, AC_FAST as the run), the per-match commands
+  `params.API_NEWMATCH_COMMANDS` (step 1, step 1c with the run's default contact rule, step 2 event / contact, step 3 v4
+  next possession; `step1c_speed_quantiles.csv` restored after step 1c), then `pipeline/newmatch_inputs.py`, which
+  writes one component table per fold. `evaluate_new_match(match_dir, bundle, workdir=None, priorities="ev")` returns
+  the Mode 1 columns (`analytics_cup.evaluate.BASE_COLUMNS`, dimensions, priorities) plus `ev_fold_sd`,
+  `d_pass_fold_sd`, `n_folds`; `evaluate_possession` is unchanged.
+- Hooks in the chain, numbers unchanged (a fast run of this code, `outputs/fast`, is identical to `outputs/fast_run1`
+  on step1c, step2c options, step3v7 option P, step3v9 option P, step 4 hyp3 / v3 values, step5v9 option / pass /
+  value files, the pi' file and the orientation file):
+  `step3v2.FROZEN` (when set, `ball_physics` returns the run's ball physics and labels trajectories with the run's cut,
+  now stored in `step3_ctx.pkl` under `params.API_BUNDLE_CUT_KEY`; `step3v4.setup4` takes the run's playability tables
+  and scalers and skips the destination-noise fit); feature parts split from mixed stages: `step3v4.avail_features`,
+  `step3v4.predict_cal` (also used by `fit_job4` and `step3v7.full_pred_c`, which accepts the bundle's slim record
+  without a second-ball model), `step3v7.write_c7_outputs(..., hgb_benchmark=False)`, `orient_apply.predict_passers` /
+  `add_spread`, `step4_value.v3_state_inputs` / `v3_succ_states` / `v3_feas_states`, `step5_feasibility.geometry`.
+  `step4_value.stage_hypo3` runs as is, with the scratch folds file putting the match in the fold being predicted.
+  Not run: the step-3 v7 contest features and kappa (used only by the C7 fit), `step3v4 avail`'s block-D fit.
+- Finding, fixed: step 1 / step 1c stored `passer_x` / `passer_y` as float32 in a match where every pass has its passer
+  on the pitch and as float64 once any concatenated match has a pass without (missing values upcast the column), so
+  step 2's `dist` / `angle` were float32 in a one-match folder and float64 in the run (|delta| up to 5e-6 m, then 1e-7
+  in P and pi). Both now store float64 (the run's dtype; a step 1 / 1c rerun on the fast matches gives files identical
+  to the run's, dtypes included). Remaining known difference, not read by any Mode 2 quantity: step 2's SkillCorner
+  passing-option link (`sc_po_event_id` and flags, 22 of 8470 options of 1996435) keeps the first of tied scores after
+  an unstable sort, so ties resolve differently with one match.
+- `tools/mode2_holdout.py --from-raw`: builds the held-out match from its raw folder (V_loss recomputed), scores it
+  with its own fold's models, prints per-component max |raw build - run| and P / EV / D with the run's own nodes, and
+  applies the gate. Following this section's rule for an identically-zero run-to-run reference, the reference is then
+  the seed noise alone (the union with 8470 exact zeros would lower q95 to the seed noise's ~q93) and the raw build
+  must reproduce the run exactly with the run's nodes; union q95 and each seed's q95 / max are printed as well.
+
+Result, fast mode (fresh `run_all.py --fast` of this code into `outputs/fast`, 19.2 min; `--ref-run outputs/fast_run1`;
+3 seeds; CSVs in `outputs/mode2_check/`). Option sets equal the run's. With the run's own delay nodes the raw build is
+bit for bit the run on every component: max |delta| = 0 for P, f, pi, V_success, V_loss, V_not_executed, is_option,
+EV and D, both matches. Run-to-run reference: 0. With the match's own node draws (the actual Mode 2):
+
+| match (fold) | q | Mode 2 q95 / max | seed q95 / max (pooled) | each seed's q95 | adopted |
+|---|---|---|---|---|---|
+| 1996435 (1) | P | 0.01463 / 0.0782 | 0.01410 / 0.0919 | 0.01435, 0.01367, 0.01416 | no (q95) |
+| 1996435 (1) | EV | 0.000539 / 0.00786 | 0.000516 / 0.00700 | 0.000510, 0.000507, 0.000529 | no (q95, max) |
+| 1996435 (1) | D | 0.000262 / 0.00147 | 0.000268 / 0.00387 | 0.000259, 0.000290, 0.000269 | yes |
+| 1925299 (2) | P | 0.01470 / 0.0822 | 0.01473 / 0.1012 | 0.01452, 0.01517, 0.01450 | yes |
+| 1925299 (2) | EV | 0.000533 / 0.00644 | 0.000537 / 0.00666 | 0.000529, 0.000548, 0.000536 | yes |
+| 1925299 (2) | D | 0.000324 / 0.00193 | 0.000281 / 0.00334 | 0.000291, 0.000275, 0.000273 | no (q95) |
+
+Under the declared rule Mode 2 is not adopted for P and EV on 1996435 and for D on 1925299. Every difference is the
+Monte Carlo draw of the delay nodes: the raw build is exact with the run's nodes, the orientation inputs of the nodes
+equal the run's, and the node means of the match's own draw deviate from the run's like five other seeds do (q95 of
+|delta mean node| 0.1273 vs 0.1252-0.1280). Mode 2's |delta| is one more independent draw of the same distribution as
+each seed's, so the rule as declared fails by chance often: Mode 2's q95 exceeds the pooled seed q95 about half of
+the time and its max (8 470 options) exceeds the max of 3 x 8 470 seed values about a quarter of the time, per
+quantity. Nothing was tuned. A rule calibrated for this case (e.g. Mode 2's q95 / max inside the spread of single-seed
+q95 / max over many seeds) is a decision to take before the full run, not after these numbers.
+
+New match: `evaluate_new_match` on 1899585 (not in the fast run; 705 passes, every fold) runs end to end in 84 s, no
+missing component; `d_pass_fold_sd` median 0.0007 against a `d_pass` SD of 0.0063.
+
+Not covered by the fast check: in the full chain several matches share a fold, so the run predicted each fold's
+held-out matches in one frame while Mode 2 predicts one match; rows are predicted independently, but whether that is
+bit for bit is only shown by the full-chain check below. The perception columns, `no_good_option` and `viable` stay
+out of scope (section 6).
 
 Full-chain validation (long run, about 3.5 h on a laptop): a full run of this code into an empty folder writes the
-fold models and the bundle; then the held-out tool on every match, with the 11-19 run as the run reference:
+fold models and the bundle; then the from-raw held-out check on every match, with the 11-19 run as the run reference
+(older code: its differences mix code changes with run-to-run noise; the seed-noise part does not depend on it):
 
 ```
-OUTPUT_DIR="$HOME/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_mode2" OMP_NUM_THREADS=3 .venv/bin/python run_all.py
+OUT="$HOME/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_mode2"
+OUTPUT_DIR="$OUT" OMP_NUM_THREADS=3 .venv/bin/python run_all.py
 for m in 1874553 1886347 1899585 1925299 1927964 1953632 1959846 1986691 1996435 1996436 2006229 2006363 \
          2007448 2007721 2010085 2011166 2013725 2015213 2016236 2017461; do
-  OUTPUT_DIR="$HOME/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_mode2" .venv/bin/python tools/mode2_holdout.py \
-    --match $m --ref-run "$HOME/Desktop/z_repos/the-pass-you-didnt-make/outputs" \
-    --csv "$HOME/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_mode2/mode2_holdout_$m.csv"
+  OUTPUT_DIR="$OUT" .venv/bin/python tools/mode2_holdout.py --match $m --from-raw --workdir "$OUT/mode2_raw/$m" \
+    --ref-run "$HOME/Desktop/z_repos/the-pass-you-didnt-make/outputs" --csv "$OUT/mode2_holdout_$m.csv"
 done
 ```
-
-The 11-19 run is older code, so its differences mix code changes with run-to-run noise; the seed-noise part of the
-reference does not depend on it.

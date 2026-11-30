@@ -19,12 +19,11 @@ from the pi' file's distance) and raises RuntimeError if they come from differen
 possessions read the SkillCorner open data (`opendata`, default OPENDATA_DIR); without it names are missing and
 evaluate_possession cannot group passes.
 
-Mode 2, a match outside the run (analytics_cup.newmatch, design docs/notes/api_mode2.md, partly implemented): the run
+Mode 2, a match outside the run (analytics_cup.newmatch.evaluate_new_match, design docs/notes/api_mode2.md): the run
 writes a model bundle (run_all.py stage `bundle`, pipeline/model_bundle.py) with every fitted artefact and run-level
-quantity; a new match is predicted with every fold model (the mean of the K fold tables, with their SD), a match of the
-run with its own fold's models. newmatch implements the bundle, the fold rule, f and pi from the fold fits, and EV / pi
-/ D per fold; the builder of the per-option inputs of a raw match (contact-frame state, option set, C7 and turn-time P,
-step 4 states) is the remaining piece (design section 4).
+quantity; a raw match folder is built by the chain's per-match code on a scratch run folder and predicted with every
+fold model (the mean of the K fold tables, with their SD), a match of the run with its own fold's models. Same columns
+as here; no_good_option, viable and the perception columns are missing.
 """
 import json
 from collections.abc import Mapping

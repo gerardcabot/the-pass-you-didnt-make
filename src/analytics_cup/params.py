@@ -1880,6 +1880,23 @@ API_BUNDLE_MAIN_MODULES = Param({"cache/step3v9_tmodel.pkl": "step3v9_turn"}, "N
 API_BUNDLE_CTX_KEYS = Param(("ballp", "play", "z_play", "scal"), "REGLA",
                             "keys of step3v6_diag.setup_all's ctx that are learned from every match of the run (ball "
                             "physics, playability tables, scalers) and must be frozen for a new match")
+API_NEWMATCH_COMMANDS = Param((("lib/step1_decision_dataset.py",), ("step1c_decision_dataset.py",),
+                               ("step2_option_set.py", "--frame", "event"), ("step2_option_set.py", "--frame", "contact"),
+                               ("step3v4_pass_success.py", "--stage", "next")), "REGLA",
+                              "per-match feature commands of the chain (class A of the feature-stage map, "
+                              "docs/notes/api_mode2.md section 4) that API Mode 2 runs, in chain order, on a scratch run "
+                              "folder holding only the new match; step1c with the run's default contact rule and the "
+                              "bundle's causal-velocity selection and contact-noise files")
+API_NEWMATCH_RESTORE = Param(("step1c_speed_quantiles.csv",), "REGLA",
+                             "run-level files a per-match command rewrites from the scratch match only; API Mode 2 "
+                             "restores the bundle's copy after the commands (step1c rewrites the pooled speed quantiles "
+                             "that the reception credibility threshold reads)")
+API_NEWMATCH_DRIVER = Param("newmatch_inputs.py", "REGLA",
+                            "pipeline script that builds the per-option component tables of the scratch match with the "
+                            "bundle's models (frozen step-3 context, orientation, delay nodes, P, step 4 states, f, pi)")
+API_NEWMATCH_COMPONENTS = Param("newmatch_components_f{fold}.parquet", "REGLA",
+                                "component table of the scratch match for one fold's models, written by "
+                                "API_NEWMATCH_DRIVER under <scratch OUTPUT_DIR>/cache")
 API_BUNDLE_CUT_KEY = Param("traj_cut", "REGLA",
                            "entry of the bundle's step-3 context holding the run's trajectory cut (m, the GMM cut of "
                            "step3v2 classify_trajectories on every pass of the run), used by step3v2 ball_physics when "

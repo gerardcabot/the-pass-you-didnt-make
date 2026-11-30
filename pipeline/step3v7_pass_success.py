@@ -250,9 +250,11 @@ def to_v4_columns(ex):
     return ex4.rename(columns={"C_v6_T": "C_T_eff"})
 
 
-def write_c7_outputs(p, o, ex, fits, ctx, folds):
+def write_c7_outputs(p, o, ex, fits, ctx, folds, hgb_benchmark=True):
     """final chain (--c7-outputs): cache/step3v7_pass_diag + step3v7_option_psuccess from the C7 fits only. Same values
-    as the full report path for every column it writes; the A / B / Cmax / v2 / v3 / lofted_type columns are absent."""
+    as the full report path for every column it writes; the A / B / Cmax / v2 / v3 / lofted_type columns are absent.
+    hgb_benchmark False (API Mode 2, one match outside the run) skips the out-of-fold HGB benchmark column p_hgb, the
+    only part fitted here."""
     ex = ex.join(pd.concat([fits[("C", "cv5", f)]["preds"]["ex_te"] for f in folds]).drop(
         columns=["p_cal", "p_raw", "v6_T"]).add_prefix("C_"))
     oof_opts = pd.concat([fits[("C", "cv5", f)]["preds"]["o_te"] for f in folds]).sort_index()
@@ -263,7 +265,8 @@ def write_c7_outputs(p, o, ex, fits, ctx, folds):
             put_derived(fits, "full_pred_c7", full_pred_c(fits[("C", "full", "all")], o, ctx))
             v4.save_fits(fits)
         full_pred = fits["full_pred_c7"]
-    p_hgb_oof(o, ex, folds, full_pred, ctx)
+    if hgb_benchmark:
+        p_hgb_oof(o, ex, folds, full_pred, ctx)
     v4.write_pass_outputs(p, o, to_v4_columns(ex), oof_opts, full_pred, ctx)
 
 
