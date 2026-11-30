@@ -99,7 +99,7 @@ def per_match(mid: int):
         p_rows.append({
             "match_id": mid, "event_id": r.event_id, "frame": f, "attack_sign": s, "n_on_pitch": len(on),
             "passer_present": True, "ball_x": ball[0], "ball_y": ball[1], "ball_z": ball[2], "ball_detected": bool(ta.ball_detected[f]),
-            "passer_x": xy[k_p, 0], "passer_y": xy[k_p, 1], "passer_detected": bool(det[k_p]),
+            "passer_x": float(xy[k_p, 0]), "passer_y": float(xy[k_p, 1]), "passer_detected": bool(det[k_p]),
             "ball_passer_dist": float(np.hypot(*(ball[:2] - xy[k_p]))),
             "receiver_in_tracking": len(rec) == 1,
             "receiver_detected": bool(det[rec[0]]) if len(rec) else np.nan,
