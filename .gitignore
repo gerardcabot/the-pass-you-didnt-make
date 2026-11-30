@@ -38,6 +38,7 @@ outputs/figures/fig1_case_selection.csv
 !outputs/step5_ball_fault_summary.csv
 !outputs/step5_ball_fault_sens.csv
 !outputs/typical_priorities.csv
+!outputs/mode2_holdout_summary.csv
 !outputs/step3v9_leak_summary.csv
 !outputs/continuation_pretest2_contrasts.csv
 !outputs/team_weights_spread.csv
