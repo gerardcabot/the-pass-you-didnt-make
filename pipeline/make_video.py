@@ -52,7 +52,7 @@ SCENES = [
       "The passer's turn time, learned from body pose, changes the best option in 9.2 %."]),
     (10, "2 · What is each pass worth?",
      ["EV = P(success) · value if it arrives + (1 − P) · value if it is lost.",
-      "★ #6 is best by EV (0.106), also under typical and progress priorities.",
+      "★ #6 is best by EV (0.107), also under typical and progress priorities.",
       "A free-receiver priority picks #20, his choice ◆ (EV 0.038): it costs 0.069."]),
     (10, "3 · Did he see it?",
      ["Head pose gives a ±60° view cone. ★ = best-EV option, not scanned; ◆ = chosen.",

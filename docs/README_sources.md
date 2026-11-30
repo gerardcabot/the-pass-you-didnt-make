@@ -19,15 +19,15 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     archive/step5_v76_score.py. The ratings sheet and key are not in the repo.
   perception subset 1 433 passes, 93.9 % / 72.4 % . outputs/step5_gate.md v8.1
   support reliability 0.71 [0.62; 0.82] ............ outputs/step5_v5_reliability.csv (support v2 q=0.1, period, q0.5)
-  turn time: dlogloss -0.0007 [-0.0017; 0.0006] .... outputs/step3v9_crit1.csv (main)
-  best-EV option changes in 9.2 % of passes ........ outputs/step5_v9_crit4.csv
+  turn time: dlogloss -0.0007 [-0.0018; 0.0006] .... outputs/step3v9_crit1.csv (main: -0.00069 [-0.00176; 0.00058])
+  best-EV option changes in 9.2 % of passes ........ outputs/step5_v9_crit4.csv (0.0919)
   Dturn reliability 0.55 [0.45; 0.70] (the README's "player score") outputs/step5_v9_main_v4v5.csv (Dturn, V4 rel
-    period: 0.5544 [0.4523; 0.6987])
-  Dturn - D reliability -0.03 [-0.07; 0.00] ........ outputs/step5_v9_crit3c_v4.csv (main, period: -0.0286 [-0.0743; 0.0016])
-  risk bias D - Dturn -0.010 [-0.080; 0.044] ...... outputs/step5_v9_crit3.csv (main)
-  battery: D tracks risk appetite, bias 0.59 [0.38; 0.99] vs placebo 0.16 [0.05; 0.45]
+    period: 0.5549 [0.4548; 0.6988])
+  Dturn - D reliability -0.03 [-0.07; 0.00] ........ outputs/step5_v9_crit3c_v4.csv (main, period: -0.0281 [-0.0724; 0.0018])
+  risk bias D - Dturn -0.010 [-0.079; 0.044] ...... outputs/step5_v9_crit3.csv (main: -0.0101 [-0.0789; 0.0445])
+  battery: D tracks risk appetite, bias 0.59 [0.38; 0.98] vs placebo 0.16 [0.05; 0.45]
     ................................................. outputs/step5_v9_main_summary.csv (pipeline/step5_v9_turn.py
-    --stage battery --world main; rows Dturn|bias 0.5912 [0.3812; 0.9852] and Dturn|null_bias 0.1619 [0.0528; 0.4526],
+    --stage battery --world main; rows Dturn|bias 0.5910 [0.3811; 0.9834] and Dturn|null_bias 0.1615 [0.0525; 0.4521],
     median and 95 % interval over the battery replicates; bias = the V1b score gap between synthetic passers of equal
     skill and different risk appetite, in units of a typical skill difference, outputs/step5_gate.md v7.0 / v7.3;
     placebo = the same with the null agents; every truth shares our P)
@@ -46,21 +46,21 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     v7.7 §3, scratch count, nearest-player distance missing in 30.9 % of the turn frames): 89 (3 m: 183)
   ball faults: "excluding them changes no result" .. outputs/step5_ball_fault_sens.csv (pipeline/step5_ball_fault.py
     --stage sens; 139 main-flag passes dropped, paired match bootstrap B 1000): player decision score Spearman full vs
-    reduced 0.997 [0.990; 0.998] (100 profiled passers); share of best-option changes with turn time 9.170 % -> 9.169 %,
-    difference -0.00002 [-0.0005; 0.0005]; intervals excluding the mean 18 -> 16, difference -2 [-3; 2]. Same values as
-    the private check of 29-11-2026 (football/ball_fault_sens_2026-11-29, run on the clean run)
-  risk-neutral score (O5) vs Dturn player Spearman 0.97 [0.96; 0.98]
-    ................................................. outputs/profiles/profiles_Dturn_sens_agreement.csv (build_profiles.py)
+    reduced 0.997 [0.990; 0.998] (100 profiled passers); share of best-option changes with turn time 9.190 % -> 9.195 %,
+    difference 0.00005 [-0.0005; 0.0005]; intervals excluding the mean 18 -> 17, difference -1 [-3; 2]. The 29-11 run and
+    the private check of 29-11-2026 (football/ball_fault_sens_2026-11-29) gave 9.170 % -> 9.169 % and 18 -> 16
+  risk-neutral score (O5) vs Dturn player Spearman 0.98 [0.96; 0.98]
+    ................................................. outputs/profiles/profiles_Dturn_sens_agreement.csv (build_profiles.py; 0.9751 [0.9599; 0.9846])
   100 profiled; 18 CIs exclude the mean;
     rank width median 0.76 ......................... outputs/profiles/profiles_Dturn.csv (dec_ci_lo / dec_ci_hi vs the
-    unweighted mean of dec_mean, 0.002238; median of dec_rank_hi - dec_rank_lo). Figure 2's dotted line is the
-    population median (0.002117), which 16 intervals exclude. Multiplicity (recomputed 30-11-2026 from the same file):
+    unweighted mean of dec_mean, 0.002239; median of dec_rank_hi - dec_rank_lo). Figure 2's dotted line is the
+    population median (0.002119), which 16 intervals exclude. Multiplicity (recomputed 30-11-2026 from the same file):
     se = (dec_ci_hi - dec_ci_lo) / (2 t_{m-1, 0.975}), m = n_matches; p = 2 t_{m-1} sf(|dec_mean - mean| / se);
     18 with p < 0.05, 0.05 x 100 = 5 expected under the global null; Benjamini-Hochberg at q = 0.05: 0 (smallest
     p 0.0013); Bonferroni: 0
-  bootstrap coverage 0.51-0.88, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
+  bootstrap coverage 0.50-0.88, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
   typical priorities (pooled clogit, w_ev = 1) . outputs/typical_priorities.csv (pipeline/typical_priorities.py)
-    best pass changes in 30 %: columns n_best_changes / share_best_changes, 4 644 / 15 572 = 0.298 (in sample: the
+    best pass changes in 30 %: columns n_best_changes / share_best_changes, 4 633 / 15 572 = 0.298 (in sample: the
     weights are fitted on the same passes)
   per-team weights ................................. outputs/team_weights_spread.csv (copy of the private study
     football/team_weights_sim_2026-11-29/v2/results_real_spread.csv; gate in its GATE.md section 8, not in the repo):
@@ -74,15 +74,19 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     e2: -0.00534 [-0.00794; -0.00285], 1 594 vs 8 040 receptions; pressed receiver with no free option vs the rest,
     realised continuation minus V). Frozen result of the 28-11-2026 continuation pretest 2 clean rerun
     (football/continuation_pretest2_2026-11-28/rerun_clean, private; not regenerated by run_all.py)
+  API reproduces the run on all 20 held-out matches . outputs/mode2_holdout_summary.csv (built from the per-match
+    mode2_holdout_<match>.csv of the release/final run, tools/mode2_holdout.py --from-raw; max |delta| over 20 matches
+    P 4.4e-16, EV 7.3e-17, D 1.4e-17, rule API_MODE2_EXACT_ATOL = 1e-12; every component of the option table 0 except
+    P, EV and D at that level; details in docs/clean_env_check.md)
   post-hoc choices (README Validation) ............. outputs/step5_gate.md v12.0 (turn time and D over O5, owner decision:
     "a choice between scores that the frozen rules left open, not the output of a pre-registered criterion"); pi' (receiver pressure in the choice model)
     adopted 28-11-2026 after the 22-10 freeze (its gate is in the private football/pi_receiver_context_2026-11-28);
     ball-fault "inside the pitch" condition added 29-11-2026 (commit 8b78ef8), 351 passes without it
   Figure 1 case: 1996435 8_337, rank 1 of rule v5 (30-11-2026, docs/notes/fig1_selection_rule.md: the largest
-    EV cost of a preset whose best differs from the best by EV; 11 975 ranked passes before the detection check, the
+    EV cost of a preset whose best differs from the best by EV; 11 977 ranked passes before the detection check, the
     first one passed it) ............................ outputs/figures/fig1_case_choice.csv (the candidate table
     fig1_case_selection.csv stays local); pipeline/readme_figures.py --stage select / fig1
-    best by EV #6 EV 0.106 (P 0.74), also best under typical and progress; free_receiver best #20 = the chosen pass,
+    best by EV #6 EV 0.107 (P 0.74), also best under typical and progress; free_receiver best #20 = the chosen pass,
     EV 0.038 (P 0.83), ev_cost 0.069; turn time does not change the best option of this pass. Superseded: rule v3/v4
     case 1899585 8_106 (#22 best under every preset, cost 0)
 ```

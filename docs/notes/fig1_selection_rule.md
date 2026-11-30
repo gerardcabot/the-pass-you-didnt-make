@@ -110,8 +110,8 @@ more; this is a new selection, made because the earlier case failed to show the 
 - Display as rule v4 (every option with P and EV, ★ best by EV, the preset bests and their EV cost, ◆ chosen); the
   turn-time line is shown only when turn time changes the best option of that pass.
 
-**Result (written after the ranking, final run `tpydm_run_final`).** 11 975 oriented, non-fault passes have at least
+**Result (written after the ranking, final run `tpydm_run_final2`).** 11 977 oriented, non-fault passes have at least
 one preset that changes the best option; in rank order the first passes the detection check: 1996435 / 8_337 (Sydney
-FC v Adelaide United, minute 24). Best by EV #6 (EV 0.106), also under typical and progress; free_receiver picks #20,
+FC v Adelaide United, minute 24). Best by EV #6 (EV 0.107), also under typical and progress; free_receiver picks #20,
 the chosen pass (EV 0.038), EV cost 0.069. Turn time does not change its best option. Recorded as
 `README_FIG1_CASE`.
