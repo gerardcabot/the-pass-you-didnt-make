@@ -44,6 +44,37 @@ After a full run drop `outputs=` and `opendata=`.
 Names and shirt numbers come from `opendata`; without it the name columns are missing and `evaluate_possession` cannot
 group passes.
 
+## Animating a pass
+
+`animate_pass(match_id, event_id, *, priorities=("ev", "typical", "progress", "free_receiver"), seconds_before=None,
+seconds_after=None, outputs=None, opendata=None, path=None, fps=None, coach=True, gif=False, table=None, bundle=None,
+match_dir=None) -> Path` writes a 1080p MP4 (and, with `gif=True`, a GIF next to it) and returns its path:
+
+- the real play: the tracking from `seconds_before` the decision frame (default `ANIM_SECONDS_BEFORE` = 4 s), a pause on
+  it, then `seconds_after` of play (default `ANIM_SECONDS_AFTER` = 3 s), the ball travelling to the real receiver;
+- the coach view, inside the pause: every option with its P and EV (arrows coloured by EV, a table best EV first), then
+  a star on the best option of each priority in turn, captioned `priority: <name> → pass to #N, EV cost X`.
+
+`coach=False` gives the real play alone. Every number is read from `evaluate_pass` under each priority; nothing is
+recomputed. Durations, frame rate and layout are the `ANIM_*` params (`params.py`); the video has
+`animation_plan(...)` frames (same arguments, one row per frame: stage, tracking frame, star position, caption), which
+is what the video is drawn from. Tracking is read from `<opendata>/matches/<id>/`.
+
+```python
+from analytics_cup import animate_pass
+out, od = "outputs/fast", "outputs/fast/opendata"
+animate_pass(1996435, "8_337", outputs=out, opendata=od, path="pass_coach.mp4", gif=True)
+animate_pass(1996435, "8_337", outputs=out, opendata=od, path="pass_play.mp4", coach=False)
+```
+
+Mode 2 works too, without rebuilding the match: pass the `evaluate_new_match` table (any priorities), its bundle and
+the raw match folder; each priority is applied with `analytics_cup.newmatch.apply_priorities`, which gives the priority
+columns `evaluate_new_match` would return.
+
+```python
+animate_pass(1899585, "8_414", table=t, bundle=b, match_dir=OPENDATA_DIR / "matches" / "1899585", path="new.mp4")
+```
+
 ## Mode 2: matches outside the run
 
 Design, adoption rule and status: `docs/notes/api_mode2.md`. The chain ends with the stage `bundle`

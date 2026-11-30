@@ -319,12 +319,11 @@ def evaluate_new_match(match_dir: str | Path, bundle: Bundle, *, workdir: str | 
     run-level references they need are not in the bundle), perception needs pose files (missing); the learned preset
     'typical' and the within-set scales of non-EV priorities are the bundle run's (typical_priorities.json).
     workdir: scratch folder (kept; its logs/ hold every command's output); default a temporary folder, removed."""
-    from .dimensions import add_dimension_columns, add_priority_columns, needs_scales, resolve_priorities
-    from .evaluate import BASE_COLUMNS
+    from .dimensions import resolve_priorities
     if workdir is None:
         with tempfile.TemporaryDirectory() as tmp:
             return evaluate_new_match(match_dir, bundle, workdir=tmp, priorities=priorities)
-    weights = resolve_priorities(priorities, bundle.root / "cache")
+    resolve_priorities(priorities, bundle.root / "cache")
     mid = raw_match_id(match_dir)
     t = evaluate_components(bundle, mid, build_components(match_dir, bundle, workdir))
     roster = {int(p["id"]): (p["short_name"], int(p["number"])) for p in
@@ -339,9 +338,20 @@ def evaluate_new_match(match_dir: str | Path, bundle: Bundle, *, workdir: str | 
     t["viable"] = pd.array([None] * n, dtype="boolean")
     t["perception_chosen_scanned"] = pd.array([None] * n, dtype="boolean")
     t["perception_n_scanned"] = pd.array([None] * n, dtype="Int64")
+    t = t.sort_values(["frame", "event_id", "receiver_id"], kind="stable").reset_index(drop=True)
+    return apply_priorities(t, bundle, priorities)
+
+
+def apply_priorities(table: pd.DataFrame, bundle: Bundle,
+                     priorities: str | Mapping[str, float] = "ev") -> pd.DataFrame:
+    """The dim_<name> and priority columns of a Mode 2 table (an evaluate_new_match result, or rows of one) under
+    `priorities`, with the bundle run's learned presets and within-set scales, followed by MODE2_COLUMNS: what
+    evaluate_new_match returns for these priorities, without rebuilding the match."""
+    from .dimensions import add_dimension_columns, add_priority_columns, needs_scales, resolve_priorities
+    from .evaluate import BASE_COLUMNS
+    weights = resolve_priorities(priorities, bundle.root / "cache")
     scales = None
     if needs_scales(weights):
         f = bundle.path(f"cache/{P.API_LEARNED_PRESETS.value['typical']}.json")
         scales = {str(k): float(v) for k, v in json.loads(f.read_text(encoding="utf-8"))["scales"].items()}
-    t = t.sort_values(["frame", "event_id", "receiver_id"], kind="stable").reset_index(drop=True)
-    return add_priority_columns(add_dimension_columns(t[BASE_COLUMNS]), weights, scales).join(t[MODE2_COLUMNS])
+    return add_priority_columns(add_dimension_columns(table[BASE_COLUMNS]), weights, scales).join(table[MODE2_COLUMNS])

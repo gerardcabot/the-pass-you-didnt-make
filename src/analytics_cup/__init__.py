@@ -1,4 +1,4 @@
-"""The Pass You Didn't Make: public API (analytics_cup.evaluate, analytics_cup.dimensions).
+"""The Pass You Didn't Make: public API (analytics_cup.evaluate, analytics_cup.animate, analytics_cup.dimensions).
 
 Names are resolved on first use, so `from analytics_cup import params` keeps working without a data configuration.
 """
@@ -6,6 +6,7 @@ from importlib import import_module
 from typing import Any
 
 _EXPORTS = {"evaluate_pass": "evaluate", "evaluate_possession": "evaluate", "plot_pass": "evaluate",
+            "animate_pass": "animate", "animation_plan": "animate",
             "BASE_COLUMNS": "evaluate", "PASS_COLUMNS": "evaluate", "OPTION_COLUMNS": "evaluate",
             "DIMENSIONS": "dimensions", "Dimension": "dimensions",
             "register_dimension": "dimensions", "dimension_table": "dimensions"}
