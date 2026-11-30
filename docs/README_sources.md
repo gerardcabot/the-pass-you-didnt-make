@@ -18,7 +18,8 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     population, 12 140 passes, D = O0 with the block-D pi, before pi'; same code and OOF fits as v7.4), scored by
     archive/step5_v76_score.py. The ratings sheet and key are not in the repo.
   perception subset 1 433 passes, 93.9 % / 72.4 % . outputs/step5_gate.md v8.1
-  support reliability 0.71 [0.62; 0.82] ............ outputs/step5_v5_reliability.csv (support v2 q=0.1, period, q0.5)
+  support reliability 0.69 (Figure 2 note) ......... outputs/profiles/profiles_Dturn.csv support_reliability_v9_point
+    (current run, period split; the frozen v1.0 file outputs/step5_v5_reliability.csv gave 0.71 [0.62; 0.82])
   turn time: dlogloss -0.0007 [-0.0018; 0.0006] .... outputs/step3v9_crit1.csv (main: -0.00069 [-0.00176; 0.00058])
   best-EV option changes in 9.2 % of passes ........ outputs/step5_v9_crit4.csv (0.0919)
   Dturn reliability 0.55 [0.45; 0.70] (the README's "player score") outputs/step5_v9_main_v4v5.csv (Dturn, V4 rel
