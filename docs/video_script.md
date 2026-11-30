@@ -38,14 +38,16 @@ block at the top of the script ([REGLA] of presentation). Verification frames (d
 each scene, plus one inside the scene 4→5 fade): `outputs/figures/video_frames/`.
 
 Adjustments to the draft table:
-- **Scene 1 case**: `fig1_case.gif` (the README Figure 1 case: rank 1 of the pre-set rule v2 in v1.0, frozen
-  by rule v3 while within run-to-run noise of rank 1, `fig1_case_choice.csv`) instead of a v8 example, so scenes 1–3 tell one consistent story with Figure 1. Played at
+- **Scene 1 case**: `fig1_case.gif` (the README Figure 1 case; since 30-11-2026 rank 1 of rule v5,
+  `docs/notes/fig1_selection_rule.md`, `fig1_case_choice.csv`) instead of a v8 example, so scenes 1–3 tell one consistent story with Figure 1. Played at
   1.5× slow motion up to the last frame before the decision; the option lines then cross-fade in.
-- **Scene 2**: no new overlay (no simulated interception run drawn): the full `fig1_case.png` already labels every
-  option with P (with and without turn time). The subtitle uses the README numbers: AUC 0.905 = SkillCorner xPass;
+- **Scene 2**: no new overlay (no simulated interception run drawn): a zoom on the pitch of `fig1_case.png`, whose
+  labels give every option's P. The subtitle uses the README numbers: AUC 0.905 where xPass exists, equal to xPass;
   turn time adopted, changes the best option in 9.2 % of passes (resolves `{{TURN_TIME_LINE}}`).
-- **Scene 3**: zoom on `fig1_case.png` to the labels around the passer (★ #22, #10, ◆ #15) with the Figure 1 numbers
-  (#10 P 0.62 → 0.42, EV 0.067 → 0.049, best #22 EV 0.067, chosen #15 EV 0.027). EV formula written as in README Method 3.
+- **Scene 3** (30-11-2026, Figure 1 rule v5): the full `fig1_case.png` (1996435 / 8_337) with its table: ★ #6 is
+  best by EV (EV 0.106) and under the typical and progress priorities; the free-receiver priority picks #20, the chosen
+  pass (EV 0.038), at an EV cost of 0.069. EV formula written as in README Method 3. Turn time does not change the best
+  option of this pass, so the figure has no turn-time line.
 - **Scene 4**: the GIF of the first case of the seeded draw in `outputs/step5_v8_examples/cases.csv` whose chosen
   option was scanned (`chosen_scanned` True, `STEP5_V8_VIDEO_CASE_COLUMN`), so the case shows what the narration's
   94 % describes (★ best-EV option not scanned, ◆ chosen and in view), cropped
@@ -53,8 +55,9 @@ Adjustments to the draft table:
   the draft's "94 % / 72 %" rounded them).
 - **Scene 5**: `outputs/figures/fig2_profiles.png` (both profiles, then a zoom on F. De Vries), instead of
   `profile_4322.png`. `{{DECISION_SCORE_LINE}}` resolved as: score with a 95 % interval, 100 passers profiled,
-  18 of 100 intervals exclude the mean.
-- **Scene 6**: text card with the pre-registration line and three limits (risk premium undetermined, perception 2
+  18 of 100 intervals exclude the mean, about 5 expected by chance (30-11-2026).
+- **Scene 6**: text card with the pre-registration line (30-11-2026: amendments and later choices documented) and
+  three limits (risk premium undetermined, perception 2
   matches, execution no per-player signal). `{{V11_LIMIT_LINE}}` resolved with the README wording ("undetermined").
   No repo link: the repository has no remote yet; add it to `CARD_LINES` when it exists.
 

@@ -437,7 +437,7 @@ Columna *Decisión* rellenada con lo que anotaste en la página (por tanto "Sí"
 
 ## 12. Proyecto decidido
 
-**Decisión (09-10-2026): The Pass You Didn't Make con tracking.** Para cada pase se evalúan todas las opciones que tenía el jugador y se separan **decisión**, **ejecución** y **apoyo**. El plan completo, con los pasos, lo que se analiza en cada uno, los criterios de "va bien / va mal" y las decisiones abiertas, está en **`docs/project_plan.md`**.
+**Decisión (09-10-2026): The Pass You Didn't Make con tracking.** Para cada pase se evalúan todas las opciones que tenía el jugador y se separan **decisión**, **ejecución** y **apoyo**. El plan completo, con los pasos, lo que se analiza en cada uno, los criterios de "va bien / va mal" y las decisiones abiertas, estaba en `docs/project_plan.md` (retirado del árbol el 30-11-2026; en el historial de git).
 
 Resumen de cómo se llegó aquí:
 
@@ -445,7 +445,7 @@ Resumen de cómo se llegó aquí:
 - Los datos y modelos de SkillCorner se aceptan como premisa; nuestra aportación es lo que ellos no dan (opciones completas, P(éxito) propia, V(s) consultable en estados hipotéticos y la descomposición).
 - La idea general de valorar pases no elegidos **ya está publicada** (Fernández et al., MCPS, PAUSA); lo que reclamamos es la descomposición y, sobre todo, la salida de **apoyo**.
 - La principal limitación de los datos para este proyecto: el **75,5%** de las opciones de más de 45 m tienen al receptor sin detectar en todo el evento, frente al 2,1% a menos de 10 m (sección 2.4 y plan §4.2).
-- Ideas descartadas o aparcadas, y por qué: presión y contrapresión (saturado); escaneo con pose (ya lo hace otro participante de 2.0); apoyo sin balón como proyecto propio (finalista 2026); resistencia a la presión (ya existe); xG con pose (60 tiros); EPV propio desde cero (poca muestra); predicción de trayectorias (necesita muchos más partidos); buscador de jugadas (más software que análisis); *rest defence* (bien cubierta y muy dependiente de la extrapolación); balones aéreos y otras áreas menos típicas (poco interés). **Fatiga y decisión** y **apetito de riesgo según el marcador** quedan como capítulos opcionales del plan, igual que **percepción y elección con body pose** (¿el pasador vio la mejor opción?), que es el capítulo opcional preferido (2 partidos, prueba de concepto). Detalle en `docs/notes/07`, `08` y `09`.
+- Ideas descartadas o aparcadas, y por qué: presión y contrapresión (saturado); escaneo con pose (ya lo hace otro participante de 2.0); apoyo sin balón como proyecto propio (finalista 2026); resistencia a la presión (ya existe); xG con pose (60 tiros); EPV propio desde cero (poca muestra); predicción de trayectorias (necesita muchos más partidos); buscador de jugadas (más software que análisis); *rest defence* (bien cubierta y muy dependiente de la extrapolación); balones aéreos y otras áreas menos típicas (poco interés). **Fatiga y decisión** y **apetito de riesgo según el marcador** quedan como capítulos opcionales del plan, igual que **percepción y elección con body pose** (¿el pasador vio la mejor opción?), que es el capítulo opcional preferido (2 partidos, prueba de concepto). Detalle en `docs/notes/07`, `08` y `09` (retirados el 30-11-2026; en el historial de git).
 
 ## 12bis. Hallazgos del paso 1 (09-10-2026)
 
@@ -485,8 +485,8 @@ Todos **[MEDIDO]**; detalle en los `outputs/step3v*_*.md` citados.
 
 ## 13. Dónde está cada cosa
 
-- **Plan del proyecto**: `docs/project_plan.md`.
-- Notas detalladas: `docs/notes/01_pdf_specs.md`, `02_repo_tutorials_code.md`, `03_huggingface_bodypose.md`, `04_rules_and_past_entries.md`; `05_skillcorner_method_research.md` (hecho); `06_pose_independent_check.md` (hecho); ideas y literatura: `07_literature_ideas.md`, `08_novelty_four_ideas.md`, `09_less_typical_areas.md`.
+Las notas `docs/notes/01`-`09` citadas arriba se retiraron del árbol el 30-11-2026 (siguen en el historial de git).
+
 - Resultados numéricos: `outputs/*.csv` y `outputs/extrapolation_quality.md`.
 - Scripts reproducibles: `pipeline/validate_data.py`, `validate_pose.py`, `extrapolation_quality.py`, `checks_20_matches.py`, `pose_extract.py`, `pose_analyze.py`, `pose_align_scan.py`.
 - Comando general (ejemplo): `<OPENDATA_REPO>\.venv\Scripts\python.exe pipeline/validate_data.py`.

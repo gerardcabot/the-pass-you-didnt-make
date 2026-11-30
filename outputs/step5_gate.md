@@ -550,56 +550,7 @@ Pass level (Spearman; CI only for the main variant):
 
 `outputs/step5_cases_for_video.csv` (stratified; `frame_contact` = decision frame of step 1c). Support attribution for every main-verdict pass (all off-ball candidates with distance, p, EV, viable): `outputs/step5_support_attribution.csv`.
 
-| stratum | match_id | event_id | period | minute | frame_contact | decision_pct | execution | n_viable |
-|---|---|---|---|---|---|---|---|---|
-| decision top 5% | 1899585 | 8_639 | 2 | 64 | 41703 | 1 | 0.00236 | 1 |
-| decision top 5% | 1959846 | 8_701 | 2 | 71 | 43788 | 1 | 0.002316 | 0 |
-| decision top 5% | 2010085 | 8_708 | 2 | 67 | 42849 | 1 | 0.001649 | 0 |
-| decision top 5% | 1886347 | 8_228 | 1 | 17 | 10555 | 1 | 0.002036 | 2 |
-| decision top 5% | 1996435 | 8_748 | 2 | 66 | 40633 | 1 | -0.005716 | 0 |
-| decision top 5% | 1927964 | 8_724 | 2 | 52 | 32882 | 1 | 0.004018 | 3 |
-| decision top 5% | 2006229 | 8_333 | 1 | 33 | 20308 | 1 | 0.004573 | 1 |
-| decision top 5% | 2007448 | 8_200 | 1 | 21 | 12888 | 1 | -0.01404 | 1 |
-| decision bottom 5% | 1953632 | 8_12 | 1 | 0 | 351 | 0 | 0.0002316 | 3 |
-| decision bottom 5% | 2016236 | 8_368 | 1 | 38 | 24486 | 0 | 0.006465 | 2 |
-| decision bottom 5% | 2015213 | 8_449 | 1 | 41 | 27405 | 0.1111 | -0.0002162 | 2 |
-| decision bottom 5% | 1886347 | 8_467 | 1 | 40 | 24069 | 0.1111 | -0.0001298 | 3 |
-| decision bottom 5% | 1959846 | 8_761 | 2 | 76 | 46660 | 0 | 0.002107 | 2 |
-| decision bottom 5% | 2011166 | 8_94 | 1 | 9 | 7987 | 0 | 0.007343 | 4 |
-| decision bottom 5% | 1996436 | 8_119 | 1 | 15 | 9364 | 0.1111 | 0.001237 | 1 |
-| decision bottom 5% | 1925299 | 8_598 | 2 | 49 | 32829 | 0.1111 | 0.001721 | 3 |
-| execution top 5% | 1886347 | 8_935 | 2 | 91 | 55800 | 1 | 0.02324 | 0 |
-| execution top 5% | 1925299 | 8_994 | 2 | 91 | 58249 | 1 | 0.01951 | 2 |
-| execution top 5% | 1996435 | 8_577 | 2 | 47 | 29765 | 0.4444 | 0.0962 | 5 |
-| execution top 5% | 2011166 | 8_493 | 2 | 59 | 49684 | 0.6667 | 0.03662 | 0 |
-| execution top 5% | 2007448 | 8_809 | 2 | 85 | 53057 | 0.5556 | 0.04201 | 0 |
-| execution top 5% | 2016236 | 8_527 | 2 | 48 | 42910 | 0.7778 | 0.02258 | 1 |
-| execution top 5% | 2006363 | 8_156 | 1 | 11 | 6755 | 0.8889 | 0.02146 | 0 |
-| execution top 5% | 1996436 | 8_410 | 1 | 47 | 28521 | 0.7778 | 0.02492 | 1 |
-| execution bottom 5% | 1925299 | 8_843 | 2 | 74 | 48032 | 1 | -0.03632 | 0 |
-| execution bottom 5% | 2007721 | 8_837 | 2 | 80 | 49221 | 1 | -0.05603 | 1 |
-| execution bottom 5% | 2006363 | 8_429 | 1 | 36 | 21940 | 1 | -0.03326 | 4 |
-| execution bottom 5% | 2017461 | 8_750 | 2 | 90 | 67184 | 1 | -0.02788 | 1 |
-| execution bottom 5% | 1874553 | 8_401 | 1 | 36 | 21611 | 0.7778 | -0.02743 | 0 |
-| execution bottom 5% | 1959846 | 8_887 | 2 | 88 | 53930 | 1 | -0.02333 | 2 |
-| execution bottom 5% | 1925299 | 8_160 | 1 | 11 | 7090 | 0.8889 | -0.04212 | 5 |
-| execution bottom 5% | 2006363 | 8_147 | 1 | 10 | 6473 | 1 | -0.03363 | 0 |
-| support verdict ahogado | 1959846 | 8_900 | 2 | 89 | 54486 | 0.7778 | -0.007806 | 0 |
-| support verdict ahogado | 1996435 | 8_229 | 1 | 15 | 9211 | 0.8889 | 6.974e-05 | 0 |
-| support verdict ahogado | 1996435 | 8_6 | 1 | 0 | 280 | 1 | -0.01862 | 0 |
-| support verdict ahogado | 2011166 | 8_316 | 1 | 37 | 24648 | 0.7778 | 0.01484 | 1 |
-| support verdict ahogado | 1996436 | 8_314 | 1 | 38 | 23096 | 1 | 0.002394 | 0 |
-| support verdict ahogado | 2011166 | 8_249 | 1 | 27 | 18724 | 0.8889 | 0.002519 | 0 |
-| support verdict ahogado | 1959846 | 8_852 | 2 | 85 | 52061 | 0.7778 | 0.05354 | 0 |
-| support verdict ahogado | 1886347 | 8_832 | 2 | 77 | 47570 | 0.7778 | 0.008041 | 0 |
-| support verdict yermo | 2015213 | 8_315 | 1 | 30 | 20754 | 0.5556 | -0.009328 | 2 |
-| support verdict yermo | 1925299 | 8_42 | 1 | 3 | 2181 | 0.4444 | -0.002552 | 2 |
-| support verdict yermo | 2006229 | 8_788 | 2 | 68 | 42845 | 0.8889 | 0.0007685 | 4 |
-| support verdict yermo | 1886347 | 8_403 | 1 | 33 | 20271 | 1 | 0.0293 | 4 |
-| support verdict yermo | 1927964 | 8_412 | 1 | 32 | 19435 | 1 | -0.001738 | 2 |
-| support verdict yermo | 1927964 | 8_568 | 1 | 41 | 24908 | 0.3333 | 1.154e-05 | 5 |
-| support verdict yermo | 1886347 | 8_0 | 1 | 0 | 24 | 0.3333 | 0.001715 | 4 |
-| support verdict yermo | 1996436 | 8_784 | 2 | 94 | 60049 | 0.8889 | 0.005784 | 2 |
+*(48 per-pass rows removed from the published copy of this log on 30-11-2026: row-level model output of passes the README does not show; the stage that wrote this section regenerates them locally.)*
 
 ## 7. Verdict per pre-registered rule
 
@@ -2482,20 +2433,7 @@ Best-EV options, v4 vs v3 (`step5_v4_population_vs_v3.csv`):
 
 ### v4.10 Re-check of the user-reviewed cases (`step5_v4_case_recheck.csv`; expert check, not a test; # = jersey)
 
-| set | case | match_id | event_id | chosen # | v3 best # | v3 best f | v3 best p | v3 best EV(v3) | v4 best # | v4 best f | v4 best p | v4 best EV | v4 best V_success | v4 best V_loss_dest | v4 best V_feas | v4 best supported | EV(v4) of v3 best | best changed vs v3 | D v3 | D v4 | D sign same | support verdict v3 | support verdict v4 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| v2 | 8 | 1925299 | 8_330 | 21 | 21 | 1 | 0.986 | 0.0264 | 21 | 1 | 0.986 | 0.0268 | 0.0271 | 0.00667 | 0.00391 | True | 0.0268 | False | 0.00476 | 0.00769 | True | 0 | 0 |
-| v2 | 10 | 1996435 | 8_198 | 21 | 23 | 0.943 | 0.988 | 0.00604 | 23 | 0.943 | 0.988 | 0.00662 | 0.00836 | -0.027 | -0.0156 | True | 0.00662 | False | 0.00157 | -0.00517 | False | 0 | 0 |
-| v2 | 12 | 2011166 | 8_325 | 14 | 14 | 1 | 0.741 | -0.00129 | 14 | 1 | 0.741 | -0.00254 | 0.000931 | -0.0124 | -0.0167 | True | -0.00254 | False | 0.00662 | 0.00628 | True | 0 | 1 |
-| v2 | 13 | 1886347 | 8_500 | 4 | 37 | 0.00199 | 0.268 | -0.00518 | 1 | 1 | 0.996 | -0.00791 | -0.00714 | -0.183 | -0.0489 | True | -0.0465 | True | -0.025 | -0.00232 | True | 1 | 1 |
-| v2 | 14 | 1996436 | 8_340 | 25 | 5 | 1 | 0.987 | 0.00811 | 5 | 1 | 0.987 | 0.00788 | 0.00816 | -0.0128 | -0.00179 | True | 0.00788 | False | 0.0039 | 0.00194 | True | 0 | 0 |
-| v3 | 3 | 1899585 | 8_141 | 19 | 19 | 1 | 0.768 | 0.0905 | 19 | 1 | 0.768 | 0.0578 | 0.0714 | 0.0132 | 0.0125 | True | 0.0578 | False | 0.0269 | 0.0113 | True | 0 | 0 |
-| v3 | 5 | 2007721 | 8_600 | 15 | 10 | 1 | 0.491 | 0.0276 | 10 | 1 | 0.491 | 0.0343 | 0.0621 | 0.00739 | 0.00122 | True | 0.0343 | False | -0.0174 | -0.0165 | True | 0 | 0 |
-| v3 | 8 | 1996436 | 8_284 | 15 | 25 | 0.237 | 0.373 | 0.0351 | 9 | 1 | 0.352 | 0.0318 | 0.066 | 0.0133 | 0.0068 | True | 0.0187 | True | -0.0241 | -0.0176 | True | 0 | 0 |
-| v3 | 9 | 2007448 | 8_408 | 29 | 12 | 1 | 0.903 | 0.00166 | 12 | 1 | 0.903 | 0.000998 | 0.00443 | -0.0311 | -0.022 | True | 0.000998 | False | -0.0692 | -0.00522 | True | 1 | 1 |
-| v3 | 10 | 2016236 | 8_453 | 10 | 24 | 1 | 0.856 | 0.00206 | 24 | 1 | 0.856 | 0.0029 | 0.00783 | -0.0264 | -0.0135 | True | 0.0029 | False | 0.0037 | -0.00795 | False | 1 | 0 |
-| v3 | 13 | 2015213 | 8_837 | 4 | 20 | 1 | 0.564 | 0.0145 | 20 | 1 | 0.564 | 0.0135 | 0.0198 | 0.00546 | -0.000809 | True | 0.0135 | False | -0.000535 | 0.00265 | False | 0 | 0 |
-| v3 | 15 | 2017461 | 8_749 | 14 | 14 | 1 | 0.604 | 0.0978 | 14 | 1 | 0.604 | 0.0719 | 0.11 | 0.0132 | 0.00441 | True | 0.0719 | False | 0.0118 | 0.00843 | True | 0 | 0 |
+*(12 per-pass rows removed from the published copy of this log on 30-11-2026: row-level model output of passes the README does not show; the stage that wrote this section regenerates them locally.)*
 
 - Best option changed vs v3 in **2/12** cases; sign of D unchanged in **9/12**.
 
@@ -3220,21 +3158,7 @@ Player rankings (passer D, Dpct), main vs sensitivity / v4:
 | v4 review case 8: chosen EV v5 > -0.1 | EV v4 -0.1752 -> v5 0.0010; f_rel 0.111 -> P_exec 0.9823; D v4 -0.0745 -> v5 0.0076 | True |
 
 
-| set | case | match_id | event_id | chosen # | flagged # | v4 best # | v4 best f_rel | v4 best EV | v5 best # | v5 best P_exec | v5 best p | v5 best EV | v5 best g_supported | best changed vs v4 | chosen P_exec | chosen f_rel v4 | EV chosen v4 | EV chosen v5 | D v4 | D v5 | support verdict v4 | support verdict v5 | f3 case | f3 (i) not flagged option | f3 (ii) P_exec >= thr | f3 pass |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| v2 | 8 | 1925299 | 8_330 | 21 | 43 | 21 | 1 | 0.0268 | 43 | 0.965 | 0.506 | 0.0469 | True | True | 0.997 | 1 | 0.0268 | 0.0267 | 0.00769 | -0.00287 | 0 | 0 | True | False | False | False |
-| v2 | 10 | 1996435 | 8_198 | 21 | 9 | 23 | 0.943 | 0.00662 | 6 | 0.996 | 0.9 | 0.0176 | True | True | 0.996 | 0.242 | -0.00842 | 0.014 | -0.00517 | 0.00348 | 0 | 0 | True | True | True | True |
-| v2 | 12 | 2011166 | 8_325 | 14 | 19 | 14 | 1 | -0.00254 | 3 | 0.985 | 0.482 | 0.00209 | True | True | 0.998 | 1 | -0.00254 | -0.00257 | 0.00628 | -0.00113 | 1 | 0 | True | True | True | True |
-| v2 | 13 | 1886347 | 8_500 | 4 | 39 | 1 | 1 | -0.00791 | 39 | 0.99 | 0.788 | 0.00182 | True | True | 0.999 | 0.699 | -0.0194 | -0.00668 | -0.00232 | 0.000224 | 1 | 0 | True | False | True | False |
-| v2 | 14 | 1996436 | 8_340 | 25 | 27 | 5 | 1 | 0.00788 | 27 | 0.977 | 0.441 | 0.0166 | True | True | 0.998 | 0.737 | 0.00636 | 0.00925 | 0.00194 | 0.00213 | 0 | 0 | True | False | True | False |
-| v3 | 3 | 1899585 | 8_141 | 19 |  | 19 | 1 | 0.0578 | 6 | 0.963 | 0.494 | 0.0696 | True | True | 0.997 | 1 | 0.0578 | 0.0577 | 0.0113 | 0.00368 | 0 | 0 | True | True | False | False |
-| v3 | 5 | 2007721 | 8_600 | 15 |  | 10 | 1 | 0.0343 | 21 | 0.991 | 0.183 | 0.041 | True | True | 0.998 | 0.365 | 0.00854 | 0.0213 | -0.0165 | -0.0143 | 0 | 0 | True | True | True | True |
-| v3 | 8 | 1996436 | 8_284 | 15 |  | 9 | 1 | 0.0318 | 25 | 0.97 | 0.373 | 0.0554 | True | True | 0.968 | 0.135 | 0.00914 | 0.0235 | -0.0176 | -0.00871 | 0 | 0 | True | True | False | False |
-| v3 | 9 | 2007448 | 8_408 | 29 |  | 12 | 1 | 0.000998 | 26 | 0.999 | 0.601 | 0.00944 | True | True | 0.996 | 0.594 | -0.0104 | -0.0037 | -0.00522 | -0.00604 | 1 | 1 | True | True | True | True |
-| v3 | 10 | 2016236 | 8_453 | 10 |  | 24 | 1 | 0.0029 | 77 | 0.994 | 0.494 | 0.00665 | True | True | 0.973 | 0.00818 | -0.0136 | 0.000451 | -0.00795 | 0.00211 | 0 | 1 | False |  |  |  |
-| v3 | 13 | 2015213 | 8_837 | 4 |  | 20 | 1 | 0.0135 | 7 | 0.956 | 0.466 | 0.0261 | True | True | 1 | 0.596 | 0.00627 | 0.0118 | 0.00265 | 0.000711 | 0 | 0 | True | True | False | False |
-| v3 | 15 | 2017461 | 8_749 | 14 |  | 14 | 1 | 0.0719 | 14 | 0.997 | 0.604 | 0.0717 | True | False | 0.997 | 1 | 0.0719 | 0.0717 | 0.00843 | 0.00492 | 0 | 0 | False |  |  |  |
-| v4 | 8 | 2007721 | 8_257 | 9 |  | 3 | 1 | 0.00134 | 11 | 0.998 | 0.521 | 0.00384 | True | True | 0.982 | 0.111 | -0.175 | 0.00104 | -0.0745 | 0.00763 | 0 | 0 | False |  |  |  |
+*(13 per-pass rows removed from the published copy of this log on 30-11-2026: row-level model output of passes the README does not show; the stage that wrote this section regenerates them locally.)*
 
 - **(f3)**: 4/10 cases pass. Best option changed vs v4 in 12/13 re-checked cases.
 
@@ -3380,19 +3304,7 @@ Decision score vs xPass / ball x / role (v2report diagnostics; `step5_v6_decisio
 
 ### v6.4 Re-check of the user-reviewed cases (`step5_v6_case_recheck.csv`; # = jersey; f3 rule of v5, low threshold 0.9714)
 
-| set | case | match_id | event_id | chosen # | flagged # | ev best # | ev best P_exec | ev best p | ev best EV | ev best is riskiest | ev D | ev f3 pass | ev_sc best # | ev_sc best P_exec | ev_sc best p | ev_sc best EV | ev_sc best is riskiest | ev_sc D | ev_sc f3 pass | ev_alt_sens best # | ev_alt_sens best P_exec | ev_alt_sens best p | ev_alt_sens best EV | ev_alt_sens best is riskiest | ev_alt_sens D | ev_alt_sens f3 pass |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| v2 | 8 | 1925299 | 8_330 | 21 | 43 | 43 | 0.965 | 0.506 | 0.0301 | False | -0.00474 | False | 43 | 0.965 | 0.506 | 0.0469 | False | -0.00287 | False | 43 | 0.965 | 0.506 | 0.0502 | False | -0.0045 | False |
-| v2 | 10 | 1996435 | 8_198 | 21 | 9 | 10 | 0.972 | 0.412 | 0.00316 | True | -0.00169 | True | 6 | 0.996 | 0.9 | 0.0176 | False | 0.00348 | True | 17 | 0.994 | 0.748 | 0.0115 | False | -0.00326 | True |
-| v2 | 12 | 2011166 | 8_325 | 14 | 19 | 3 | 0.985 | 0.482 | 0.000151 | False | 6.69e-05 | True | 3 | 0.985 | 0.482 | 0.00209 | False | -0.00113 | True | 19 | 0.982 | 0.665 | 0.00229 | False | -0.000132 | False |
-| v2 | 13 | 1886347 | 8_500 | 4 | 39 | 39 | 0.99 | 0.788 | -0.000136 | False | 8.37e-05 | False | 39 | 0.99 | 0.788 | 0.00182 | False | 0.000224 | False | 39 | 0.99 | 0.788 | 0.00188 | False | 0.00179 | False |
-| v2 | 14 | 1996436 | 8_340 | 25 | 27 | 12 | 0.998 | 0.945 | 0.00313 | False | -6.59e-05 | True | 27 | 0.977 | 0.441 | 0.0166 | False | 0.00213 | False | 9 | 0.977 | 0.38 | 0.0112 | True | 0.00155 | True |
-| v3 | 3 | 1899585 | 8_141 | 19 |  | 7 | 0.971 | 0.293 | 0.0719 | True | 0.0103 | False | 6 | 0.963 | 0.494 | 0.0696 | False | 0.00368 | False | 7 | 0.971 | 0.293 | 0.0782 | True | 0.0057 | False |
-| v3 | 5 | 2007721 | 8_600 | 15 |  | 27 | 0.986 | 0.221 | 0.0173 | False | -0.0138 | True | 21 | 0.991 | 0.183 | 0.041 | True | -0.0143 | True | 10 | 0.995 | 0.491 | 0.0163 | False | -0.00328 | True |
-| v3 | 8 | 1996436 | 8_284 | 15 |  | 25 | 0.97 | 0.373 | 0.0484 | False | -0.00643 | False | 25 | 0.97 | 0.373 | 0.0554 | False | -0.00871 | False | 25 | 0.97 | 0.373 | 0.0827 | False | -0.015 | False |
-| v3 | 9 | 2007448 | 8_408 | 29 |  | 19 | 0.993 | 0.964 | 0.000116 | False | 1.1e-05 | True | 26 | 0.999 | 0.601 | 0.00944 | False | -0.00604 | True | 23 | 0.993 | 0.338 | 0.0107 | False | -0.0012 | True |
-| v3 | 13 | 2015213 | 8_837 | 4 |  | 7 | 0.956 | 0.466 | 0.00638 | False | -0.000919 | False | 7 | 0.956 | 0.466 | 0.0261 | False | 0.000711 | False | 7 | 0.956 | 0.466 | 0.0234 | False | -0.000661 | False |
-| v3 | 15 | 2017461 | 8_749 | 14 |  | 14 | 0.997 | 0.604 | 0.0277 | False | 0.00233 | True | 14 | 0.997 | 0.604 | 0.0717 | False | 0.00492 | True | 14 | 0.997 | 0.604 | 0.0309 | False | 0.000735 | True |
+*(11 per-pass rows removed from the published copy of this log on 30-11-2026: row-level model output of passes the README does not show; the stage that wrote this section regenerates them locally.)*
 
 
 - main v6: EV_alt (V_alt, W_main): f3 6/11; best = riskiest in 2/11 cases.

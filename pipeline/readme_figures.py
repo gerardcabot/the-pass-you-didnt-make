@@ -1,4 +1,5 @@
-"""README figures: FIGURE_1 (one illustrative pass: all options coloured by EV with turn time) and FIGURE_2 (profiles).
+"""README figures: FIGURE_1 (one illustrative pass: every option coloured by EV, the best option by EV and under the coach
+priority presets with their EV cost) and FIGURE_2 (profiles).
 
 Stages
   select : FIGURE_1 case rule v2 (22-10-2026), fixed BEFORE ranking any case (README_FIG1_METRIC in params.py,
@@ -10,13 +11,19 @@ Stages
            rank by regret = EV_turn(best_turn) - EV_turn(best_noturn), ties by the P drop of best_noturn, then keys.
            The superseded v1 rule (uniform draw, README_FIG1_SEED) is still drawn and kept as a row.
            -> outputs/figures/fig1_case_selection.csv
-           Rule v3 (28-11-2026): FIGURE_1 = README_FIG1_CASE while it is eligible and its regret is not below the
-           rank-1 regret beyond the run-to-run noise (one-sided test at STEP5_CI_LEVEL of the gap to rank 1, per-run
-           SD README_FIG1_NOISE_SCALE * regret ** README_FIG1_NOISE_POWER / sqrt(2) for each pass); otherwise rank 1,
-           flagged.
-           -> outputs/figures/fig1_case_choice.csv
+           Rule v3 (28-11-2026, superseded; choose_case is kept for tools/fig1_regret_noise.py and its tests):
+           README_FIG1_CASE while within the run-to-run noise of rank 1 of the turn-time regret.
+           Rule v5 (30-11-2026, in use): eligible = passer orientation available, not a ball-track fault (main flag of
+           step5_ball_fault_passes.csv, README_FIG1_EXCLUDE), at least one preset of README_FIG1_PRESETS changes the
+           best option vs the best by EV, and the passer, chosen, best-by-EV and changed preset-best receivers are
+           detected at the decision frame; rank by the largest ev_cost among the changed presets, ties by more changed
+           presets, then keys; FIGURE_1 = rank 1, a warning when it is not README_FIG1_CASE (the captioned case).
+           -> outputs/figures/fig1_case_selection.csv (top README_FIG1_N_CANDIDATES), fig1_case_choice.csv
   fig1   : still frame at the decision frame (PNG) + short GIF of the FIGURE_1 case of fig1_case_choice.csv (or of
-           rank --rank of the v2 table, for the owner's review) -> outputs/figures/fig1_case.png/.gif
+           rank --rank of the v2 table, for the owner's review) -> outputs/figures/fig1_case.png/.gif. Display rule v4
+           (docs/notes/fig1_selection_rule.md): every option with P and EV (turn time), ◆ chosen, ★ best by EV, the
+           best under each preset of README_FIG1_PRESETS (public API evaluate_pass) and a table of their EV cost; the
+           best option without turn time is one line under the table
   candidates : PNG + GIF of the top README_FIG1_N_CANDIDATES -> outputs/figures/fig1_candidates/
   fig2   : the two pre-chosen profile figures side by side -> outputs/figures/fig2_profiles.png
 
@@ -31,7 +38,10 @@ import numpy as np
 import pandas as pd
 
 import step5_animate as A
+from analytics_cup import evaluate as E
+from analytics_cup import evaluate_pass
 from analytics_cup import params as P
+from analytics_cup.dimensions import add_dimension_columns, add_priority_columns, needs_scales, resolve_priorities
 from analytics_cup.tracking import tracking_arrays
 
 CACHE, OUT, KEYS = A.CACHE, A.OUT, A.KEYS
@@ -153,33 +163,89 @@ def choose_case(r: pd.DataFrame, case: tuple[int, str], level: float, scale: flo
                       "gap_z": z, "selected_by": "frozen_case" if keep else "rank1_fallback", "frozen_check": check})
 
 
+def preset_bests(cache: Path = CACHE) -> pd.DataFrame:
+    """Per pass of the run: the API's best option by EV and, for each preset of README_FIG1_PRESETS, its best option
+    (best_<preset>) and ev_cost (ev_cost_<preset>), as evaluate_pass computes them."""
+    t = E._match_table(cache, None)
+    t = add_dimension_columns(t.assign(passer_name=pd.NA, receiver_name=pd.NA, receiver_number=pd.NA)[E.BASE_COLUMNS])
+    t["event_id"] = t["event_id"].astype(str)
+    out = t.loc[t["is_option"] & t["is_best_ev"], KEYS + ["receiver_id"]].rename(columns={"receiver_id": "best_ev_api"})
+    for name in P.README_FIG1_PRESETS.value:
+        w = resolve_priorities(name, cache)
+        tp = add_priority_columns(t, w, E._dimension_scales(cache, list(w)) if needs_scales(w) else None)
+        b = tp.loc[tp["is_option"] & tp["is_best_priority"], KEYS + ["receiver_id", "ev_cost"]]
+        out = out.merge(b.rename(columns={"receiver_id": f"best_{name}", "ev_cost": f"ev_cost_{name}"}), on=KEYS,
+                        validate="one_to_one")
+    return out
+
+
+def rank_v5(e: pd.DataFrame, pb: pd.DataFrame, faults: pd.DataFrame) -> pd.DataFrame:
+    """Rule v5 ranking before the detection check: passes of e (oriented, with best_turn) that are not faults and where at
+    least one preset's best differs from the best by EV, by the largest ev_cost of such a change, then more changed
+    presets, then keys."""
+    names = list(P.README_FIG1_PRESETS.value)
+    t = e.merge(pb, on=KEYS, validate="one_to_one")
+    if not (t["best_turn"] == t["best_ev_api"]).all():
+        raise RuntimeError("the API best by EV differs from the figure's best option by EV")
+    changed = np.stack([(t[f"best_{n}"] != t["best_turn"]).to_numpy() for n in names], 1)
+    cost = np.stack([t[f"ev_cost_{n}"].to_numpy(float) for n in names], 1)
+    t["n_presets_changed"] = changed.sum(1)
+    t["coach_cost"] = np.where(changed, cost, -np.inf).max(1)
+    t["coach_preset"] = [names[j] if c.any() else "" for j, c in zip(np.where(changed, cost, -np.inf).argmax(1), changed)]
+    bad = t[KEYS].merge(faults.assign(_x=1), on=KEYS, how="left")["_x"].notna().to_numpy()
+    r = t[(t["n_presets_changed"] > 0) & ~bad]
+    return r.sort_values(["coach_cost", "n_presets_changed", "match_id", "event_id"],
+                         ascending=[False, False, True, True]).reset_index(drop=True)
+
+
+def relevant_players(row: pd.Series) -> list[int]:
+    """Passer, chosen receiver, best by EV and the best of every preset that differs from it."""
+    ids = [row["passer_id"], row["chosen_player"], row["best_turn"]]
+    ids += [row[f"best_{n}"] for n in P.README_FIG1_PRESETS.value if row[f"best_{n}"] != row["best_turn"]]
+    return list(dict.fromkeys(int(i) for i in ids))
+
+
+def detected_at_decision(row: pd.Series, dec: int) -> bool:
+    ta = tracking_arrays(int(row["match_id"]))
+    present = {int(p) for p in ta.player_ids}
+    return all(p in present and bool(ta.detected[dec, ta.col(p)]) for p in relevant_players(row))
+
+
+def fault_keys() -> pd.DataFrame:
+    fl = pd.read_csv(OUT / "step5_ball_fault_passes.csv", dtype={"event_id": str})
+    known = pd.DataFrame(P.README_FIG1_EXCLUDE.value, columns=KEYS).astype({"event_id": str})
+    return pd.concat([fl.loc[fl["flag main"].astype(bool), KEYS], known]).drop_duplicates()
+
+
 def stage_select(_a):
-    e, common = regret_table(options(), pass_table(), passer_orientation())
-    # superseded v1 rule: uniform draw among the same eligible set, kept for the record
-    rng = np.random.default_rng(P.README_FIG1_SEED.value)
-    k = int(rng.integers(len(e)))
-    old = e.iloc[[k]].assign(rule="superseded_random_draw", draw_index=k, seed=P.README_FIG1_SEED.value)
-    # v2 rule
-    r, n_excl = rank_v2(e, P.README_FIG1_EXCLUDE.value)
-    old["rank"] = int((r["regret"] > old["regret"].iloc[0]).sum()) + 1  # its position under v2, for the record
-    top = r.head(P.README_FIG1_N_CANDIDATES.value).drop(columns="rank").assign(rule="v2_regret_rank")
+    e, common = regret_table(options(), pass_table(), passer_orientation(), eligible_only=False)
+    r = rank_v5(e, preset_bests(), fault_keys())
+    dec = A.pass_context(r[KEYS].astype({"event_id": object})).set_index(KEYS)["dec_frame"]
+    picked, checked = [], 0
+    for _, row in r.iterrows():
+        checked += 1
+        if detected_at_decision(row, int(dec.loc[(row["match_id"], row["event_id"])])):
+            picked.append(row)
+            if len(picked) == P.README_FIG1_N_CANDIDATES.value:
+                break
+    if not picked:
+        raise RuntimeError("no eligible pass under FIGURE_1 rule v5")
+    top = pd.DataFrame(picked).reset_index(drop=True).assign(rule="v5_coach_rank")
     top["rank"] = np.arange(1, len(top) + 1)
-    out = pd.concat([top, old], ignore_index=True).assign(n_excluded_known_fault=n_excl, n_eligible_v2=len(r), **common)
+    top = top.assign(n_ranked_before_detection=len(r), n_checked_for_detection=checked, **common)
     FDIR.mkdir(parents=True, exist_ok=True)
-    out.to_csv(SEL, index=False)
-    ch = choose_case(r, tuple(P.README_FIG1_CASE.value), P.STEP5_CI_LEVEL.value, P.README_FIG1_NOISE_SCALE.value,
-                     P.README_FIG1_NOISE_POWER.value)
-    ch.to_frame().T.to_csv(CHOICE, index=False)
-    print(out[["rule", "rank"] + KEYS + ["best_noturn", "best_turn", "chosen_player", "EV_noturn_best0",
-                                       "EV_turn_best0", "EV_turn_best", "regret", "P_noturn_best0",
-                                       "P_turn_best0"]].to_string())
-    print("regret quantiles (eligible v2):", r["regret"].quantile([0.5, 0.9, 0.99]).round(4).to_dict())
-    print(common, "excluded known fault:", n_excl, "eligible v2:", len(r))
-    print(f"FIGURE_1: {ch['match_id']} {ch['event_id']} ({ch['selected_by']}; frozen rank {ch['frozen_rank']}; "
-          f"{ch['frozen_check']})")
-    if ch["selected_by"] != "frozen_case":
-        print(f"WARNING: FIGURE_1 is not README_FIG1_CASE {tuple(P.README_FIG1_CASE.value)}; the README caption and the "
-              f"video narration describe that case and must be re-read")
+    top.to_csv(SEL, index=False)
+    case = tuple(P.README_FIG1_CASE.value)
+    ch = top.iloc[[0]].assign(captioned_match_id=case[0], captioned_event_id=str(case[1]))
+    ch.to_csv(CHOICE, index=False)
+    cols = ["rank"] + KEYS + ["chosen_player", "best_turn", "coach_preset", "coach_cost", "n_presets_changed"]
+    print(top[cols + [f"best_{n}" for n in P.README_FIG1_PRESETS.value]].to_string())
+    print(common, "ranked before detection:", len(r), "checked:", checked)
+    c = ch.iloc[0]
+    print(f"FIGURE_1: {c['match_id']} {c['event_id']} (rule v5 rank 1)")
+    if (int(c["match_id"]), str(c["event_id"])) != (int(case[0]), str(case[1])):
+        print(f"WARNING: FIGURE_1 is not README_FIG1_CASE {case}; the README caption and the video narration describe "
+              f"that case and must be re-read")
     assert common["share_best_matches_pipeline"] == 1.0, "option set differs from the pipeline's best_player_ev"
 
 
@@ -236,6 +302,24 @@ def place_labels(fig, ax, items, obstacles, bounds):
     return out
 
 
+def coach_bests(mid: int, eid: str, oi: pd.DataFrame, best: int) -> dict[str, int]:
+    """Best option of the pass under each preset of README_FIG1_PRESETS, from the public API on this run; checks that
+    the API's options, EV and best by EV are the figure's, and that its ev_cost is the EV gap the table shows."""
+    out = {}
+    for name in P.README_FIG1_PRESETS.value:
+        t = evaluate_pass(mid, eid, priorities=name, outputs=OUT)
+        t = t[t["is_option"]].set_index("receiver_id")
+        if set(t.index) != set(oi.index) or not np.allclose(t["ev"], oi.loc[t.index, "EV"], rtol=0, atol=1e-9):
+            raise RuntimeError(f"{mid} {eid}: the API option table differs from the figure's cache")
+        if int(t.index[t["is_best_ev"]][0]) != best:
+            raise RuntimeError(f"{mid} {eid}: the API best by EV differs from the figure's")
+        pid = int(t.index[t["is_best_priority"]][0])
+        if not np.isclose(t["ev_cost"].iloc[0], oi.at[best, "EV"] - oi.at[pid, "EV"], rtol=0, atol=1e-9):
+            raise RuntimeError(f"{mid} {eid} {name}: ev_cost differs from the EV gap")
+        out[name] = pid
+    return out
+
+
 def render(s_, png, gif):
     import matplotlib
     matplotlib.use("Agg")
@@ -268,10 +352,14 @@ def render(s_, png, gif):
     cmap = matplotlib.colormaps["viridis"]
     home, away = m["home_team"]["short_name"], m["away_team"]["short_name"]
     oi = o.set_index("player_id")
-    summary = (f"Without turn time the best pass is to #{num.get(best0, '?')} (EV {oi.at[best0, 'EV_noturn']:+.3f}, "
-               f"P {oi.at[best0, 'p_step3_v5']:.2f}).\nWith turn time its P falls to {oi.at[best0, 'p_turn']:.2f} "
-               f"(EV {oi.at[best0, 'EV']:+.3f}) and the best becomes #{num.get(best, '?')} "
-               f"(EV {oi.at[best, 'EV']:+.3f}). Chosen: #{num.get(rec, '?')} (EV {oi.at[rec, 'EV']:+.3f}).")
+    presets = coach_bests(mid, eid, oi, best)
+    turn_changes = best0 != best
+    rows = ([("★ best by EV", best)] + [(name.replace("_", " "), pid) for name, pid in presets.items()]
+            + [("◆ chosen", rec)] + ([("best without turn time", best0)] if turn_changes else []))
+    marks = {pid: [lab for lab, q in rows[1:len(presets) + 1] if q == pid] for pid in oi.index}
+    summary = (f"Turn time: without it the best pass would be #{num.get(best0, '?')} (P {oi.at[best0, 'p_step3_v5']:.2f}, "
+               f"EV {oi.at[best0, 'EV_noturn']:+.3f}); the passer must turn, so its P falls to "
+               f"{oi.at[best0, 'p_turn']:.2f} (EV {oi.at[best0, 'EV']:+.3f})." if turn_changes else "")
 
     def draw(fi, fig, ax, still):
         arts = []
@@ -316,20 +404,36 @@ def render(s_, png, gif):
         pitch = Pitch(pitch_type="skillcorner", pitch_length=m["pitch_length"], pitch_width=m["pitch_width"],
                       pitch_color="white", line_color="#9a9a9a", line_zorder=1)
         fig, ax = pitch.draw(figsize=P.README_FIG1_SIZE.value)
-        fig.subplots_adjust(left=0.01, right=0.88, top=0.9, bottom=0.12)
+        fig.set_layout_engine("none")
+        ax.set_position([0.02, 0.255, 0.85, 0.655])
         fig.suptitle(f"{home} vs {away}, min {int(ctx.get('minute_start', s_['minute_start']))}: passer "
                      f"#{num.get(passer, '?')} (attacking left to right)\n"
-                     f"Every pass he could have made, coloured by "
-                     f"expected value (EV, with turn time); P = P(success) with turn time", fontsize=11)
-        ax.text(0.5, -0.02, "★ best option (EV with turn time)   ◆ chosen pass   black arrow: estimated passer "
-                "orientation   hollow marker: extrapolated position", transform=ax.transAxes, fontsize=8,
-                va="top", ha="center")
-        ax.text(0.5, -0.06, summary, transform=ax.transAxes, fontsize=8.5, va="top", ha="center", fontweight="bold")
-        cax = fig.add_axes([0.895, 0.15, 0.015, 0.65])
+                     f"Every pass he could have made (P = chance it arrives, EV = expected value) and the best pass "
+                     f"under each priority", fontsize=11)
+        ax.text(0.5, -0.01, "★ best by EV   ◆ chosen pass   black arrow: estimated passer orientation   hollow "
+                "marker: extrapolated position", transform=ax.transAxes, fontsize=8, va="top", ha="center")
+        tax = fig.add_axes([0.17, 0.055, 0.62, 0.155])
+        tax.axis("off")
+        cells = [[lab, f"#{num.get(pid, '?')}", f"{oi.at[pid, 'p_turn']:.2f}", f"{oi.at[pid, 'EV']:+.3f}",
+                  f"{oi.at[best, 'EV'] - oi.at[pid, 'EV']:.3f}"] for lab, pid in rows]
+        tb = tax.table(cellText=cells, colLabels=["", "pass to", "P", "EV", "EV cost vs best by EV"],
+                       cellLoc="center", colLoc="center", loc="center", colWidths=[0.30, 0.13, 0.11, 0.13, 0.33])
+        tb.auto_set_font_size(False)
+        tb.set_fontsize(8.5)
+        for (r_, c_), cell in tb.get_celld().items():
+            cell.set_edgecolor("#bbbbbb")
+            if r_ == 0:
+                cell.set_text_props(fontweight="bold")
+            elif cells[r_ - 1][0].startswith("◆"):
+                cell.set_facecolor("#eaf6f1")
+            elif r_ <= len(presets) + 1:
+                cell.set_facecolor("#fdf3e1")
+        fig.text(0.48, 0.022, summary, fontsize=8.5, va="center", ha="center")
+        cax = fig.add_axes([0.895, 0.28, 0.015, 0.6])
         fig.colorbar(cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax).set_label("EV (with turn time)", fontsize=8)
         return fig, ax
 
-    imp = (best, rec, best0)  # label priority: best, chosen, best without turn time, then the rest by EV
+    imp = tuple(dict.fromkeys((best, rec, *presets.values(), best0)))
     order = list(dict.fromkeys([p_ for p_ in imp if p_ in oi.index]
                                + [int(p_) for p_ in oi.sort_values("EV", ascending=False).index]))
     L = {}
@@ -366,13 +470,12 @@ def render(s_, png, gif):
         for pid in order:
             rr = oi.loc[pid]
             c = cmap(norm(rr["EV"]))
-            tag = ("★ best " if pid == best else "") + ("◆ chosen " if pid == rec else "") + \
-                  ("(best w/o turn) " if pid == best0 else "")
+            tag = ("★ " if pid == best else "") + ("◆ chosen " if pid == rec else "")
+            under = f"\nbest: {', '.join(marks[pid])}" if marks.get(pid) else ""
             important = pid in imp
             items[pid] = dict(key=pid, anchor=(rr["dest_x"], rr["dest_y"]),
                               pref=float(np.arctan2(rr["dest_y"] - pxy[1], rr["dest_x"] - pxy[0])),
-                              text=f"{tag}#{num.get(pid, '?')}\nP {rr['p_turn']:.2f} (no turn "
-                                   f"{rr['p_step3_v5']:.2f})\nEV {rr['EV']:+.3f}",
+                              text=f"{tag}#{num.get(pid, '?')}{under}\nP {rr['p_turn']:.2f}  EV {rr['EV']:+.3f}",
                               kw=dict(fontsize=7.5 if still else 7, ha="center", va="center",
                                       zorder=13 if important else 12,
                                       bbox=dict(boxstyle="round,pad=0.15", fc="white", ec=c,
@@ -409,7 +512,7 @@ def render(s_, png, gif):
 
 def _ranked():
     t = pd.read_csv(SEL, dtype={"event_id": str})
-    return t[t["rule"] == "v2_regret_rank"].astype({"rank": int}).set_index("rank")
+    return t[t["rule"] == "v5_coach_rank"].astype({"rank": int}).set_index("rank")
 
 
 def stage_fig1(a):
@@ -445,7 +548,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=("select", "fig1", "candidates", "fig2"), required=True)
     ap.add_argument("--rank", type=int, default=None,
-                    help="render this rank of the v2 table instead of the rule-v3 case (owner's review only)")
+                    help="render this rank of the rule-v5 candidate table instead of rank 1 (owner's review only)")
     a = ap.parse_args()
     FDIR.mkdir(parents=True, exist_ok=True)
     {"select": stage_select, "fig1": stage_fig1, "candidates": stage_candidates, "fig2": stage_fig2}[a.stage](a)

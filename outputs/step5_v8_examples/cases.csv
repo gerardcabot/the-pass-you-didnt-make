@@ -1,5 +1,2 @@
 file,match_id,event_id,passer_id,extreme,chosen_scanned,n_options,n_scanned,best_ev_player,receiver
-ej1_1925299_8_313.gif,1925299,8_313,51050,True,False,8,2,560983,797298
 ej2_1925299_8_419.gif,1925299,8_419,966112,False,True,9,5,795530,560987
-ej3_1996435_8_121.gif,1996435,8_121,51644,False,True,8,6,795547,931987
-ej4_1996435_8_341.gif,1996435,8_341,795547,False,True,10,7,51045,931987

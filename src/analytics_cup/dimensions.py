@@ -17,7 +17,8 @@ option set of sum_d w_d z_d, z_d = dim_d / s_d, s_d = pooled within-option-set S
 run. priority_score = s_ev sum_d w_d z_d, so it is in EPV and equals ev under the default priorities {"ev": 1}.
 The preset "typical" is learned by the chain (pipeline/typical_priorities.py, params.API_LEARNED_PRESETS): the pooled
 choice weights of the passers, normalised to w_ev = 1 so that priority_score and ev_cost stay in EPV; it is read from
-the run's cache, never declared.
+the run's cache, never declared. The coach presets "progress" and "free_receiver" (params.API_DERIVED_PRESETS) add a
+declared offset to the typical weights.
 """
 import json
 from collections.abc import Callable, Mapping
@@ -118,13 +119,26 @@ def learned_preset(name: str, cache: Path) -> dict[str, float]:
     return weights
 
 
+def derived_preset(name: str, cache: Path | None) -> dict[str, float]:
+    """Weights of a preset derived from another (params.API_DERIVED_PRESETS): the base preset's weights plus the declared
+    offsets."""
+    base, offsets = P.API_DERIVED_PRESETS.value[name]
+    weights = dict(resolve_priorities(base, cache))
+    for k, v in offsets.items():
+        weights[k] = weights.get(k, 0.0) + float(v)
+    return weights
+
+
 def resolve_priorities(priorities: str | Mapping[str, float], cache: Path | None = None) -> dict[str, float]:
-    """Weights per dimension from a preset name (params.API_PRIORITY_PRESETS, or params.API_LEARNED_PRESETS, which need
-    the cache folder of the run) or a mapping; zero weights are dropped."""
+    """Weights per dimension from a preset name (params.API_PRIORITY_PRESETS; params.API_LEARNED_PRESETS and
+    params.API_DERIVED_PRESETS need the cache folder of the run) or a mapping; zero weights are dropped."""
     presets = P.API_PRIORITY_PRESETS.value
     learned = P.API_LEARNED_PRESETS.value
+    derived = P.API_DERIVED_PRESETS.value
     if isinstance(priorities, str):
-        if priorities in learned:
+        if priorities in derived:
+            priorities = derived_preset(priorities, cache)
+        elif priorities in learned:
             if cache is None:
                 raise ValueError(f"priority preset {priorities!r} is learned by the chain: pass the cache folder of "
                                  f"the run")
@@ -132,7 +146,8 @@ def resolve_priorities(priorities: str | Mapping[str, float], cache: Path | None
         elif priorities in presets:
             priorities = presets[priorities]
         else:
-            raise ValueError(f"unknown priority preset {priorities!r}; presets: {sorted(set(presets) | set(learned))}")
+            raise ValueError(f"unknown priority preset {priorities!r}; presets: "
+                             f"{sorted(set(presets) | set(learned) | set(derived))}")
     w = {str(k): float(v) for k, v in priorities.items() if float(v) != 0.0}
     if not w:
         raise ValueError("priorities need at least one dimension with a non-zero weight")

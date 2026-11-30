@@ -96,3 +96,36 @@ def test_full_regret_table_keeps_passes_whose_bests_coincide():
     e, common = F.regret_table(o, ps, po, eligible_only=False)
     assert list(e["event_id"]) == ["e1", "e2"] and common["n_eligible_v1"] == 1
     assert e["regret"].tolist() == pytest.approx([0.02, 0.0])
+
+
+def coach_table(rows: list[tuple]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    names = list(P.README_FIG1_PRESETS.value)
+    e = pd.DataFrame([{"match_id": m, "event_id": ev, "best_turn": 10, "passer_id": 5, "chosen_player": 11}
+                      for m, ev, _ in rows])
+    pb = pd.DataFrame([{"match_id": m, "event_id": ev, "best_ev_api": 10,
+                        **{f"best_{n}": b for n, (b, _) in zip(names, presets)},
+                        **{f"ev_cost_{n}": c for n, (_, c) in zip(names, presets)}} for m, ev, presets in rows])
+    return e, pb
+
+
+def test_rule_v5_ranks_by_the_largest_cost_of_a_changed_preset_then_more_changes_then_keys():
+    same = (10, 0.0)
+    e, pb = coach_table([(1, "a", [same, same, same]),
+                         (1, "b", [(12, 0.02), same, (13, 0.05)]),
+                         (1, "c", [same, same, (12, 0.05)]),
+                         (2, "d", [(12, 0.09), same, same]),
+                         (2, "e", [(12, 0.04), (12, 0.04), (12, 0.04)])])
+    r = F.rank_v5(e, pb, pd.DataFrame({"match_id": [2], "event_id": ["d"]}))
+    assert r["event_id"].tolist() == ["b", "c", "e"]
+    assert r["coach_cost"].tolist() == [0.05, 0.05, 0.04]
+    assert r["n_presets_changed"].tolist() == [2, 1, 3]
+    assert r["coach_preset"].iloc[0] == P.README_FIG1_PRESETS.value[2]
+
+
+def test_rule_v5_needs_the_api_best_by_ev_to_match_and_lists_the_players_to_check():
+    e, pb = coach_table([(1, "a", [(12, 0.02), (10, 0.0), (13, 0.03)])])
+    row = e.merge(pb).iloc[0]
+    assert F.relevant_players(row) == [5, 11, 10, 12, 13]
+    pb["best_ev_api"] = 99
+    with pytest.raises(RuntimeError, match="best by EV"):
+        F.rank_v5(e, pb, pd.DataFrame(columns=["match_id", "event_id"]))

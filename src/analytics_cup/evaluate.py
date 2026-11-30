@@ -87,7 +87,8 @@ def evaluate_pass(match_id: int, event_id: str | None = None, *, frame: int | No
                   opendata: str | Path | None = None) -> pd.DataFrame:
     """Option table of one pass, given its dynamic-event id or a tracking frame inside its player possession.
 
-    priorities: a preset name of params.API_PRIORITY_PRESETS / API_LEARNED_PRESETS ('typical') or
+    priorities: a preset name of params.API_PRIORITY_PRESETS / API_LEARNED_PRESETS ('typical') / API_DERIVED_PRESETS
+    ('progress', 'free_receiver') or
     {dimension: weight}, weights per within-set SD of
     each dimension (params.API_PRIORITY_SCALE); adds priority_score (EPV), is_best_priority (the best option under
     these priorities) and ev_cost (EV of the best option by EV minus EV of that option)."""

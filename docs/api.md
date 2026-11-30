@@ -46,6 +46,8 @@ group passes.
 - `"ev"` (default): `{"ev": 1}`. The best option is the one of highest EV and `ev_cost` is 0.
 - `"typical"`: the pooled choice weights of the passers, learned by the chain (`outputs/typical_priorities.csv`) and
   normalised to `w_ev = 1`. It needs the `typical_priorities` stage, which `run_all.py` and `run_all.py --fast` both run.
+- `"progress"` and `"free_receiver"`: coach presets, the typical weights plus 1 on `progression`, or minus 1 more on
+  `receiver_pressure` (declared offsets, `API_DERIVED_PRESETS` in `params.py`). They need the same stage as `"typical"`.
 - a dict over the dimensions `ev`, `receiver_pressure` and `progression` (`analytics_cup.dimension_table()` lists them),
   for example `{"ev": 1, "receiver_pressure": -0.5, "progression": 0.5}`. Zero weights are dropped, an unknown dimension
   raises `ValueError`.

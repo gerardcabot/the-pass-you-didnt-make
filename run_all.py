@@ -45,8 +45,9 @@ are not allowed) to the real ones), OUTPUT_DIR = outputs/fast and POSE_DERIVED_D
 The real outputs are not touched. Without --fast, AC_FAST is removed from the environment of every stage.
 
 Approximate minutes per command: from the v1.0 logs (football/football-project/outputs/*.log, one desktop CPU, 2 workers)
-or inferred ('?' = no timing); see READY_step0_3.md. Total about 14-15 h on that machine, dominated by the C7 fit, the v9 folds
-and the v7.4 battery; the 29-11-2026 clean run from an empty folder took 3 h 20 min on a laptop with OMP_NUM_THREADS=3.
+or inferred ('?' = no timing); see READY_step0_3.md (git history). Total about 14-15 h on that machine, dominated by
+the C7 fit, the v9 folds and the v7.4 battery; the 29-11-2026 clean run from an empty folder took 3 h 20 min on a
+laptop with OMP_NUM_THREADS=3.
 """
 import argparse
 import hashlib
@@ -198,6 +199,7 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                                            f"{O}/profiles/profiles_Dturn_sens_agreement.csv",
                                            f"{O}/profiles/figures/profile_<PROFILE_A>.png"], minutes=1),
             cmd("build_profiles.py", ["--ci-form", "percentile"], outs=[f"{O}/profiles/profiles_Dturn_percentile.csv"], minutes=1),
+            cmd("step5_ball_fault.py", ["--stage", "sens"], outs=[f"{O}/step5_ball_fault_sens.csv"], minutes=0.1),
         ]),
         ("figures", [
             cmd("readme_figures.py", ["--stage", "select"], outs=[f"{O}/figures/fig1_case_selection.csv",

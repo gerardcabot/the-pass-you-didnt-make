@@ -49,7 +49,8 @@ def third_x(pitch_length: float) -> float:
 
 # ============================================================================================ model selection (all steps)
 SELECTION_ENV = Param("AC_SELECTION_RULE", "NUMERIC", "environment variable that selects SELECTION_RULE for a "
-                                                      "sensitivity run (READY_robust_selection.md); unset = the value below")
+                                                      "sensitivity run (READY_robust_selection.md in git history); "
+                                                      "unset = the value below")
 SELECTION_RULES = Param(("one_se", "argmin"), "NUMERIC", "accepted values of SELECTION_RULE (checked at import)")
 SELECTION_RULE = Param(os.environ.get(SELECTION_ENV.value, "one_se"), "REGLA",
                        "rule of every grid selection scored by inner cross-validation in the final chain (step 4 "
@@ -78,7 +79,8 @@ SELECTION_SIMPLER = Param(dict(
     "value is simpler, a tuple = values from simplest to most complex. hgb: fewer leaves, then larger leaves (more "
     "regularisation); kernel_h / zone_smooth_h: wider smoothing; zone_grid: fewer cells (nx = 2 ny on every candidate); "
     "press_r: smaller radius, because as r -> 0 press_n_r and n_def_cone_r are 0 on every state and the model reduces "
-    "to the nested one without them (share of zeros by radius in READY_robust_selection.md); turn_speed_bins: fewer "
+    "to the nested one without them (share of zeros by radius in READY_robust_selection.md, git history); "
+    "turn_speed_bins: fewer "
     "speed bins (k = 0 is the speed-free model); orient: fewer leaves, then the attack frame (2 fewer features than "
     "the ball frame); the history window W has no complexity order (one feature either way), so it is not ordered")
 
@@ -202,7 +204,8 @@ V2_TAIL_SIGMAS =Param(3.0, "NUMERIC", "numerical integration of a row runs until
 V2_CHUNK = Param(6000, "NUMERIC", "rows per vectorised chunk (memory); results do not depend on it (per-row "
                                   "horizon, tests/test_ball_continuation.py)")
 BALL_ENV = Param("AC_BALL_AFTER_T", "NUMERIC", "environment variable that selects V4_BALL_AFTER_T for a separate "
-                                               "refit run (READY_physics_continue.md); unset = the value below")
+                                               "refit run (READY_physics_continue.md in git history); "
+                                               "unset = the value below")
 V4_BALL_AFTER_T = Param(os.environ.get(BALL_ENV.value, "rest"), "REGLA",
                         "ball after the flight time T: 'continue' = the ball keeps moving along the pass line from its "
                         "speed at T (ground: the flight's; lofted: lands at D, keeps bounce_h of its horizontal speed "
@@ -717,7 +720,7 @@ STEP4_MOTION_ITERATIONS = Param("mean held-out inner-CV curve", "REGLA",
                                  "and never stopped before the 1000 cap (19 of 20 final fits at the cap, 11-19 run); "
                                  "letting it decide (cap 20000) stops at 1229-3999 iterations and RAISES the out-of-match "
                                  "MSE (ve_perp +1.7%, d_perp +0.5%) while the out-of-match optimum lies at 648-1723 "
-                                 "(READY_robust_selection.md)")
+                                 "(READY_robust_selection.md, git history)")
 STEP4_MOTION_ES_PATIENCE = Param(1000, "NUMERIC",
                                  "iterations an inner-CV motion fit runs past its best held-out score before it stops "
                                  "(only shortens the fits). Check (step4_value.pick_motion raises): every mean curve is "
@@ -1165,7 +1168,7 @@ ORIENT_W_GRID = Param((0.5, 1.0, 2.0), "REGLA", "causal history window grid (s);
 ORIENT_FRAME_GRID = Param(("attack", "ball"), "REGLA", "canonical frame grid; LEARNED by inner CV")
 ORIENT_HGB_LEAVES = Param((15, 63), "REGLA", "HGB max_leaf_nodes grid; LEARNED by inner CV")
 ORIENT_HGB_LR = Param(0.1, "REGLA", "HGB learning rate (early stopping chooses the number of trees)")
-ORIENT_HGB_MAXITER = Param(400, "REGLA", "number of boosting iterations of the orientation HGB, a fixed count (early stopping off since 19-11-2026: its row-wise split of autocorrelated 10-fps frames never stopped, 4000 of 4000 iterations on the 11-19 inputs). Measured leave-one-match-out mean |error| with that split (train 1996435, test 1925299, cfg (2.0, ball, 63)): 18.80 / 18.73 / 18.73 / 18.79 / 18.87 / 18.95 deg at 100 / 200 / 400 / 1000 / 2000 / 4000 iterations, so 400 sits at the out-of-match optimum; sensitivity: the cv stage logs the x2.5 refit (READY_robust_selection.md)")
+ORIENT_HGB_MAXITER = Param(400, "REGLA", "number of boosting iterations of the orientation HGB, a fixed count (early stopping off since 19-11-2026: its row-wise split of autocorrelated 10-fps frames never stopped, 4000 of 4000 iterations on the 11-19 inputs). Measured leave-one-match-out mean |error| with that split (train 1996435, test 1925299, cfg (2.0, ball, 63)): 18.80 / 18.73 / 18.73 / 18.79 / 18.87 / 18.95 deg at 100 / 200 / 400 / 1000 / 2000 / 4000 iterations, so 400 sits at the out-of-match optimum; sensitivity: the cv stage logs the x2.5 refit (READY_robust_selection.md in git history)")
 ORIENT_INNER_BLOCKS = Param(3, "REGLA", "inner CV: contiguous time blocks of the training data")
 ORIENT_TB_BLOCKS = Param(5, "REGLA", "outer time-blocked CV within each match: contiguous blocks")
 ORIENT_INNER_SUB = Param(80_000, "NUMERIC", "rows subsampled for the inner grid search (memory/time); check: chosen "
@@ -1669,18 +1672,16 @@ README_PROFILE_IDS = Param((133498, 9520), "REGLA",
                            "frozen 27-10-2026 (was readme_figures.PROFILE_IDS): PLAYER_A, PLAYER_B of FIGURE_2 = the "
                            "most-passing eligible player of two teams (docs/profile_spec.md); PLAYER_A's card is also "
                            "copied to outputs/figures/profile_<id>.png")
-README_FIG1_CASE = Param((1899585, "8_106"), "REGLA",
-                         "FIGURE_1 rule v3 (28-11-2026; docs/notes/fig1_selection_rule.md), replaces the frozen rank "
-                         "README_FIG1_RANK = 1: rank 1 changed between runs (v1.0 1899585 8_414, regret 0.0235 vs "
-                         "0.0218; 11-19 run 1996435 8_445, 0.0220 vs 0.0210) because the top-2 gap is inside the "
-                         "run-to-run noise. Editorial freeze of the v1.0 rank 1, the case the README caption and the "
-                         "video narration describe; kept while it is eligible and rank 1 does not exceed it in a "
-                         "one-sided test at STEP5_CI_LEVEL with the per-run noise of README_FIG1_NOISE_*, else rank 1 "
-                         "and a warning (outputs/figures/fig1_case_choice.csv). Re-frozen 29-11-2026 to 1899585 8_106: the clean run "
-                         "at de59959 (physics rest, one-SE, pi') made 8_414 ineligible (best option no longer changes "
-                         "with turn time) and the rule fell back to rank 1, 8_106")
+README_FIG1_CASE = Param((1996435, "8_337"), "REGLA",
+                         "the FIGURE_1 case the README caption and the video narration describe: rank 1 of rule v5 "
+                         "(30-11-2026, docs/notes/fig1_selection_rule.md) on the final run tpydm_run_final, recorded "
+                         "after the ranking; readme_figures --stage select always takes rank 1 and warns when it is not "
+                         "this case. History: rule v3 froze 1899585 8_414 (v1.0 rank 1 of the turn-time regret), "
+                         "re-frozen 29-11 to 1899585 8_106; rule v4 showed that no priority changes its best option, so "
+                         "rule v5 selects by the coach output")
 README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
-                                "SD of the change of the turn-time regret between two runs = SCALE * m ** POWER (one "
+                                "rule v3 only (superseded by rule v5; kept for tools/fig1_regret_noise.py): SD of "
+                                "the change of the turn-time regret between two runs = SCALE * m ** POWER (one "
                                 "run's deviation: that / sqrt(2)); scale = root mean square of d / m ** POWER over the "
                                 "1 684 passes with a regret > 0 in the v1.0 run (football/football-project/outputs, "
                                 "22-10-2026) or the 11-19 run, each run with its own bests (d = change, m = mean "
@@ -1690,7 +1691,10 @@ README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
 README_FIG1_NOISE_POWER = Param(0.36684, "LEARNED",
                                 "exponent of README_FIG1_NOISE_SCALE: OLS slope of log|d| on log m, same passes (the SD "
                                 "grows less than proportionally with the regret)")
-README_FIG1_SIZE = Param((12.0, 7.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
+README_FIG1_SIZE = Param((12.0, 8.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
+README_FIG1_PRESETS = Param(("typical", "progress", "free_receiver"), "TABLE_ONLY",
+                            "priority presets whose best option and EV cost FIGURE_1 shows next to the best by EV "
+                            "(display rule v4, docs/notes/fig1_selection_rule.md)")
 
 # ============================================================================================ data download (data/download.py)
 DATA_OPENDATA_URL = Param("https://github.com/SkillCorner/opendata.git", "GEOMETRY", "SkillCorner open data repository")
@@ -1834,6 +1838,14 @@ API_LEARNED_PRESETS = Param({"typical": "typical_priorities"}, "LEARNED",
                             "failed the pre-registered rule, football/team_weights_sim_2026-11-29/v2/GATE.md), as "
                             "ratios to the EV coefficient so that w_ev = 1 and priority_score / ev_cost stay in EPV "
                             "(the argmax is scale-invariant)")
+API_DERIVED_PRESETS = Param({"progress": ("typical", {"progression": 1.0}),
+                             "free_receiver": ("typical", {"receiver_pressure": -1.0})}, "REGLA",
+                            "coach presets derived from a learned preset: name -> (base preset, offsets added to its "
+                            "weights, per within-option-set SD as API_PRIORITY_SCALE). The two main scenarios of the "
+                            "blind analyst review (football/blind_review_2026-11-29/GATE.md, Amendments 2 and 3, fixed "
+                            "before any answer): progress = typical + 1 SD on progression; free_receiver = typical - 1 "
+                            "SD extra on receiver_pressure (more space at reception; it does not weigh P). The offset 1 "
+                            "is a declared size, not fitted; that review also reports 0.5 and 2.0 as sensitivity")
 API_TYPICAL_DIMENSIONS = Param(("ev", "receiver_pressure", "progression"), "REGLA",
                                "dimensions of the pooled choice model behind the 'typical' preset (ev, the VALUE one, "
                                "and the two PREFERENCE dimensions with values); log pi enters as a fourth, free term "
