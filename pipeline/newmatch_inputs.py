@@ -129,11 +129,25 @@ def feasibility(bundle: N.Bundle, k: int, o5: pd.DataFrame, avail: pd.DataFrame)
     v6 = s_eid(pd.read_parquet(CC / "step3v6_features.parquet", columns=OKEYS + v6c))
     g = o5[OKEYS + ["traj"]].merge(s_eid(avail[OKEYS + ["th_in", "one_touch"]]), on=OKEYS, how="left",
                                    validate="one_to_one").merge(v6, on=OKEYS, how="left", validate="one_to_one")
-    K = int(g.groupby(KEYS).size().iloc[0])
-    if g.groupby(KEYS).size().nunique() != 1:
-        raise RuntimeError("options per pass not constant")
-    G = F.kern(F.geometry(g, len(g) // K, K), *P.STEP5_V5_H.value)
-    return N.predict_f(bundle, k, G).ravel()
+    padded, real = pad_passes(g)
+    K = int(g.groupby(KEYS).size().max())
+    G = F.kern(F.geometry(padded, len(padded) // K, K), *P.STEP5_V5_H.value)
+    return N.predict_f(bundle, k, G).ravel()[real]
+
+
+def pad_passes(g: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
+    """g (rows sorted by pass then player) with every pass filled to the largest option count by trailing empty rows,
+    and the mask of the real rows in the padded frame. With the same count in every pass g is returned unchanged."""
+    ngroup = g.groupby(KEYS, sort=False)
+    sizes = ngroup.size().to_numpy()
+    width = int(sizes.max())
+    if (sizes == width).all():
+        return g, np.ones(len(g), bool)
+    slot = ngroup.ngroup().to_numpy() * width + ngroup.cumcount().to_numpy()
+    padded = g.set_axis(slot).reindex(np.arange(len(sizes) * width))
+    real = np.zeros(len(padded), bool)
+    real[slot] = True
+    return padded, real
 
 
 def pass_context(match_id: int) -> pd.DataFrame:

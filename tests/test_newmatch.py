@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import newmatch_inputs as NI
 import run_all
 import step5_feasibility as F
 import step5_gate as G
@@ -169,3 +170,65 @@ def test_the_bundle_stage_runs_last_and_declares_the_manifest():
     produced = outs | {Path(o).name for o in P.API_BUNDLE_RUN_FILES.value}
     single = [n for n in P.API_BUNDLE_CACHE_FILES.value if "{fold}" not in n]
     assert [n for n in single if n not in produced] == []
+
+
+def feasibility_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sizes: list[int], seed: int = 0):
+    rng = np.random.default_rng(seed)
+    gn = len(F.GN)
+    mu, sd = rng.standard_normal(gn), rng.uniform(0.5, 2.0, gn)
+    th = rng.standard_normal(gn + 1) * 0.3
+    models = {"chosen": "M1_direct", "folds": {0: {"mu": mu, "sd": sd, "M1_direct": th}}}
+    bundle = N.load_bundle(write_bundle(tmp_path / "b", {1: 0},
+                                        {f"cache/{P.STEP5_V5_MODELS_FILE.value}": pickle.dumps(models)}))
+    rows = []
+    for e, size in enumerate(sizes):
+        dp = rng.uniform(0.0, 30.0, 22)
+        for j in range(size):
+            rows.append({"match_id": 7, "event_id": f"8_{e}", "player_id": 100 + j,
+                         "traj": "lofted" if (e + j) % 3 == 0 else "ground", "th_in": rng.uniform(-3, 3),
+                         "one_touch": float(j % 2), "passer_v_along": rng.uniform(-3, 8),
+                         **{f"dp_{i:02d}": dp[i] for i in range(22)},
+                         **{f"dl_{i:02d}": rng.uniform(0.0, 30.0) for i in range(22)}})
+    g = pd.DataFrame(rows)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    v6c = ["passer_v_along"] + [f"dp_{i:02d}" for i in range(22)] + [f"dl_{i:02d}" for i in range(22)]
+    g[N.OKEYS + v6c].to_parquet(cache / "step3v6_features.parquet", index=False)
+    monkeypatch.setattr(NI, "CC", cache)
+    return bundle, g[N.OKEYS + ["traj"]], g[N.OKEYS + ["th_in", "one_touch"]]
+
+
+def reference_feasibility(bundle: N.Bundle, g: pd.DataFrame, avail: pd.DataFrame, cache: Path) -> np.ndarray:
+    v6 = pd.read_parquet(cache / "step3v6_features.parquet")
+    m = g.merge(avail, on=N.OKEYS).merge(v6, on=N.OKEYS)
+    k = int(m.groupby(N.KEYS).size().iloc[0])
+    G_ = F.kern(F.geometry(m, len(m) // k, k), *P.STEP5_V5_H.value)
+    return N.predict_f(bundle, 0, G_).ravel()
+
+
+def test_feasibility_with_constant_option_counts_is_the_unpadded_computation(tmp_path, monkeypatch):
+    bundle, o5, avail = feasibility_inputs(tmp_path, monkeypatch, [4, 4, 4])
+    f = NI.feasibility(bundle, 0, o5, avail)
+    assert np.array_equal(f, reference_feasibility(bundle, o5, avail, tmp_path / "cache"))
+
+
+def test_feasibility_accepts_passes_with_fewer_options_and_matches_each_pass_alone(tmp_path, monkeypatch):
+    sizes = [4, 3, 4, 2]
+    bundle, o5, avail = feasibility_inputs(tmp_path, monkeypatch, sizes, seed=1)
+    f = NI.feasibility(bundle, 0, o5, avail)
+    assert f.shape == (sum(sizes),) and np.isfinite(f).all()
+    start = 0
+    for e, size in enumerate(sizes):
+        rows = o5["event_id"] == f"8_{e}"
+        alone = reference_feasibility(bundle, o5[rows], avail[rows], tmp_path / "cache")
+        np.testing.assert_allclose(f[start:start + size], alone, rtol=0, atol=1e-14)
+        start += size
+
+
+def test_a_pass_with_one_option_fewer_flows_through_the_fold_table_with_renormalised_pi():
+    c = components(9, n_pass=3, k=4)
+    c = c[~((c["event_id"] == "8_1") & (c["player_id"] == 103))]
+    t = N.fold_table(c)
+    assert t.groupby("event_id").size().to_dict() == {"8_0": 4, "8_1": 3, "8_2": 4}
+    assert np.allclose(t.groupby("event_id")["pi"].sum(), 1.0)
+    assert t["d_pass"].notna().all()
