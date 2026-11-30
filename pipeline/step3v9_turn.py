@@ -508,8 +508,8 @@ def stage_checks(a):
         mods = pickle.load(fh)
     op = option_table()
     op = op[op["match_id"] == mid].reset_index(drop=True)
-    for j, (mm, qq) in enumerate(((M, Q), (4 * M, 2 * Q))):
-        nd, _ = nodes_for(op, mods["final"], "face_n", True, SEED + 1 + j, m_draws=mm, q=qq)
+    for rep, (mm, qq) in enumerate(((M, Q), (4 * M, 2 * Q))):
+        nd, _ = nodes_for(op, mods["final"], "face_n", True, SEED + 1 + rep, m_draws=mm, q=qq)
         kk = op[OKEY].assign(event_id=op["event_id"].astype(str))
         j = e1[OKEY].assign(event_id=e1["event_id"].astype(str)).merge(kk.reset_index(), on=OKEY, how="left")["index"]
         nd_e = np.zeros((len(e1), qq), np.float32)
