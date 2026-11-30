@@ -1,0 +1,4 @@
+quantity,full,reduced,observed,ci_lo,ci_hi,n_flagged,n_passes,n_players,boot_b,ci_level
+"player decision score Spearman, full vs without flagged passes",,,0.9968916891689167,0.9898568145002786,0.9982185765790242,139,15572,100,1000,0.95
+"share of passes whose best option changes with turn time, without - full",0.09170305676855896,0.09168664549990281,-1.6411268656146838e-05,-0.0005100499498120144,0.000453666136817607,139,15572,100,1000,0.95
+"profiled passers whose interval excludes the mean, without - full",18.0,16.0,-2.0,-3.0,2.0,139,15572,100,1000,0.95

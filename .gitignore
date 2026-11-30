@@ -35,6 +35,7 @@ outputs/figures/fig1_case_selection.csv
 !outputs/step5_v74_o3_appetite.csv
 !outputs/step4_v3_L2.csv
 !outputs/step5_ball_fault_summary.csv
+!outputs/step5_ball_fault_sens.csv
 !outputs/typical_priorities.csv
 !outputs/step3v9_leak_summary.csv
 !outputs/continuation_pretest2_contrasts.csv

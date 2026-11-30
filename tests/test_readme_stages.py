@@ -1,11 +1,15 @@
+import subprocess
+
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 import run_all
 import step5_ball_fault as BF
 import step5_v11_riskpays as V11
 from analytics_cup import params as P
 from analytics_cup.config import OUTPUT_DIR
+from conftest import ROOT
 
 
 def index_of(script: str, args: tuple[str, ...] = ()) -> int:
@@ -48,6 +52,26 @@ def test_new_readme_stages_follow_their_inputs():
     assert index_of("step4_value.py", ("--stage", "altfit", "--altw", "sens")) < \
         index_of("step4_value.py", ("--stage", "altreport"))
     assert index_of("step5_v7_battery.py") < index_of("step5_v11_riskpays.py")
+
+
+def test_ball_fault_sensitivity_runs_after_its_inputs_and_is_published():
+    i = index_of("step5_ball_fault.py", ("--stage", "sens"))
+    assert index_of("build_profiles.py") < i and index_of("profile_inputs_v9.py", ("--stage", "verify")) < i
+    assert index_of("step5_v9_turn.py", ("--stage", "ev")) < i and index_of("step5_ball_fault.py") < i
+    ignored = subprocess.run(["git", "check-ignore", "-q", "outputs/step5_ball_fault_sens.csv"], cwd=ROOT).returncode == 0
+    assert not ignored
+
+
+def test_t_cluster_matches_the_closed_form_and_counts_exclusions_of_the_mean():
+    s = np.array([[1.0, 3.0, 2.0], [10.0, 12.0, 0.0], [5.0, 0.0, 0.0]])
+    n = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+    th, lo, hi, valid = BF.t_cluster(s, n, np.ones(3))
+    np.testing.assert_allclose(th[:2], [2.0, 11.0])
+    half = stats.t.ppf(1 - (1 - P.STEP5_CI_LEVEL.value) / 2, 2) * np.std([1.0, 3.0, 2.0], ddof=1) / np.sqrt(3)
+    np.testing.assert_allclose([lo[0], hi[0]], [2.0 - half, 2.0 + half])
+    assert valid.tolist() == [True, True, False]
+    assert BF.n_excluding_mean(np.array([0.0, 1.0, 5.0]), np.array([-1.0, 0.5, 4.0]), np.array([3.0, 1.5, 6.0]),
+                               np.array([True, True, True])) == 2
 
 
 def test_riskpays_reads_the_chain_outputs():

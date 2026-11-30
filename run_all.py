@@ -199,6 +199,7 @@ def build_stages(n_folds: int) -> list[tuple[str, list[Cmd]]]:
                                            f"{O}/profiles/profiles_Dturn_sens_agreement.csv",
                                            f"{O}/profiles/figures/profile_<PROFILE_A>.png"], minutes=1),
             cmd("build_profiles.py", ["--ci-form", "percentile"], outs=[f"{O}/profiles/profiles_Dturn_percentile.csv"], minutes=1),
+            cmd("step5_ball_fault.py", ["--stage", "sens"], outs=[f"{O}/step5_ball_fault_sens.csv"], minutes=0.1),
         ]),
         ("figures", [
             cmd("readme_figures.py", ["--stage", "select"], outs=[f"{O}/figures/fig1_case_selection.csv",

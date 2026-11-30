@@ -38,6 +38,11 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     within STEP5_V77_FREE_M = 5 m, ball inside the pitch; flagged passes in step5_ball_fault_passes.csv).
     29-11 clean run: 139 / 15 572 = 0.89 % [0.70; 1.08] (3 m: 283 = 1.82 %). v1.0 (frozen, outputs/step5_gate.md
     v7.7 §3, scratch count, nearest-player distance missing in 30.9 % of the turn frames): 89 (3 m: 183)
+  ball faults: "excluding them changes no result" .. outputs/step5_ball_fault_sens.csv (pipeline/step5_ball_fault.py
+    --stage sens; 139 main-flag passes dropped, paired match bootstrap B 1000): player decision score Spearman full vs
+    reduced 0.997 [0.990; 0.998] (100 profiled passers); share of best-option changes with turn time 9.170 % -> 9.169 %,
+    difference -0.00002 [-0.0005; 0.0005]; intervals excluding the mean 18 -> 16, difference -2 [-3; 2]. Same values as
+    the private check of 29-11-2026 (football/ball_fault_sens_2026-11-29, run on the clean run)
   risk-neutral score (O5) vs Dturn player Spearman 0.97 [0.96; 0.98]
     ................................................. outputs/profiles/profiles_Dturn_sens_agreement.csv (build_profiles.py)
   100 profiled; 18 CIs exclude the mean;
