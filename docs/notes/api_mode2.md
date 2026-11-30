@@ -108,3 +108,48 @@ difference between the fold-k prediction and the K-fold average on m (the effect
 - Perception columns need the pose files of the new match; NaN otherwise.
 - A match whose events miss the columns the per-match code reads fails in that code, with its message.
 - Mode 2 needs a source checkout (the per-match code lives in `pipeline/`), not the installed package alone.
+
+## 7. Status (30-11-2026)
+
+Implemented (branch `feature/api-new-matches`):
+- Section 3 in full: `pictx` and `v5` save their fold models (`step5_pi_ctx_models.pkl`, `step5v5_feas_models.pkl`,
+  numbers unchanged; the OOF prediction now goes through `step5_gate.pi_predict` / `step5_feasibility.feas_index`,
+  the functions Mode 2 calls); stage `bundle` (`pipeline/model_bundle.py`) writes the bundle and its manifest.
+  Finding: `step3v9_tmodel.pkl` pickles `__main__.TModel`; `Bundle.pickle` resolves it (`API_BUNDLE_MAIN_MODULES`).
+- `analytics_cup.newmatch`: bundle reader with SHA-256 check, fold rule, `predict_f`, `predict_pi`, `fold_table`
+  (EV / pi / D as `stage_v2build`, same reductions), `combine_folds`, `evaluate_components`.
+- `tools/mode2_holdout.py`: the section 5 check. P is recomputed with the bundle's C7 record, turn-time theta /
+  Platt and frozen step-3 context through `step3v9_turn.opt_predict`; f, pi, V_success and V_not_executed from the
+  bundle; V_loss is read from the run.
+
+Held-out result, fast mode (two `run_all.py --fast` runs of this code; the matches alone in their fold, 1996435 in
+fold 1 and 1925299 in fold 2): Mode 2 equals the run bit for bit for P, EV and D (|Delta| = 0 on 8470 / 8910 options
+and 847 / 891 passes). The run-to-run reference is 0 as well (two fast runs, and a fast run of commit e2deb75 in
+another worktree, are identical on these matches); the seed noise of the delay nodes (3 seeds, fast mode's 64 draws)
+has q95 / max 0.012 / 0.09-0.10 for P, 0.0004 / 0.007 for EV, 0.0002 / 0.004 for D. Adopted for P, EV and D under the
+declared rule. What this does not test: the inputs are the run's cached inputs of the match, so the builder of section
+4 is not covered, and V_loss is not recomputed.
+
+Not implemented:
+- The input builder of section 4 for a raw match: scratch run folder, pre-seeded run-level files, the per-match
+  commands, and an injection point for the frozen step-3 context in `step3v6_diag.setup_all` / `step3v4.setup4` (which
+  today recompute ball physics, playability tables and scalers from every match), plus the step-4 state construction
+  (`move_players`, `features3`, `loss_feats`, `build_states`) and the C7 destination (`full_pred_c`) for one match.
+  The validation of the builder is the same tool fed with the builder's inputs instead of the run's.
+- V_loss recomputed in the held-out tool (its states come from step 4 `--stage v2`).
+
+Full-chain validation (long run, about 3.5 h on a laptop): a full run of this code into an empty folder writes the
+fold models and the bundle; then the held-out tool on every match, with the 11-19 run as the run reference:
+
+```
+OUTPUT_DIR="$HOME/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_mode2" OMP_NUM_THREADS=3 .venv/bin/python run_all.py
+for m in 1874553 1886347 1899585 1925299 1927964 1953632 1959846 1986691 1996435 1996436 2006229 2006363 \
+         2007448 2007721 2010085 2011166 2013725 2015213 2016236 2017461; do
+  OUTPUT_DIR="$HOME/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_mode2" .venv/bin/python tools/mode2_holdout.py \
+    --match $m --ref-run "$HOME/Desktop/z_repos/the-pass-you-didnt-make/outputs" \
+    --csv "$HOME/Desktop/z_repos/the-pass-you-didnt-make/football/outputs_mode2/mode2_holdout_$m.csv"
+done
+```
+
+The 11-19 run is older code, so its differences mix code changes with run-to-run noise; the seed-noise part of the
+reference does not depend on it.
