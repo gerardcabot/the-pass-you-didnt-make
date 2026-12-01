@@ -117,7 +117,7 @@ def test_the_star_settles_on_the_best_option_of_each_priority(tree):
         assert (end["star_x"], end["star_y"]) == (best["dest_x"], best["dest_y"])
         assert end["ev_cost"] == best["ev_cost"]
         assert end["caption"].endswith(f"→ pass to #{int(best['receiver_number'])}, EV cost {best['ev_cost']:.3f}")
-        assert end["caption"].startswith(f"priority: {A._label(pr)[0]} ")
+        assert end["caption"].startswith(f"{A._label(pr)[0]} → ")
         assert (seg.iloc[k * n:(k + 1) * n]["priority"] == A._label(pr)[0]).all()
 
 

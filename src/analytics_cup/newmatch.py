@@ -313,11 +313,12 @@ def evaluate_new_match(match_dir: str | Path, bundle: Bundle, *, workdir: str | 
                        priorities: str | Mapping[str, float] = "ev") -> pd.DataFrame:
     """Option table of every pass of a raw match folder (<id>_match.json, <id>_tracking_extrapolated.jsonl,
     <id>_dynamic_events.csv) with the run's model bundle: the columns of analytics_cup.evaluate (BASE_COLUMNS, the
-    dim_<name> columns, priority_score, is_best_priority, ev_cost) then ev_fold_sd, d_pass_fold_sd and n_folds. A match
-    of the bundle's run uses its own fold's models, any other match every fold model (mean of the fold tables, design
-    section 2). Out of scope (design section 6): no_good_option / no_good_option_kind and viable are missing (the
-    run-level references they need are not in the bundle), perception needs pose files (missing); the within-set
-    scales of the priorities are the bundle run's (the params.API_POOLED_WEIGHTS_FILE json).
+    dim_<name> columns, priority_score, is_best_priority, ev_cost, follows_priority, ev_cost_of_choice_vs_priority)
+    then ev_fold_sd, d_pass_fold_sd and n_folds. A match of the bundle's run uses its own fold's models, any other match
+    every fold model (mean of the fold tables, design section 2). Out of scope (design section 6): no_good_option /
+    no_good_option_kind and viable are missing (the run-level references they need are not in the bundle), perception
+    needs pose files (missing); the within-set scales of the priorities are the bundle run's (the
+    params.API_POOLED_WEIGHTS_FILE json).
     workdir: scratch folder (kept; its logs/ hold every command's output); default a temporary folder, removed."""
     from .dimensions import resolve_priorities
     if workdir is None:

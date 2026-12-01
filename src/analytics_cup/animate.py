@@ -6,8 +6,10 @@
 Part a, the real play: the tracking from `seconds_before` the decision (contact) frame, a pause on that frame, then
 `seconds_after` of play (the ball travelling to the real receiver). Part b, the coach view, inside the pause: every
 option with its P and EV, then a star on the best option under each priority with the caption
-"priority: <name> → pass to #N, EV cost X". Every number is read from the option tables of evaluate_pass (Mode 1) or
-of an evaluate_new_match table under each priority (Mode 2, newmatch.apply_priorities); nothing is recomputed here.
+"<name> → pass to #N, EV cost X" (names ANIM_PRIORITY_LABELS: "highest EV"; "normal player" = what an average
+passer would most likely do; "coach: progress" / "coach: free receiver" = the coach's idea, independent of the normal
+player). Every number is read from the option tables of evaluate_pass (Mode 1) or of an evaluate_new_match table under
+each priority (Mode 2, newmatch.apply_priorities); nothing is recomputed here.
 Durations, frame rate and layout are the ANIM_* params; the pitch, option arrows, rings and reception points are drawn
 by the plot_pass helpers. animation_plan returns the storyboard (one row per video frame) the video is rendered from.
 """
@@ -274,7 +276,7 @@ def _plan(src: _Source, before: float, after: float, fps: float, coach: bool) ->
             cost = float(b["ev_cost"])
             n = segment_frames(P.ANIM_PRIORITY_S.value, fps)
             add(n, "coach", "priority", still(dec),
-                f"priority: {label} → pass to #{num.get(int(b['receiver_id']), '?')}, EV cost {cost:.3f}",
+                f"{label} → pass to #{num.get(int(b['receiver_id']), '?')}, EV cost {cost:.3f}",
                 note, priority=label, receiver=int(b["receiver_id"]), number=num.get(int(b["receiver_id"])),
                 start=prev, end=to, move=move, ev_cost=cost)
             prev = to

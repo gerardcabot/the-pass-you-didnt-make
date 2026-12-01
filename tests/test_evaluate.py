@@ -127,7 +127,8 @@ def tree(tmp_path: Path) -> Tree:
 def test_one_row_per_teammate_with_the_documented_columns(tree):
     t = E.evaluate_pass(1, "8_1", outputs=tree.outputs, opendata=tree.opendata)
     assert list(t.columns) == E.BASE_COLUMNS + ["dim_ev", "dim_receiver_pressure", "dim_progression",
-                                                "priority_score", "is_best_priority", "ev_cost"]
+                                                "priority_score", "is_best_priority", "ev_cost", "follows_priority",
+                                                "ev_cost_of_choice_vs_priority"]
     assert len(t) == len(MATES) and t["receiver_id"].tolist() == list(MATES)
     assert t["passer_name"].unique().tolist() == ["P1"] and t["receiver_name"].tolist() == ["P2", "P3", "P4"]
     assert t["receiver_number"].tolist() == list(MATES)

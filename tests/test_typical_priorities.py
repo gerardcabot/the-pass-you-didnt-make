@@ -48,21 +48,141 @@ def test_typical_needs_no_file_of_the_pooled_weights(tree: Tree) -> None:
     assert t["is_best_priority"].sum() == 1
 
 
-def test_the_coach_presets_tilt_the_normal_passer_by_their_declared_weight(tree: Tree) -> None:
+def test_a_coach_preset_is_the_argmax_of_z_ev_plus_z_of_its_dimension(tree: Tree) -> None:
     run = every_option(tree)
-    s = {c: within_set_sd(run, f"dim_{c}") for c in ("receiver_pressure", "progression")}
-    for name, (base, extra) in P.API_DERIVED_PRESETS.value.items():
-        assert base == "typical"
-        assert dims.resolve_priorities(name) == {dims.log_pi_term(): 1.0, **extra}
-        (dim, w), = extra.items()
+    s = {c: within_set_sd(run, f"dim_{c}") for c in ("ev", "receiver_pressure", "progression")}
+    w = P.API_COACH_WEIGHT.value
+    assert w == 1.0
+    assert P.API_COACH_PRESETS.value == {"progress": {"progression": 1.0}, "free_receiver": {"receiver_pressure": -1.0}}
+    for name, extra in P.API_COACH_PRESETS.value.items():
+        (dim, direction), = extra.items()
+        weights = dims.resolve_priorities(name)
+        assert weights == {"ev": 1.0, dim: direction * w}
+        assert dims.log_pi_term() not in weights
         for m, e in KEYS_OF_PASSES:
             t = E.evaluate_pass(int(m), e, priorities=name, outputs=tree.outputs, opendata=tree.opendata)
             o = t["is_option"]
-            u = np.log(t["pi"].where(o)) + w * t[f"dim_{dim}"] / s[dim]
-            np.testing.assert_allclose(t.loc[o, "priority_score"], u[o], rtol=1e-12)
-            assert bool(t.loc[int(u.where(o).idxmax()), "is_best_priority"])
-    assert P.API_DERIVED_PRESETS.value["progress"][1] == {"progression": 1.0}
-    assert P.API_DERIVED_PRESETS.value["free_receiver"][1] == {"receiver_pressure": -1.0}
+            z = t["ev"] / s["ev"] + direction * w * t[f"dim_{dim}"] / s[dim]
+            np.testing.assert_allclose(t.loc[o, "priority_score"], (s["ev"] * z)[o], rtol=1e-12)
+            assert t["is_best_priority"].sum() == 1 and bool(t.loc[int(z.where(o).idxmax()), "is_best_priority"])
+
+
+def test_the_coach_presets_do_not_read_pi(tree: Tree) -> None:
+    before = {n: E.evaluate_pass(1, "8_3", priorities=n, outputs=tree.outputs) for n in P.API_COACH_PRESETS.value}
+    c = tree.outputs / "cache"
+    o = pd.read_parquet(c / f"{P.API_OPTION_FILE.value}.parquet")
+    o.loc[(o["match_id"] == 1) & (o["event_id"] == "8_3"), "pi"] = np.nan
+    o.to_parquet(c / f"{P.API_OPTION_FILE.value}.parquet")
+    ps = pd.read_parquet(c / f"{P.API_PASS_FILE.value}.parquet")
+    sel = (ps["match_id"] == 1) & (ps["event_id"] == "8_3")
+    ps.loc[sel, [c_ for c_ in ps.columns if c_.startswith(("EV_typical_", "D_"))]] = np.nan
+    ps.to_parquet(c / f"{P.API_PASS_FILE.value}.parquet")
+    for name, t0 in before.items():
+        t1 = E.evaluate_pass(1, "8_3", priorities=name, outputs=tree.outputs)
+        assert t1["pi"].isna().all()
+        cols = ["priority_score", "is_best_priority", "ev_cost", "follows_priority", "ev_cost_of_choice_vs_priority"]
+        pd.testing.assert_frame_equal(t1[cols], t0[cols])
+    assert not E.evaluate_pass(1, "8_3", priorities="typical", outputs=tree.outputs)["is_best_priority"].any()
+
+
+def test_the_normal_player_and_the_coach_are_different_presets() -> None:
+    typical = dims.resolve_priorities("typical")
+    assert typical == {dims.log_pi_term(): 1.0}
+    for name in P.API_COACH_PRESETS.value:
+        assert not set(typical) & set(dims.resolve_priorities(name))
+    assert not set(P.API_PRIORITY_PRESETS.value) & set(P.API_COACH_PRESETS.value)
+
+
+@pytest.mark.parametrize("priorities", ["ev", "typical", "progress", "free_receiver",
+                                        {"ev": 1.0, "receiver_pressure": -0.5, "progression": 0.5}])
+def test_follows_priority_and_the_ev_cost_of_the_choice_against_the_priority(tree: Tree, priorities) -> None:
+    for m, e in KEYS_OF_PASSES:
+        t = E.evaluate_pass(int(m), e, priorities=priorities, outputs=tree.outputs, opendata=tree.opendata)
+        best, chosen = t[t["is_best_priority"]].iloc[0], t[t["chosen"]].iloc[0]
+        assert t["follows_priority"].nunique() == 1 and t["ev_cost_of_choice_vs_priority"].nunique() == 1
+        assert bool(t["follows_priority"].iloc[0]) == (int(best["receiver_id"]) == int(chosen["receiver_id"]))
+        np.testing.assert_allclose(t["ev_cost_of_choice_vs_priority"], best["ev"] - chosen["ev"], rtol=0, atol=0)
+        np.testing.assert_allclose(t["ev_cost"], t.loc[t["is_best_ev"], "ev"].iloc[0] - best["ev"], rtol=0, atol=0)
+
+
+def test_a_pass_without_a_best_option_has_no_compliance_value(tree: Tree) -> None:
+    c = tree.outputs / "cache"
+    o = pd.read_parquet(c / f"{P.API_OPTION_FILE.value}.parquet")
+    o.loc[(o["match_id"] == 1) & (o["event_id"] == "8_3"), "pi"] = np.nan
+    o.to_parquet(c / f"{P.API_OPTION_FILE.value}.parquet")
+    ps = pd.read_parquet(c / f"{P.API_PASS_FILE.value}.parquet")
+    sel = (ps["match_id"] == 1) & (ps["event_id"] == "8_3")
+    ps.loc[sel, [c_ for c_ in ps.columns if c_.startswith(("EV_typical_", "D_"))]] = np.nan
+    ps.to_parquet(c / f"{P.API_PASS_FILE.value}.parquet")
+    t = E.evaluate_pass(1, "8_3", priorities="typical", outputs=tree.outputs)
+    assert t["follows_priority"].isna().all() and t["ev_cost_of_choice_vs_priority"].isna().all()
+    assert dims.priority_compliance(t, by=()).empty
+
+
+def toy_table() -> pd.DataFrame:
+    rows = []
+    passes = [(1, "a", 7, 10, True, 0.00, 0.00), (1, "b", 7, 10, False, 0.02, 0.01),
+              (2, "a", 7, 10, True, 0.01, -0.01), (2, "b", 7, 10, True, 0.03, 0.00),
+              (3, "a", 7, 10, False, 0.00, 0.04), (3, "b", 8, 10, False, 0.05, 0.02),
+              (4, "a", 9, 20, True, 0.01, 0.00)]
+    for m, e, passer, team, follows, cost, gap in passes:
+        for receiver in (1, 2, 3):
+            rows.append(dict(match_id=m, event_id=e, passer_id=passer, team_id=team, receiver_id=receiver,
+                             follows_priority=follows, ev_cost=cost, ev_cost_of_choice_vs_priority=gap))
+    t = pd.DataFrame(rows)
+    t["follows_priority"] = t["follows_priority"].astype("boolean")
+    return t
+
+
+def test_priority_compliance_counts_passes_and_averages_per_group() -> None:
+    t = toy_table()
+    by_passer = dims.priority_compliance(t, by=("passer_id",)).set_index("passer_id")
+    assert list(by_passer.columns) == dims.COMPLIANCE_COLUMNS
+    assert by_passer["n_passes"].to_dict() == {7: 5, 8: 1, 9: 1}
+    assert by_passer["n_matches"].to_dict() == {7: 3, 8: 1, 9: 1}
+    means = ["share_follows", "mean_ev_cost", "mean_ev_cost_of_choice_vs_priority"]
+    np.testing.assert_allclose(by_passer.loc[7, means], [3 / 5, 0.06 / 5, 0.04 / 5], rtol=0, atol=1e-15)
+    by_team = dims.priority_compliance(t, by=("team_id",)).set_index("team_id")
+    assert by_team["n_passes"].to_dict() == {10: 6, 20: 1}
+    np.testing.assert_allclose(by_team.loc[10, "share_follows"], 3 / 6, rtol=0, atol=1e-15)
+    whole = dims.priority_compliance(t, by=())
+    assert len(whole) == 1 and whole["n_passes"].iloc[0] == 7 and whole["n_matches"].iloc[0] == 4
+    np.testing.assert_allclose(whole["share_follows"].iloc[0], 4 / 7, rtol=0, atol=1e-15)
+
+
+def test_priority_compliance_interval_resamples_matches() -> None:
+    t = toy_table()
+    r = dims.priority_compliance(t, by=("passer_id",)).set_index("passer_id")
+    assert (r["boot_b"] == P.STEP5_BOOT_B.value).all() and (r["ci_level"] == P.STEP5_CI_LEVEL.value).all()
+    for c in ("share_follows", "mean_ev_cost", "mean_ev_cost_of_choice_vs_priority"):
+        assert r.loc[[8, 9], [f"{c}_lo", f"{c}_hi"]].isna().all().all()
+        assert r.loc[7, f"{c}_lo"] <= r.loc[7, c] <= r.loc[7, f"{c}_hi"]
+    match_shares = [1 / 2, 2 / 2, 0 / 1]
+    assert min(match_shares) <= r.loc[7, "share_follows_lo"] < r.loc[7, "share_follows_hi"] <= max(match_shares)
+    pd.testing.assert_frame_equal(dims.priority_compliance(t, by=("passer_id",)),
+                                  dims.priority_compliance(t, by=("passer_id",)))
+    same = t.assign(follows_priority=pd.array([True] * len(t), dtype="boolean"))
+    s = dims.priority_compliance(same, by=())
+    assert s[["share_follows", "share_follows_lo", "share_follows_hi"]].iloc[0].tolist() == [1.0, 1.0, 1.0]
+
+
+def test_priority_compliance_needs_pass_level_groups_and_the_priority_columns() -> None:
+    t = toy_table()
+    with pytest.raises(ValueError, match="pass level"):
+        dims.priority_compliance(t, by=("receiver_id",))
+    with pytest.raises(ValueError, match="follows_priority"):
+        dims.priority_compliance(t.drop(columns="follows_priority"))
+
+
+def test_priority_compliance_on_an_api_table(tree: Tree) -> None:
+    t = pd.concat([E.evaluate_pass(int(m), e, priorities="progress", outputs=tree.outputs, opendata=tree.opendata)
+                   for m, e in KEYS_OF_PASSES])
+    r = dims.priority_compliance(t, by=("passer_id",))
+    passes = t.drop_duplicates(["match_id", "event_id"])
+    assert r["n_passes"].iloc[0] == len(KEYS_OF_PASSES) and r["n_matches"].iloc[0] == 2
+    np.testing.assert_allclose(r["share_follows"].iloc[0], passes["follows_priority"].astype(float).mean())
+    np.testing.assert_allclose(r["mean_ev_cost_of_choice_vs_priority"].iloc[0],
+                               passes["ev_cost_of_choice_vs_priority"].mean())
 
 
 def test_a_larger_weight_moves_the_best_option_towards_its_dimension(tree: Tree) -> None:

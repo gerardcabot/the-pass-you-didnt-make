@@ -7,9 +7,9 @@
 One row per teammate of the passer (the ten pass options), with the pass-level values repeated on each row. Columns:
 PASS_COLUMNS, OPTION_COLUMNS (see their docstrings below), then dim_<name> for every dimension that has values
 (analytics_cup.dimensions: ev is the only VALUE dimension; receiver_pressure and progression are PREFERENCE profile
-columns), priority_score, is_best_priority and ev_cost (the priorities: analytics_cup.dimensions,
-params.API_PRIORITY_PRESETS and params.API_PRIORITY_SCALE). Coordinates are metres in the attacking frame (the passer's team attacks towards +x, origin
-at the centre spot).
+columns), priority_score, is_best_priority, ev_cost, follows_priority and ev_cost_of_choice_vs_priority (the
+priorities: analytics_cup.dimensions, params.API_PRIORITY_PRESETS, API_COACH_PRESETS and API_PRIORITY_SCALE).
+Coordinates are metres in the attacking frame (the passer's team attacks towards +x, origin at the centre spot).
 
 Mode 1, precomputed (implemented): reads the cached outputs of the frozen chain (<outputs>/cache, written by
 run_all.py; `outputs` defaults to OUTPUT_DIR of .env), so it is fast and fits nothing. It covers the 15 572 open-play
@@ -85,12 +85,14 @@ def evaluate_pass(match_id: int, event_id: str | None = None, *, frame: int | No
                   opendata: str | Path | None = None) -> pd.DataFrame:
     """Option table of one pass, given its dynamic-event id or a tracking frame inside its player possession.
 
-    priorities: a preset name of params.API_PRIORITY_PRESETS ('ev', 'typical' = the pass the normal passer would most
-    likely make, argmax pi') / API_DERIVED_PRESETS ('progress', 'free_receiver': the normal passer with extra weight on
-    one dimension) or {dimension: weight}, weights per within-set SD of each dimension (params.API_PRIORITY_SCALE), plus
-    optionally the term 'log_pi' (params.API_LOG_PI_TERM); adds priority_score (EPV, or nats with log_pi),
-    is_best_priority (the best option under these priorities) and ev_cost (EV of the best option by EV minus EV of that
-    option)."""
+    priorities: a preset name of params.API_PRIORITY_PRESETS ('ev'; 'typical' = the normal player, the pass an
+    average passer would most likely make, argmax pi') / API_COACH_PRESETS ('progress', 'free_receiver': the coach's
+    idea, argmax of z_ev + API_COACH_WEIGHT z_d, independent of pi') or {dimension: weight}, weights per within-set SD
+    of each dimension (params.API_PRIORITY_SCALE), plus optionally the term 'log_pi' (params.API_LOG_PI_TERM); adds
+    priority_score (EPV, or nats with log_pi), is_best_priority (the best option under these priorities), ev_cost (EV
+    of the best option by EV minus EV of that option), follows_priority (the chosen option is that option) and
+    ev_cost_of_choice_vs_priority (EV of that option minus EV of the chosen one); dimensions.priority_compliance
+    summarises the last three per player or team."""
     cache = _cache_dir(outputs)
     t = _match_table(cache, int(match_id))
     eid = _select_event(t, match_id, event_id, frame)

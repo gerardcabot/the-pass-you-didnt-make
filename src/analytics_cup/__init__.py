@@ -9,7 +9,8 @@ _EXPORTS = {"evaluate_pass": "evaluate", "evaluate_possession": "evaluate", "plo
             "animate_pass": "animate", "animation_plan": "animate",
             "BASE_COLUMNS": "evaluate", "PASS_COLUMNS": "evaluate", "OPTION_COLUMNS": "evaluate",
             "DIMENSIONS": "dimensions", "Dimension": "dimensions",
-            "register_dimension": "dimensions", "dimension_table": "dimensions"}
+            "register_dimension": "dimensions", "dimension_table": "dimensions",
+            "priority_compliance": "dimensions"}
 __all__ = list(_EXPORTS)
 
 

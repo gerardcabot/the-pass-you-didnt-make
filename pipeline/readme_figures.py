@@ -22,8 +22,9 @@ Stages
            passes whose best by EV or a preset's best lies in the weak zone of P (README_FIG1_WEAK_LENGTH_M,
            README_FIG1_WEAK_DEF_DIST_M), excluded before ranking.
            -> outputs/figures/fig1_case_selection.csv (top README_FIG1_N_CANDIDATES), fig1_case_choice.csv
-  presets: per priority preset, over every pass of the run: share whose best differs from the best by EV, share whose
-           best is the chosen option, mean ev_cost -> outputs/priority_presets_summary.csv
+  presets: per priority preset (ev, typical = the normal player, the coach presets), over every pass of the run: share
+           whose best differs from the best by EV, mean ev_cost, mean progression of its best, share of passes that
+           follow it (chosen = its best) with match-bootstrap CIs -> outputs/priority_presets_summary.csv
   fig1   : still frame at the decision frame (PNG) + short GIF of the FIGURE_1 case of fig1_case_choice.csv (or of
            rank --rank of the v2 table, for the owner's review) -> outputs/figures/fig1_case.png/.gif. Display rule v4
            (docs/notes/fig1_selection_rule.md): every option with P and EV (turn time), ◆ chosen, ★ best by EV, the
@@ -46,8 +47,8 @@ import step5_animate as A
 from analytics_cup import evaluate as E
 from analytics_cup import evaluate_pass
 from analytics_cup import params as P
-from analytics_cup.dimensions import (add_dimension_columns, add_priority_columns, needs_scales, resolve_priorities,
-                                      weighted_dimensions)
+from analytics_cup.dimensions import (add_dimension_columns, add_priority_columns, needs_scales, priority_compliance,
+                                      resolve_priorities, weighted_dimensions)
 from analytics_cup.labels import place_labels
 from analytics_cup.tracking import tracking_arrays
 
@@ -212,24 +213,28 @@ def preset_bests(cache: Path = CACHE) -> pd.DataFrame:
 
 
 def presets_summary(t: pd.DataFrame, cache: Path = CACHE) -> pd.DataFrame:
-    """Per preset of API_PRIORITY_PRESETS / API_DERIVED_PRESETS, over the passes where it has a best option: how often
-    that best differs from the best by EV and is the chosen option, and its ev_cost."""
-    names = list(P.API_PRIORITY_PRESETS.value) + list(P.API_DERIVED_PRESETS.value)
-    best_ev = t.loc[t["is_option"] & t["is_best_ev"], KEYS + ["receiver_id"]].rename(columns={"receiver_id": "best_ev"})
-    chosen = t.loc[t["chosen"], KEYS + ["receiver_id"]].rename(columns={"receiver_id": "chosen_id"})
+    """Per preset of API_PRIORITY_PRESETS (ev, typical = the normal player) and API_COACH_PRESETS (the coach's idea),
+    over the passes where it has a best option: how often that best differs from the best by EV, its ev_cost, the
+    progression of its best option (mean, m) and how often the chosen option is that best (share_follows), with the
+    match-bootstrap intervals of priority_compliance over the whole run."""
+    names = list(P.API_PRIORITY_PRESETS.value) + list(P.API_COACH_PRESETS.value)
+    idea = {"ev": "value", "typical": "normal player"} | {n: "coach" for n in P.API_COACH_PRESETS.value}
     n_all = len(t[KEYS].drop_duplicates())
     rows = []
     for name in names:
         tp = with_priorities(t, name, cache)
-        b = tp.loc[tp["is_option"] & tp["is_best_priority"], KEYS + ["receiver_id", "ev_cost"]]
-        b = b.merge(best_ev, on=KEYS, validate="one_to_one").merge(chosen, on=KEYS, validate="one_to_one")
+        b = tp[tp["is_option"] & tp["is_best_priority"]]
+        best_ev = tp.loc[tp["is_option"] & tp["is_best_ev"], KEYS + ["receiver_id"]]
+        b = b.merge(best_ev.rename(columns={"receiver_id": "best_ev"}), on=KEYS, validate="one_to_one")
         changed = b["receiver_id"] != b["best_ev"]
-        rows.append(dict(preset=name, weights=str(resolve_priorities(name)), n_passes_run=n_all, n_passes=len(b),
-                         n_best_differs_from_ev=int(changed.sum()), share_best_differs_from_ev=float(changed.mean()),
-                         share_best_is_chosen=float((b["receiver_id"] == b["chosen_id"]).mean()),
-                         mean_ev_cost=float(b["ev_cost"].mean()),
+        c = priority_compliance(tp, by=()).iloc[0]
+        rows.append(dict(preset=name, idea=idea[name], weights=str(resolve_priorities(name)), n_passes_run=n_all,
+                         n_passes=len(b), n_best_differs_from_ev=int(changed.sum()),
+                         share_best_differs_from_ev=float(changed.mean()),
                          median_ev_cost_when_differs=float(b.loc[changed, "ev_cost"].median()) if changed.any()
-                         else 0.0))
+                         else 0.0, mean_progression_best_m=float(b["dim_progression"].mean()),
+                         **c.drop(["n_passes", "boot_b", "ci_level"]).to_dict(), boot_b=int(c["boot_b"]),
+                         ci_level=float(c["ci_level"])))
     return pd.DataFrame(rows)
 
 

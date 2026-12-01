@@ -17,11 +17,13 @@ option set of sum_d w_d z_d, z_d = dim_d / s_d, s_d = pooled within-option-set S
 run. priority_score = s_ev sum_d w_d z_d, so it is in EPV and equals ev under the default priorities {"ev": 1}.
 A weight may also fall on the reserved term log_pi (params.API_LOG_PI_TERM): log pi', the typical-player choice
 probability D uses, unscaled. Such priorities are a choice model, utility = w log pi' + sum_d w_d z_d (priority_score in
-nats), whose best option is the mode of the normal passer's choice tilted by exp(sum_d w_d z_d). The preset "typical"
-= {log_pi: 1}: the pass the normal passer would most likely make. The coach presets "progress" and "free_receiver"
-(params.API_DERIVED_PRESETS) add a declared weight on one dimension to it.
+nats). Two ideas are kept apart (owner's decision 01-12-2026). The NORMAL PLAYER, preset "typical" = {log_pi: 1}, is
+descriptive: the pass an average passer would most likely make. The COACH'S IDEA, presets "progress" and
+"free_receiver" (params.API_COACH_PRESETS, API_COACH_WEIGHT), is the coach's own objective, independent of pi': best
+option = argmax of z_ev + w z_d. Whether a pass executes the coach's idea is follows_priority (the chosen option is the
+best under the priorities), and priority_compliance summarises it per player or team with match-bootstrap intervals.
 """
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args
 
@@ -109,28 +111,27 @@ def log_pi_term() -> str:
     return P.API_LOG_PI_TERM.value
 
 
-def derived_preset(name: str) -> dict[str, float]:
-    """Weights of a preset derived from another (params.API_DERIVED_PRESETS): the base preset's weights plus the declared
-    ones."""
-    base, offsets = P.API_DERIVED_PRESETS.value[name]
-    weights = dict(resolve_priorities(base))
-    for k, v in offsets.items():
-        weights[k] = weights.get(k, 0.0) + float(v)
+def coach_preset(name: str) -> dict[str, float]:
+    """Weights of a coach preset (params.API_COACH_PRESETS): ev 1 plus the emphasised dimension at direction *
+    params.API_COACH_WEIGHT; no log pi' term."""
+    weights = {value_dimension(): 1.0}
+    for k, direction in P.API_COACH_PRESETS.value[name].items():
+        weights[k] = weights.get(k, 0.0) + float(direction) * float(P.API_COACH_WEIGHT.value)
     return weights
 
 
 def resolve_priorities(priorities: str | Mapping[str, float]) -> dict[str, float]:
     """Weights per dimension (and on the term log_pi) from a preset name (params.API_PRIORITY_PRESETS,
-    params.API_DERIVED_PRESETS) or a mapping; zero weights are dropped."""
+    params.API_COACH_PRESETS) or a mapping; zero weights are dropped."""
     presets = P.API_PRIORITY_PRESETS.value
-    derived = P.API_DERIVED_PRESETS.value
+    coach = P.API_COACH_PRESETS.value
     if isinstance(priorities, str):
-        if priorities in derived:
-            priorities = derived_preset(priorities)
+        if priorities in coach:
+            priorities = coach_preset(priorities)
         elif priorities in presets:
             priorities = presets[priorities]
         else:
-            raise ValueError(f"unknown priority preset {priorities!r}; presets: {sorted(set(presets) | set(derived))}")
+            raise ValueError(f"unknown priority preset {priorities!r}; presets: {sorted(set(presets) | set(coach))}")
     w = {str(k): float(v) for k, v in priorities.items() if float(v) != 0.0}
     if not w:
         raise ValueError("priorities need at least one dimension with a non-zero weight")
@@ -199,9 +200,11 @@ def add_priority_columns(table: pd.DataFrame, weights: Mapping[str, float],
                          scales: Mapping[str, float] | None = None) -> pd.DataFrame:
     """priority_score = s_ev sum_d w_d dim_d / s_d (EPV), or with the term log_pi w log pi' + sum_d w_d dim_d / s_d
     (nats); scales = s_d from dimension_scales, needed when needs_scales(weights). is_best_priority = the option of the
-    pass's option set with the highest finite score (ties: the first in table order) and ev_cost = ev of the best option
-    by ev minus ev of the best option under the priorities (pass level, >= 0; 0 under the default priorities; NaN when
-    no option has a finite score, e.g. a pass without pi')."""
+    pass's option set with the highest finite score (ties: the first in table order). Pass level, NaN / missing when no
+    option has a finite score (e.g. a pass without pi'): ev_cost = ev of the best option by ev minus ev of the best
+    option under the priorities (>= 0; 0 under the default priorities); follows_priority = the chosen option is the best
+    under the priorities (the pass executes the priority); ev_cost_of_choice_vs_priority = ev of the best option under
+    the priorities minus ev of the chosen option (negative when the choice has more EV than the priority's best)."""
     if needs_scales(weights) and scales is None:
         raise ValueError("these priorities need the within-set scales of the run")
     out = table.copy()
@@ -214,8 +217,70 @@ def add_priority_columns(table: pd.DataFrame, weights: Mapping[str, float],
     keys = [out[k] for k in PASS_KEYS]
     best_ev = out["ev"].where(out["is_best_ev"]).groupby(keys, sort=False).transform("max")
     best_pr = out["ev"].where(out["is_best_priority"]).groupby(keys, sort=False).transform("max")
+    chosen_ev = out["ev"].where(out["chosen"].astype(bool)).groupby(keys, sort=False).transform("max")
     out["ev_cost"] = best_ev - best_pr
+    hit = (out["chosen"].astype(bool) & out["is_best_priority"]).groupby(keys, sort=False).transform("any")
+    has_best = out["is_best_priority"].groupby(keys, sort=False).transform("any")
+    has_chosen = out["chosen"].astype(bool).groupby(keys, sort=False).transform("any")
+    out["follows_priority"] = pd.array(hit.where(has_best & has_chosen), dtype="boolean")
+    out["ev_cost_of_choice_vs_priority"] = best_pr - chosen_ev
     return out
+
+
+COMPLIANCE_COLUMNS = ["n_passes", "n_matches", "share_follows", "share_follows_lo", "share_follows_hi", "mean_ev_cost",
+                      "mean_ev_cost_lo", "mean_ev_cost_hi", "mean_ev_cost_of_choice_vs_priority",
+                      "mean_ev_cost_of_choice_vs_priority_lo", "mean_ev_cost_of_choice_vs_priority_hi", "boot_b",
+                      "ci_level"]
+"""priority_compliance columns after the `by` columns: n_passes = passes with a best option under the priorities;
+n_matches = matches they come from; share_follows = share of those passes whose chosen option is the priority's best
+(follows_priority); mean_ev_cost = mean ev_cost (EV the priority's best gives up against the best by EV);
+mean_ev_cost_of_choice_vs_priority = mean EV of the priority's best minus EV of the chosen option; _lo / _hi = the
+match-bootstrap percentile interval (params.STEP5_BOOT_B replicates at params.STEP5_CI_LEVEL, seed params.STEP5_SEED;
+missing for a group from one match, where resampling matches has no spread to show); boot_b, ci_level = B and level."""
+
+
+def priority_compliance(table: pd.DataFrame, by: Sequence[str] = ("passer_id",)) -> pd.DataFrame:
+    """Whether the passes of an option table (evaluate_pass / evaluate_possession / evaluate_new_match under one
+    priority) execute that priority, per group of `by` (pass-level columns, e.g. ("passer_id",), ("team_id",); () = one
+    row for the whole table): one row per group with COMPLIANCE_COLUMNS. Means are over passes (each pass weighs one);
+    the interval resamples the group's matches with replacement."""
+    by = list(by)
+    need = PASS_KEYS + ["follows_priority", "ev_cost", "ev_cost_of_choice_vs_priority"] + by
+    missing = [c for c in need if c not in table.columns]
+    if missing:
+        raise ValueError(f"priority_compliance needs the columns {missing}: pass a table of evaluate_* with priorities")
+    if by and (table.groupby(PASS_KEYS, sort=False)[by].nunique(dropna=False) > 1).any().any():
+        raise ValueError(f"by columns {by} must be pass level (one value per pass), e.g. passer_id or team_id")
+    passes = table.drop_duplicates(PASS_KEYS)
+    passes = passes[passes["follows_priority"].notna()]
+    values = np.column_stack([passes["follows_priority"].astype(float).to_numpy(), passes["ev_cost"].to_numpy(float),
+                              passes["ev_cost_of_choice_vs_priority"].to_numpy(float)])
+    b, level = int(P.STEP5_BOOT_B.value), float(P.STEP5_CI_LEVEL.value)
+    rng = np.random.default_rng(int(P.STEP5_SEED.value))
+    tail = 100.0 * (1.0 - level) / 2.0
+    groups = passes.groupby(by, sort=True, dropna=False).indices if by else {(): np.arange(len(passes))}
+    rows = []
+    for key, idx in groups.items():
+        if not len(idx):
+            continue
+        matches, which = np.unique(passes["match_id"].to_numpy()[idx], return_inverse=True)
+        per_match = np.zeros((len(matches), values.shape[1]))
+        np.add.at(per_match, which, values[idx])
+        counts = np.bincount(which, minlength=len(matches)).astype(float)
+        estimate = values[idx].mean(0)
+        if len(matches) > 1:
+            draws = rng.multinomial(len(matches), np.full(len(matches), 1.0 / len(matches)), size=b).astype(float)
+            boot = (draws @ per_match) / (draws @ counts)[:, None]
+            lo, hi = np.percentile(boot, [tail, 100.0 - tail], axis=0)
+        else:
+            lo = hi = np.full(values.shape[1], np.nan)
+        key = key if isinstance(key, tuple) else (key,)
+        rows.append(dict(zip(by, key)) | dict(
+            n_passes=len(idx), n_matches=len(matches), share_follows=estimate[0], share_follows_lo=lo[0],
+            share_follows_hi=hi[0], mean_ev_cost=estimate[1], mean_ev_cost_lo=lo[1], mean_ev_cost_hi=hi[1],
+            mean_ev_cost_of_choice_vs_priority=estimate[2], mean_ev_cost_of_choice_vs_priority_lo=lo[2],
+            mean_ev_cost_of_choice_vs_priority_hi=hi[2], boot_b=b, ci_level=level))
+    return pd.DataFrame(rows, columns=by + COMPLIANCE_COLUMNS)
 
 
 def is_group_max(table: pd.DataFrame, col: str) -> pd.Series:
