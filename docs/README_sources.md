@@ -69,14 +69,30 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     18 with p < 0.05, 0.05 x 100 = 5 expected under the global null; Benjamini-Hochberg at q = 0.05: 0 (smallest
     p 0.0013); Bonferroni: 0
   bootstrap coverage 0.50-0.88, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
-  typical priorities (pooled clogit, w_ev = 1) . outputs/typical_priorities.csv (pipeline/typical_priorities.py)
-    best pass changes in 30 %: columns n_best_changes / share_best_changes, 4 633 / 15 572 = 0.298 (in sample: the
-    weights are fitted on the same passes)
+  coach priorities (README Method 5) .............. outputs/priority_presets_summary.csv (pipeline/readme_figures.py
+    --stage presets, final run tpydm_run_final2; presets params.API_PRIORITY_PRESETS / API_DERIVED_PRESETS, 01-12-2026):
+    typical = {log_pi: 1} = argmax pi' (the pi column D uses); best differs from the best by EV in 13 639 / 15 572 =
+    0.876 -> "88 %"; mean ev_cost 0.0107 -> "0.011" (over every pass, 0 where they agree); typical best = chosen
+    option 0.5045 -> "50 %"; ev best = chosen 0.1535 -> "15 %". progress = log pi' + 1 z(progression), free_receiver =
+    log pi' - 1 z(receiver_pressure): differ from the best by EV in 0.819 / 0.891
+  pooled choice weights (no longer a preset) ...... outputs/typical_priorities.csv (pipeline/typical_priorities.py;
+    beyond log pi'; not cited in the README since 01-12-2026, kept for the within-set scales API Mode 2 reads)
   per-team weights ................................. outputs/team_weights_spread.csv (copy of the private study
     football/team_weights_sim_2026-11-29/v2/results_real_spread.csv; gate in its GATE.md section 8, not in the repo):
     team spread beyond match level perm_p D2 (progression) 0.002, EV 0.12, D1a (receiver pressure) 0.33;
     out-of-match LOMO perm p D2 0.002. D2 failed only rule 2 (coverage of the reported estimator inside its Monte
-    Carlo CI), so no dimension gets per-team weights; progression reported as exploratory
+    Carlo CI), so no dimension gets per-team weights; progression reported as exploratory (not in the README since
+    01-12-2026, cut for length)
+  P vs xPass per pass, log-loss / Brier ............. outputs/xpass_check_summary.csv (tools/fig1_weak_zone.py --out, copied
+    from the private football/model_checks_2026-12-01/results c_scores.csv after reproducing its point values from
+    analysis_table.parquet; 14 730 passes, 2 000 match-bootstrap replicates): delta_logloss -0.00028 [-0.00423;
+    0.00388] -> "-0.0003 [-0.0042; 0.0039]"; delta_brier -0.00105 [-0.00241; 0.00031] -> "-0.0011 [-0.0024; 0.0003]"
+  P above xPass, top 5 % ............................ outputs/xpass_check_summary.csv row top_ventile_ours_above_xpass
+    (Delta = P - xPass >= its 95th percentile 0.164, c_amend_delta_ventiles ventile 20, an exploratory amendment of
+    those checks): n 737, observed 0.677 [0.650; 0.704], ours 0.807, xPass 0.547; median length 10.4 m vs 14.3 m,
+    nearest defender 4.3 m vs 6.9 m, lofted 47 % vs 21 % (rows top_ventile_median_*, top_ventile_share_lofted).
+    The narrower window around the old Figure 1 option (Delta 0.23-0.33, n 268: 0.672 / 0.801 / 0.534) is the
+    delta_window row
   tracking lag: D correlates 0.992 at 0.4 s ........ outputs/step3v9_leak_summary.csv (pipeline/step3v9_leak.py; lag4,
     all: corr_D 0.9919, 1 738 passes of the 2 pose matches; player states taken 4 frames before the contact and
     extrapolated at constant velocity to it; only P is recomputed, pi and P_exec held fixed)

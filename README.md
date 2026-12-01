@@ -19,13 +19,14 @@ commit `4340d27`): broadcast tracking (10 fps, off-screen players extrapolated),
 matches, plus body pose for 2 of them
 ([SkillCorner/opendata-bodypose](https://huggingface.co/datasets/SkillCorner/opendata-bodypose), revision `a62e1ec`).
 Without set pieces, offside targets and restarts: 15 572 open-play passes. SkillCorner's xPass and EPV (expected
-possession value) are inputs and benchmarks, not outputs.
+possession value) are inputs and benchmarks.
 
 ## Method
 
 **1. Physical P(success).** Ball-flight and player-arrival simulation per option, with learned, calibrated factors.
-Out-of-match AUC 0.905 on the 14 730 passes SkillCorner's xPass scores, equal to xPass; 0.901 on all passes.
-The passer's turn time (pose in 2 matches, movement-based in 18) delays options that need him to turn: out-of-match fit unchanged (Δ log-loss
+Out-of-match AUC 0.905 on the 14 730 passes SkillCorner's xPass scores, equal to xPass, with per-pass log-loss and
+Brier indistinguishable from it (Δ −0.0003 [−0.0042; 0.0039], −0.0011 [−0.0024; 0.0003]); 0.901 on all passes.
+The passer's turn time delays options that need him to turn: out-of-match fit unchanged (Δ log-loss
 −0.0007 [−0.0018; 0.0006]), best option changed in 9.2 % of passes.
 
 **2. State value V(s).** Value of game state s, distilled from SkillCorner's EPV and queried in hypothetical
@@ -38,14 +39,12 @@ of execution.
 **4. Decision score.** D = EV of the chosen option minus the average EV a typical player would get in the same
 situation (options weighted by a learned choice model, out of fold). D credits risk (in the synthetic battery it
 tracks risk appetite: bias 0.59 [0.38; 0.98], placebo 0.16); whether outcomes support that premium is undetermined.
-Also a **risk-neutral score** (the same against equally likely passes; player-level Spearman with D 0.98) and
-**risk taking**.
+Also a **risk-neutral score** (against equally likely passes; Spearman with D 0.98) and **risk taking**.
 
-**5. Team priorities.** A coach weights each option's profile (progression, receiver pressure) and gets
-the best pass under those priorities and its EV cost. Typical weights from all teams
-(`outputs/typical_priorities.csv`) change the best pass in 30 % of passes (in sample). Progression weights differ
-between teams (spread and out-of-match tests pass) but failed the pre-registered interval-coverage condition:
-exploratory; EV and receiver pressure show no team spread.
+**5. Coach priorities.** *Typical* is the pass a normal player would most likely make (the choice model behind
+D). It differs from the best by EV in 88 % of passes (mean EV cost 0.011) and is the pass played in 50 % (best by EV:
+15 %). *Progress* and *free receiver* add +1 SD of progression or −1 SD of receiver pressure, with EV costs
+(`outputs/priority_presets_summary.csv`).
 
 ## Related work
 
@@ -55,16 +54,14 @@ D is from Bajons & Harringer (2026); un-xPass (2023) compared with typical passe
 ## Validation
 
 Decision is separated from **execution** (outcome minus the chosen option's EV) and **support** (options teammates offered). Tests were
-pre-registered; amendments in `outputs/step5_gate.md`. Chosen after results: turn time, D over
-the risk-neutral score as headline, receiver pressure in the choice model, the ball inside the pitch
-for a ball-track fault.
-- **Synthetic battery** (agents with known skill and risk taste): turn time leaves D's risk bias unchanged (paired
-  difference −0.010 [−0.079; 0.044]).
+pre-registered; amendments in `outputs/step5_gate.md`. Chosen after results: turn time, D as headline, receiver
+pressure in the choice model, the ball-fault rule.
+- **Synthetic battery** (agents with known skill and risk taste): turn time leaves D's risk bias unchanged
+  (−0.010 [−0.079; 0.044]).
 - **Reliability**: split-half by period 0.55 [0.45; 0.70] (111 passers), indistinguishable from D
-  without turn time (difference −0.03 [−0.07; 0.00]).
+  without turn time (−0.03 [−0.07; 0.00]).
 - **Blind review** of 24 animations where D and the risk-neutral score disagreed: the author preferred the latter in
-  11, D in 6 (sign test p = 0.166). Power 0.23; the material mixed decision with execution: "not confirmed",
-  not "no difference".
+  11, D in 6 (sign test p = 0.166). Power 0.23: not confirmed, not refuted.
 
 ## Player profiles
 
@@ -72,8 +69,7 @@ for a ball-track fault.
 
 *Figure 2. F. De Vries and S. Souprayen (two teams' most-passing eligible players). Dot = estimate, bar = 95 % interval, grey = all passers, dotted = population median.*
 
-Every value has a 95 % interval over matches (cluster-robust t; a match bootstrap covered 50–88 % in
-simulation) and a rank interval. Profiled: 100 passers with 2+ matches and 21+ passes per half. In
+Every value has a 95 % interval over matches (cluster-robust t) and a rank interval. Profiled: 100 passers with 2+ matches and 21+ passes per half. In
 20 matches 18 of 100 intervals exclude the population mean (about 5 expected by chance);
 none survives Benjamini–Hochberg; the median rank interval spans 76 % of the table.
 
@@ -87,12 +83,13 @@ none survives Benjamini–Hochberg; the median rank interval spans 76 % of the t
   execution has none (reliability fails); shown, not ranked.
 - **Perception, 2 matches.** The chosen option was in the passer's ±60° head-pose view in 93.9 % of 1 433
   passes, others in 72.4 %: proof of concept.
-- **Tracking.** Off-screen extrapolation has unknown accuracy (no sensitivity run); positions are smoothed
+- **Tracking.** Off-screen extrapolation has unknown accuracy; positions are smoothed
   non-causally; with player states taken 0.4 s earlier, D correlates 0.992 with the headline (2 pose matches).
-- **Ball-track faults.** 139 passes (0.89 %) have a ball path turning with no player within 5 m: flagged, not
-  filtered; excluding them changes nothing.
+- **Ball-track faults.** 139 passes (0.89 %) have a ball path turning with no player within 5 m; excluding them
+  changes nothing.
 - **Pressed receivers.** V over-values passes to pressed receivers (−0.005 [−0.008; −0.003]);
-  accepted.
+  accepted. Where our P exceeds xPass most (top 5 %: short passes to pressed receivers, often lofted), real
+  completion lies between them (0.68; ours 0.81, xPass 0.55; n = 737).
 
 ## Reproduce
 
