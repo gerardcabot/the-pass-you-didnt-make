@@ -88,8 +88,8 @@ none survives Benjamini–Hochberg; the median rank interval spans 76 % of the t
 - **Ball-track faults.** 139 passes (0.89 %) have a ball path turning with no player within 5 m; excluding them
   changes nothing.
 - **Pressed receivers.** V over-values passes to pressed receivers (−0.005 [−0.008; −0.003]);
-  accepted. Where our P exceeds xPass most (top 5 %: short passes to pressed receivers, often lofted), real
-  completion lies between them (0.68; ours 0.81, xPass 0.55; n = 737).
+  accepted. Where P and xPass disagree most, completion lies between them both ways (selection effect);
+  P stays calibrated across pressure.
 
 ## Reproduce
 

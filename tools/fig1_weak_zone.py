@@ -133,7 +133,9 @@ def main() -> None:
                  hi=sc["dlogloss_hi"], ours=sc["logloss_ours"], xpass=sc["logloss_xpass"]),
             dict(item="delta_brier_ours_minus_xpass", n=int(sc["n"]), value=sc["dbrier"], lo=sc["dbrier_lo"],
                  hi=sc["dbrier_hi"], ours=sc["brier_ours"], xpass=sc["brier_xpass"])]
-    for item, r in (("top_ventile_ours_above_xpass", top), ("delta_window_0.23_0.33", win)):
+    bottom = ven.loc["delta ventile 1"]
+    for item, r in (("top_ventile_ours_above_xpass", top), ("bottom_ventile_ours_below_xpass", bottom),
+                    ("delta_window_0.23_0.33", win)):
         rows.append(dict(item=item, n=int(r["n"]), value=r["obs"], lo=r["obs_lo"], hi=r["obs_hi"], ours=r["mean_ours"],
                          xpass=r["mean_xpass"], delta_lo=r["delta_lo"], delta_hi=r["delta_hi"]))
     rows.append(dict(item="top_ventile_median_length_m", n=int(weak.sum()), value=x.loc[weak, "length_m"].median(),

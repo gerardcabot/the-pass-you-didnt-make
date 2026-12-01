@@ -87,6 +87,13 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     from the private football/model_checks_2026-12-01/results c_scores.csv after reproducing its point values from
     analysis_table.parquet; 14 730 passes, 2 000 match-bootstrap replicates): delta_logloss -0.00028 [-0.00423;
     0.00388] -> "-0.0003 [-0.0042; 0.0039]"; delta_brier -0.00105 [-0.00241; 0.00031] -> "-0.0011 [-0.0024; 0.0003]"
+  P vs xPass disagreement, both ways ................ outputs/xpass_check_summary.csv rows top_ventile_ours_above_xpass
+    and bottom_ventile_ours_below_xpass: ours above (top 5 %) observed 0.677 vs ours 0.807 / xPass 0.547; ours below
+    (bottom 5 %) observed 0.498 vs ours 0.379 / xPass 0.662 (n 737 each). Completion lies between the two models in
+    both tails, a selection effect of conditioning on their disagreement, not a bias of P: within the
+    "short pass, pressed receiver" zone P is calibrated (row weak_zone_obs_minus_ours_all_real_passes, -0.004
+    [-0.016; +0.006]); a separate pre-registered study (01-12-2026) tried defender time-margin terms and did not adopt
+    them. Details of the top tail:
   P above xPass, top 5 % ............................ outputs/xpass_check_summary.csv row top_ventile_ours_above_xpass
     (Delta = P - xPass >= its 95th percentile 0.164, c_amend_delta_ventiles ventile 20, an exploratory amendment of
     those checks): n 737, observed 0.677 [0.650; 0.704], ours 0.807, xPass 0.547; median length 10.4 m vs 14.3 m,
