@@ -15,15 +15,14 @@ not detected. A dimension registered without a function is a placeholder: no col
 Priorities (params.API_PRIORITY_SCALE): weights w_d per dimension; the best option of a pass is the argmax over its
 option set of sum_d w_d z_d, z_d = dim_d / s_d, s_d = pooled within-option-set SD of dim_d over every option set of the
 run. priority_score = s_ev sum_d w_d z_d, so it is in EPV and equals ev under the default priorities {"ev": 1}.
-The preset "typical" is learned by the chain (pipeline/typical_priorities.py, params.API_LEARNED_PRESETS): the pooled
-choice weights of the passers, normalised to w_ev = 1 so that priority_score and ev_cost stay in EPV; it is read from
-the run's cache, never declared. The coach presets "progress" and "free_receiver" (params.API_DERIVED_PRESETS) add a
-declared offset to the typical weights.
+A weight may also fall on the reserved term log_pi (params.API_LOG_PI_TERM): log pi', the typical-player choice
+probability D uses, unscaled. Such priorities are a choice model, utility = w log pi' + sum_d w_d z_d (priority_score in
+nats), whose best option is the mode of the normal passer's choice tilted by exp(sum_d w_d z_d). The preset "typical"
+= {log_pi: 1}: the pass the normal passer would most likely make. The coach presets "progress" and "free_receiver"
+(params.API_DERIVED_PRESETS) add a declared weight on one dimension to it.
 """
-import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal, get_args
 
 import numpy as np
@@ -105,65 +104,59 @@ def add_dimension_columns(table: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def learned_preset(name: str, cache: Path) -> dict[str, float]:
-    """Weights of a preset the chain learns (params.API_LEARNED_PRESETS), read from <cache>/<stem>.json; w_ev must be 1
-    (priority_score and ev_cost are in EPV only then)."""
-    path = cache / f"{P.API_LEARNED_PRESETS.value[name]}.json"
-    if not path.is_file():
-        raise FileNotFoundError(f"priority preset {name!r} is learned by the chain and {path} is missing: run "
-                                f"pipeline/typical_priorities.py (run_all.py) on this run")
-    weights = {str(k): float(v) for k, v in json.loads(path.read_text(encoding="utf-8"))["weights"].items()}
-    v = value_dimension()
-    if weights.get(v) != 1.0:
-        raise ValueError(f"{path}: the weight of {v!r} is {weights.get(v)}, it must be 1 (EPV units)")
-    return weights
+def log_pi_term() -> str:
+    """Name of the reserved priority term log pi' (params.API_LOG_PI_TERM)."""
+    return P.API_LOG_PI_TERM.value
 
 
-def derived_preset(name: str, cache: Path | None) -> dict[str, float]:
+def derived_preset(name: str) -> dict[str, float]:
     """Weights of a preset derived from another (params.API_DERIVED_PRESETS): the base preset's weights plus the declared
-    offsets."""
+    ones."""
     base, offsets = P.API_DERIVED_PRESETS.value[name]
-    weights = dict(resolve_priorities(base, cache))
+    weights = dict(resolve_priorities(base))
     for k, v in offsets.items():
         weights[k] = weights.get(k, 0.0) + float(v)
     return weights
 
 
-def resolve_priorities(priorities: str | Mapping[str, float], cache: Path | None = None) -> dict[str, float]:
-    """Weights per dimension from a preset name (params.API_PRIORITY_PRESETS; params.API_LEARNED_PRESETS and
-    params.API_DERIVED_PRESETS need the cache folder of the run) or a mapping; zero weights are dropped."""
+def resolve_priorities(priorities: str | Mapping[str, float]) -> dict[str, float]:
+    """Weights per dimension (and on the term log_pi) from a preset name (params.API_PRIORITY_PRESETS,
+    params.API_DERIVED_PRESETS) or a mapping; zero weights are dropped."""
     presets = P.API_PRIORITY_PRESETS.value
-    learned = P.API_LEARNED_PRESETS.value
     derived = P.API_DERIVED_PRESETS.value
     if isinstance(priorities, str):
         if priorities in derived:
-            priorities = derived_preset(priorities, cache)
-        elif priorities in learned:
-            if cache is None:
-                raise ValueError(f"priority preset {priorities!r} is learned by the chain: pass the cache folder of "
-                                 f"the run")
-            priorities = learned_preset(priorities, cache)
+            priorities = derived_preset(priorities)
         elif priorities in presets:
             priorities = presets[priorities]
         else:
-            raise ValueError(f"unknown priority preset {priorities!r}; presets: "
-                             f"{sorted(set(presets) | set(learned) | set(derived))}")
+            raise ValueError(f"unknown priority preset {priorities!r}; presets: {sorted(set(presets) | set(derived))}")
     w = {str(k): float(v) for k, v in priorities.items() if float(v) != 0.0}
     if not w:
         raise ValueError("priorities need at least one dimension with a non-zero weight")
     for k, v in w.items():
         if not np.isfinite(v):
             raise ValueError(f"weight of {k!r} is not finite: {v}")
+        if k == log_pi_term():
+            continue
         if k not in DIMENSIONS:
-            raise ValueError(f"unknown dimension {k!r}; registered: {sorted(DIMENSIONS)}")
+            raise ValueError(f"unknown dimension {k!r}; registered: {sorted(DIMENSIONS)} and the term "
+                             f"{log_pi_term()!r}")
         if not DIMENSIONS[k].has_values:
             raise ValueError(f"dimension {k!r} is a placeholder without values; it cannot carry priority weight")
     return w
 
 
+def weighted_dimensions(weights: Mapping[str, float]) -> list[str]:
+    """The registered dimensions that carry weight (every key but the term log_pi)."""
+    return [k for k in weights if k != log_pi_term()]
+
+
 def needs_scales(weights: Mapping[str, float]) -> bool:
-    """True when a weight falls on a dimension other than the VALUE one (only then do the SDs enter the score)."""
-    return any(k != value_dimension() for k in weights)
+    """True when the within-set SDs enter the score: a weight on a dimension other than the VALUE one, or on any
+    dimension next to log_pi (then ev is scaled too)."""
+    dims = weighted_dimensions(weights)
+    return any(k != value_dimension() for k in dims) or (log_pi_term() in weights and bool(dims))
 
 
 def pooled_within_set_sd(table: pd.DataFrame, col: str) -> float:
@@ -188,22 +181,34 @@ def dimension_scales(table: pd.DataFrame, names: list[str]) -> dict[str, float]:
 
 
 def priority_coefficients(weights: Mapping[str, float], scales: Mapping[str, float]) -> dict[str, float]:
-    """Coefficient of dim_d in priority_score = w_d s_ev / s_d (exactly w_ev for the VALUE dimension ev)."""
+    """Coefficient of dim_d in priority_score: w_d s_ev / s_d (exactly w_ev for the VALUE dimension ev) without the
+    term log_pi; w_d / s_d next to it (the score is then a utility in nats, log_pi itself enters with its weight)."""
     v = value_dimension()
+    if log_pi_term() in weights:
+        return {k: weights[k] / scales[k] for k in weighted_dimensions(weights)}
     return {k: w if k == v else w * scales[v] / scales[k] for k, w in weights.items()}
+
+
+def log_pi(table: pd.DataFrame) -> pd.Series:
+    """log pi' per option (the pi column); -inf where pi' is 0, NaN where it is missing."""
+    with np.errstate(divide="ignore"):
+        return np.log(table["pi"].astype(float))
 
 
 def add_priority_columns(table: pd.DataFrame, weights: Mapping[str, float],
                          scales: Mapping[str, float] | None = None) -> pd.DataFrame:
-    """priority_score = s_ev sum_d w_d dim_d / s_d (EPV; scales = s_d from dimension_scales, needed when a weight is on
-    a dimension other than ev), is_best_priority = the option of the pass's option set with the highest score (ties:
-    the first in table order) and ev_cost = ev of the best option by ev minus ev of the best option under the
-    priorities (pass level, >= 0; 0 under the default priorities)."""
+    """priority_score = s_ev sum_d w_d dim_d / s_d (EPV), or with the term log_pi w log pi' + sum_d w_d dim_d / s_d
+    (nats); scales = s_d from dimension_scales, needed when needs_scales(weights). is_best_priority = the option of the
+    pass's option set with the highest finite score (ties: the first in table order) and ev_cost = ev of the best option
+    by ev minus ev of the best option under the priorities (pass level, >= 0; 0 under the default priorities; NaN when
+    no option has a finite score, e.g. a pass without pi')."""
     if needs_scales(weights) and scales is None:
-        raise ValueError("a weight on a dimension other than ev needs the within-set scales of the run")
+        raise ValueError("these priorities need the within-set scales of the run")
     out = table.copy()
     coef = priority_coefficients(weights, scales or {})
-    score = sum(c * out[f"dim_{k}"] for k, c in coef.items())
+    score = sum((c * out[f"dim_{k}"] for k, c in coef.items()), pd.Series(0.0, index=out.index))
+    if log_pi_term() in weights:
+        score = score + weights[log_pi_term()] * log_pi(out)
     out["priority_score"] = np.where(out["is_option"], score, np.nan)
     out["is_best_priority"] = is_group_max(out, "priority_score")
     keys = [out[k] for k in PASS_KEYS]

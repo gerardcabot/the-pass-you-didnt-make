@@ -113,8 +113,7 @@ over the 20 matches of the final run is in `docs/clean_env_check.md`, "Final run
 
 Not reported in Mode 2 (design section 6): `no_good_option`, `no_good_option_kind` and `viable` (their run-level
 references are refitted per run and not in the bundle) and the perception columns (pose files); they are missing. The
-presets `typical`, `progress` and `free_receiver` and the within-set scales of non-EV priorities are the bundle run's
-(`typical_priorities.json`).
+within-set scales of the priorities are the bundle run's (`typical_priorities.json`).
 
 The pieces are public too: `load_bundle`, `model_folds`, `build_components` (per-fold component tables),
 `evaluate_components` (EV, pi, `ev_typical`, `d_pass`, `d_if_chosen` per fold as the chain computes them, then their
@@ -125,13 +124,17 @@ mean), `predict_f`, `predict_pi`.
 `priorities` (both modes) is a preset name or a dict `{dimension: weight}`.
 
 - `"ev"` (default): `{"ev": 1}`. The best option is the one of highest EV and `ev_cost` is 0.
-- `"typical"`: the pooled choice weights of the passers, learned by the chain (`outputs/typical_priorities.csv`) and
-  normalised to `w_ev = 1`. It needs the `typical_priorities` stage, which `run_all.py` and `run_all.py --fast` both run.
-- `"progress"` and `"free_receiver"`: coach presets, the typical weights plus 1 on `progression`, or minus 1 more on
-  `receiver_pressure` (declared offsets, `API_DERIVED_PRESETS` in `params.py`). They need the same stage as `"typical"`.
-- a dict over the dimensions `ev`, `receiver_pressure` and `progression` (`analytics_cup.dimension_table()` lists them),
-  for example `{"ev": 1, "receiver_pressure": -0.5, "progression": 0.5}`. Zero weights are dropped, an unknown dimension
-  raises `ValueError`.
+- `"typical"`: `{"log_pi": 1}`, the pass a normal passer would most likely make: the option of highest typical-player
+  choice probability `pi` (π′, the reference of D). `priority_score` is then `log pi` (nats).
+- `"progress"` and `"free_receiver"`: coach presets, the normal passer with extra weight on one dimension:
+  `log pi + z(progression)` and `log pi - z(receiver_pressure)`, z = the dimension over its within-set SD (declared
+  weights, `API_DERIVED_PRESETS` in `params.py`); the normal passer's choice tilted by `exp(w z)`.
+- a dict over the dimensions `ev`, `receiver_pressure` and `progression` (`analytics_cup.dimension_table()` lists them)
+  and the term `log_pi`, for example `{"ev": 1, "receiver_pressure": -0.5, "progression": 0.5}` (EPV score) or
+  `{"log_pi": 1, "progression": 0.5}` (utility in nats, every dimension over its SD). Zero weights are dropped, an
+  unknown dimension raises `ValueError`.
+- Until 01-12-2026 `"typical"` was the pooled choice weights of `outputs/typical_priorities.csv`; they are partial
+  effects beyond `log pi`, describe no passer alone and are no longer a preset.
 
 Weights are per standard deviation (SD) of the dimension within an option set (pooled over every option set of the
 run): the best option maximises `sum_d w_d * dim_d / sd_d`. `priority_score = sd_ev * sum_d w_d * dim_d / sd_d` is in

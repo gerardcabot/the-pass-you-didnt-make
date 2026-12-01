@@ -1692,7 +1692,9 @@ README_FIG1_CASE = Param((1996435, "8_337"), "REGLA",
                          "after the ranking; readme_figures --stage select always takes rank 1 and warns when it is not "
                          "this case. History: rule v3 froze 1899585 8_414 (v1.0 rank 1 of the turn-time regret), "
                          "re-frozen 29-11 to 1899585 8_106; rule v4 showed that no priority changes its best option, so "
-                         "rule v5 selects by the coach output")
+                         "rule v5 selects by the coach output. Rule v6 (01-12-2026) makes the top "
+                         "README_FIG1_N_CANDIDATES candidates among which the authors pick the illustrative example by "
+                         "hand; this value changes when they do")
 README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
                                 "rule v3 only (superseded by rule v5; kept for tools/fig1_regret_noise.py): SD of "
                                 "the change of the turn-time regret between two runs = SCALE * m ** POWER (one "
@@ -1705,6 +1707,26 @@ README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
 README_FIG1_NOISE_POWER = Param(0.36684, "LEARNED",
                                 "exponent of README_FIG1_NOISE_SCALE: OLS slope of log|d| on log m, same passes (the SD "
                                 "grows less than proportionally with the regret)")
+README_FIG1_WEAK_TOP_Q = Param(0.95, "REGLA",
+                              "FIGURE_1 rule v6: the weak passes the weak-zone cut points are learned from are those "
+                              "with Delta = our P - xPass at or above this quantile, i.e. the top ventile of the 01-12 P "
+                              "checks (football/model_checks_2026-12-01, c_amend_delta_ventiles.csv), where our P runs "
+                              "furthest above xPass and real completion lies between the two")
+README_FIG1_WEAK_LENGTH_M = Param(12.1401, "REGLA",
+                                  "FIGURE_1 rule v6 weak zone: an option is in it when its pass length (reception "
+                                  "point minus ball) is at most this and its def_dist_at_reception_cv at most "
+                                  "README_FIG1_WEAK_DEF_DIST_M. Learned once by tools/fig1_weak_zone.py: one-sided "
+                                  "Kolmogorov-Smirnov point argmax_x F_weak(x) - F_all(x) of the chosen option's length "
+                                  "(weak = README_FIG1_WEAK_TOP_Q passes, all = the 14 730 passes with xPass; gap 0.219; "
+                                  "median weak 10.4 m vs all 14.3 m). Check on all 15 572 real passes, chosen option in "
+                                  "the zone (n 4 558): observed 0.835, ours 0.839, observed - ours -0.004 [-0.016; "
+                                  "+0.006], so the zone alone is not where ours runs high on average; it holds 55 % of "
+                                  "the weak passes and 29 % of all, and the exclusion is a precaution "
+                                  "(docs/notes/fig1_selection_rule.md, rule v6)")
+README_FIG1_WEAK_DEF_DIST_M = Param(7.3460, "REGLA",
+                                    "FIGURE_1 rule v6 weak zone: the nearest-defender distance at reception "
+                                    "(def_dist_at_reception_cv, m) bound; same rule and tool as README_FIG1_WEAK_LENGTH_M "
+                                    "(gap 0.303; median weak 4.3 m vs all 6.9 m)")
 README_FIG1_SIZE = Param((12.0, 8.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
 README_FIG1_PRESETS = Param(("typical", "progress", "free_receiver"), "TABLE_ONLY",
                             "priority presets whose best option and EV cost FIGURE_1 shows next to the best by EV "
@@ -1826,10 +1848,23 @@ API_POSSESSION_RULE = Param("a possession is a maximal run of player_possession 
 API_GOAL_FILE = Param("step4_states_meta", "REGLA",
                       "half_len per match (half the pitch length of the match json, written by step4_value --stage "
                       "all) = goal_x, the x of the opponent goal centre in the attacking frame (the goal of d_goal)")
-API_PRIORITY_PRESETS = Param({"ev": {"ev": 1.0}}, "REGLA",
+API_LOG_PI_TERM = Param("log_pi", "REGLA",
+                        "reserved priority term: log pi', the log of the typical-player choice probability (the pi "
+                        "column of the option table, the reference D is scored against: PI_CTX), unscaled, in nats. A "
+                        "priority set that holds it is a choice model: utility = w log pi' + sum_d w_d dim_d / s_d "
+                        "(s_d = API_PRIORITY_SCALE, also for ev), so its best option is the mode of pi' ^ w "
+                        "exp(sum_d w_d z_d), an exponential tilt of the normal passer's choice; priority_score is that "
+                        "utility (nats), not EPV. Without it, priority_score = s_ev sum_d w_d dim_d / s_d (EPV)")
+API_PRIORITY_PRESETS = Param({"ev": {"ev": 1.0}, "typical": {"log_pi": 1.0}}, "REGLA",
                              "named weight sets for the priorities argument of evaluate_*; any dimension with values "
-                             "(VALUE or PREFERENCE, analytics_cup.dimensions) may carry weight, per "
-                             "API_PRIORITY_SCALE; the default 'ev' ranks options by EV alone")
+                             "(VALUE or PREFERENCE, analytics_cup.dimensions) and the term API_LOG_PI_TERM may carry "
+                             "weight, per API_PRIORITY_SCALE. 'ev' (default) ranks options by EV alone. 'typical' "
+                             "(owner's decision 01-12-2026) = the pass the normal passer would most likely make in this "
+                             "situation: argmax of pi', the out-of-fold choice model D uses (PI_CTX_COL, renormalised "
+                             "over the option set), so 'typical' and D share one reference player. Until 01-12 "
+                             "'typical' meant the pooled choice weights without log pi' (pipeline/typical_priorities.py, "
+                             "API_POOLED_WEIGHTS_FILE); those weights are partial effects beyond log pi' in a joint "
+                             "model, describe no passer on their own and are no longer a preset")
 API_PRIORITY_SCALE = Param("pooled within-option-set SD over every option set of the run", "REGLA",
                            "standardisation of the priorities: best option = argmax over the pass's option set "
                            "(is_option) of sum_d w_d dim_d / s_d, s_d = sqrt(sum over passes of sum_j (dim_dj - mean "
@@ -1844,31 +1879,36 @@ API_PRIORITY_SCALE = Param("pooled within-option-set SD over every option set of
                            "s_d is in EPV (= ev for {'ev': 1}): w_d / w_ev = within-set SDs of EV one within-set SD "
                            "of d is worth. Not the SD over all options: that mixes the between-pass spread (EV and "
                            "progression vary mostly with where the ball is) into a scale used only within passes")
-API_LEARNED_PRESETS = Param({"typical": "typical_priorities"}, "LEARNED",
-                            "priority presets whose weights the chain learns: name -> file stem, written by "
-                            "pipeline/typical_priorities.py as <OUTPUT_DIR>/<stem>.csv (weights with CIs) and "
-                            "<OUTPUT_DIR>/cache/<stem>.json (what the API reads; a missing file is an error). 'typical' "
-                            "= the pooled weights of the choice of the passers (every team the same: per-team weights "
-                            "failed the pre-registered rule, football/team_weights_sim_2026-11-29/v2/GATE.md), as "
-                            "ratios to the EV coefficient so that w_ev = 1 and priority_score / ev_cost stay in EPV "
-                            "(the argmax is scale-invariant)")
+API_POOLED_WEIGHTS_FILE = Param("typical_priorities", "REGLA",
+                                "stem of the outputs of pipeline/typical_priorities.py: <OUTPUT_DIR>/<stem>.csv (the "
+                                "pooled choice weights of the passers with CIs: evidence that the PREFERENCE dimensions "
+                                "explain choice beyond log pi'; every team the same, per-team weights failed the "
+                                "pre-registered rule, football/team_weights_sim_2026-11-29/v2/GATE.md) and "
+                                "<OUTPUT_DIR>/cache/<stem>.json (those weights and the run's within-set scales s_d, "
+                                "which API Mode 2 reads from the model bundle). Not a priority preset since 01-12-2026 "
+                                "(API_PRIORITY_PRESETS); the stem keeps its old name so the caches and bundles of "
+                                "existing runs stay valid")
 API_DERIVED_PRESETS = Param({"progress": ("typical", {"progression": 1.0}),
                              "free_receiver": ("typical", {"receiver_pressure": -1.0})}, "REGLA",
-                            "coach presets derived from a learned preset: name -> (base preset, offsets added to its "
-                            "weights, per within-option-set SD as API_PRIORITY_SCALE). The two main scenarios of the "
+                            "coach presets = the normal passer with extra weight on one dimension: name -> (base "
+                            "preset, weights added to it, per within-option-set SD as API_PRIORITY_SCALE). With the "
+                            "base 'typical' = {log_pi: 1}, utility = log pi' + w_d z_d: progress = log pi' + 1 z on "
+                            "progression, free_receiver = log pi' - 1 z on receiver_pressure (more space at reception; "
+                            "it does not weigh P). Equivalently pi' tilted by exp(w_d z_d): one within-set SD of the "
+                            "dimension multiplies an option's odds of being picked by e. The two main scenarios of the "
                             "blind analyst review (football/blind_review_2026-11-29/GATE.md, Amendments 2 and 3, fixed "
-                            "before any answer): progress = typical + 1 SD on progression; free_receiver = typical - 1 "
-                            "SD extra on receiver_pressure (more space at reception; it does not weigh P). The offset 1 "
-                            "is a declared size, not fitted; that review also reports 0.5 and 2.0 as sensitivity")
-API_TYPICAL_DIMENSIONS = Param(("ev", "receiver_pressure", "progression"), "REGLA",
-                               "dimensions of the pooled choice model behind the 'typical' preset (ev, the VALUE one, "
-                               "and the two PREFERENCE dimensions with values); log pi enters as a fourth, free term "
-                               "that is not a priority. Choice model of the team-weights v2 study: conditional logit of "
-                               "the chosen option over the option set (is_option), terms log pi / s_logpi and "
-                               "dim_d / s_d, s_d = API_PRIORITY_SCALE (s_logpi = its own pooled within-set SD over the "
-                               "usable passes), no intercept; usable pass = chosen option in the set, set size >= 2, "
-                               "every term finite. Weight w_d = beta_d / beta_ev; CI = match bootstrap (STEP5_BOOT_B, "
-                               "STEP5_SEED) at STEP5_CI_LEVEL, percentile, the scales held at the run's values")
+                            "before any answer); the size 1 is declared, not fitted (that review also reports 0.5 and "
+                            "2.0 as sensitivity). Until 01-12 they were offsets on the pooled weights "
+                            "(API_POOLED_WEIGHTS_FILE)")
+API_POOLED_DIMENSIONS = Param(("ev", "receiver_pressure", "progression"), "REGLA",
+                              "dimensions of the pooled choice model of pipeline/typical_priorities.py (ev, the VALUE "
+                              "one, and the two PREFERENCE dimensions with values); log pi' enters as a fourth, free "
+                              "term. Choice model of the team-weights v2 study: conditional logit of the chosen option "
+                              "over the option set (is_option), terms log pi' / s_logpi and dim_d / s_d, s_d = "
+                              "API_PRIORITY_SCALE (s_logpi = its own pooled within-set SD over the usable passes), no "
+                              "intercept; usable pass = chosen option in the set, set size >= 2, every term finite. "
+                              "Weight w_d = beta_d / beta_ev; CI = match bootstrap (STEP5_BOOT_B, STEP5_SEED) at "
+                              "STEP5_CI_LEVEL, percentile, the scales held at the run's values")
 API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E00", chosen="#009E73", best="#E69F00",
                             pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
                             label_offset_m=3.0),
@@ -1905,22 +1945,22 @@ ANIM_PRIORITY_LABELS = Param({"ev": "highest EV", "typical": "typical passer", "
                               "free_receiver": "free receiver"}, "TABLE_ONLY",
                              "animate_pass caption name of each priority preset")
 ANIM_PRIORITY_NOTES = Param({"ev": "the pass with the highest expected value",
-                             "typical": "how passers in the data weigh value, ground gained and a pressed receiver",
-                             "progress": "the typical passer, plus extra weight on gaining ground towards goal",
-                             "free_receiver": "the typical passer, plus extra weight on a receiver with space"},
+                             "typical": "the pass a normal passer would most likely make here",
+                             "progress": "the normal passer, plus extra weight on gaining ground towards goal",
+                             "free_receiver": "the normal passer, plus extra weight on a receiver with space"},
                             "TABLE_ONLY", "animate_pass: one plain line under the caption per priority preset "
-                                          "(API_LEARNED_PRESETS, API_DERIVED_PRESETS)")
+                                          "(API_PRIORITY_PRESETS, API_DERIVED_PRESETS)")
 API_BUNDLE_DIR = Param("model_bundle", "REGLA", "folder under <OUTPUT_DIR>/cache that pipeline/model_bundle.py writes: "
                                                 "everything API Mode 2 reads (docs/notes/api_mode2.md section 3)")
 API_BUNDLE_CACHE_FILES = Param(("step3v8_v7slim.pkl", "step3v9_state{fold}.json", "step3v9_tmodel.pkl",
                                 "orient_model.pkl", "orient_spread.pkl", "step3v7_contest.npz",
                                 "step4_motion_model_f{fold}.pkl", "step4_models3.pkl", "step4_models_v3.pkl",
                                 "step4_v3_feas.json", PI_CTX_MODELS_FILE.value, STEP5_V5_MODELS_FILE.value,
-                                f"{API_LEARNED_PRESETS.value['typical']}.json"), "REGLA",
+                                f"{API_POOLED_WEIGHTS_FILE.value}.json"), "REGLA",
                                "cache files the bundle copies ({fold} = every outer fold of the run): C7 records "
                                "(cv5 per fold + full), turn-time refit per fold, T(a), orientation, trajectory cut, "
                                "motion and value models per fold, loss-location constants, pi and f fold models, the "
-                               "learned 'typical' priorities")
+                               "pooled weights file with the run's within-set scales of the priorities")
 API_BUNDLE_RUN_FILES = Param((STEP4_FOLDS_CSV.value, "step3v7_kappa.csv", "step3v5_unhardcode_incoming.csv",
                               "step3v5_unhardcode_sigv.csv", "step1c_causal_velocity_selection.csv",
                               "step3v5_contact_tol_noise.csv", "step1c_speed_quantiles.csv"), "REGLA",

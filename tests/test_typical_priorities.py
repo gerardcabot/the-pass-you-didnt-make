@@ -15,12 +15,12 @@ from analytics_cup import params as P
 from conftest import ROOT
 from test_evaluate import PASSES, RUN_ENV, Tree, build_tree, every_option, within_set_sd
 
-STEM = P.API_LEARNED_PRESETS.value["typical"]
-WEIGHTS = {"ev": 1.0, "receiver_pressure": -0.3, "progression": 0.4}
+STEM = P.API_POOLED_WEIGHTS_FILE.value
 V2_POOLED_BETA_PER_SD = {"logpi": 1.702474103525234, "ev": 0.49215188009323946,
                          "receiver_pressure": -0.16518874343529127, "progression": 0.21557196999466324}
 V2_SCALE = {"logpi": 1.697538285594133, "ev": 0.014563505546545886, "receiver_pressure": 0.8954860274740783,
             "progression": 15.736297491688534}
+KEYS_OF_PASSES = sorted({(p["match_id"], p["event_id"]) for p in PASSES})
 
 
 @pytest.fixture
@@ -28,79 +28,91 @@ def tree(tmp_path: Path) -> Tree:
     return build_tree(tmp_path)
 
 
-def write_preset(cache: Path, weights: dict[str, float]) -> Path:
-    path = cache / f"{STEM}.json"
-    path.write_text(json.dumps({"weights": weights}), encoding="utf-8")
-    return path
-
-
-def test_the_typical_preset_loads_from_the_cache_of_the_run(tree: Tree, tmp_path: Path) -> None:
-    cache = tree.outputs / "cache"
-    write_preset(cache, WEIGHTS)
-    assert dims.resolve_priorities("typical", cache) == WEIGHTS
-    run = every_option(tree)
-    s = {c: within_set_sd(run, c) for c in ("ev", "dim_receiver_pressure", "dim_progression")}
-    cols = {"ev": "ev", "receiver_pressure": "dim_receiver_pressure", "progression": "dim_progression"}
-    for m, e in {(p["match_id"], p["event_id"]) for p in PASSES}:
+def test_typical_is_the_option_the_normal_passer_most_likely_makes(tree: Tree) -> None:
+    assert dims.resolve_priorities("typical") == {dims.log_pi_term(): 1.0}
+    assert not dims.needs_scales(dims.resolve_priorities("typical"))
+    for m, e in KEYS_OF_PASSES:
         t = E.evaluate_pass(int(m), e, priorities="typical", outputs=tree.outputs, opendata=tree.opendata)
         o = t["is_option"]
-        z = sum(w * t[cols[k]] / s[cols[k]] for k, w in WEIGHTS.items())
-        np.testing.assert_allclose(t.loc[o, "priority_score"], s["ev"] * z[o], rtol=1e-12)
-        assert t["is_best_priority"].sum() == 1 and bool(t.loc[int(z.where(o).idxmax()), "is_best_priority"])
-        assert (t["ev_cost"] >= 0).all()
-    explicit = E.evaluate_possession(1, 1, priorities=WEIGHTS, outputs=tree.outputs, opendata=tree.opendata)
+        np.testing.assert_allclose(t.loc[o, "priority_score"], np.log(t.loc[o, "pi"]), rtol=0, atol=1e-15)
+        assert t.loc[~o, "priority_score"].isna().all()
+        best = int(t["pi"].where(o).idxmax())
+        assert t["is_best_priority"].sum() == 1 and bool(t.loc[best, "is_best_priority"])
+        cost = t.loc[t["is_best_ev"], "ev"].iloc[0] - t.loc[best, "ev"]
+        np.testing.assert_allclose(t["ev_cost"], cost, rtol=0, atol=0)
     named = E.evaluate_possession(1, 1, priorities="typical", outputs=tree.outputs, opendata=tree.opendata)
+    explicit = E.evaluate_possession(1, 1, priorities={"log_pi": 1.0}, outputs=tree.outputs, opendata=tree.opendata)
     pd.testing.assert_frame_equal(named, explicit)
 
 
-def test_a_missing_typical_file_is_a_clear_error(tree: Tree) -> None:
-    with pytest.raises(FileNotFoundError, match=rf"{STEM}.json is missing.*typical_priorities.py"):
-        E.evaluate_pass(1, "8_1", priorities="typical", outputs=tree.outputs, opendata=tree.opendata)
-    with pytest.raises(ValueError, match="pass the cache folder"):
-        dims.resolve_priorities("typical")
+def test_typical_needs_no_file_of_the_pooled_weights(tree: Tree) -> None:
+    assert not (tree.outputs / "cache" / f"{STEM}.json").exists()
+    t = E.evaluate_pass(1, "8_3", priorities="typical", outputs=tree.outputs, opendata=tree.opendata)
+    assert t["is_best_priority"].sum() == 1
 
 
-def test_a_typical_file_must_be_normalised_to_w_ev_1(tree: Tree) -> None:
-    cache = tree.outputs / "cache"
-    write_preset(cache, {"ev": 0.5, "progression": 0.2})
-    with pytest.raises(ValueError, match="must be 1"):
-        dims.resolve_priorities("typical", cache)
-    write_preset(cache, {"progression": 0.2})
-    with pytest.raises(ValueError, match="must be 1"):
-        dims.resolve_priorities("typical", cache)
+def test_the_coach_presets_tilt_the_normal_passer_by_their_declared_weight(tree: Tree) -> None:
+    run = every_option(tree)
+    s = {c: within_set_sd(run, f"dim_{c}") for c in ("receiver_pressure", "progression")}
+    for name, (base, extra) in P.API_DERIVED_PRESETS.value.items():
+        assert base == "typical"
+        assert dims.resolve_priorities(name) == {dims.log_pi_term(): 1.0, **extra}
+        (dim, w), = extra.items()
+        for m, e in KEYS_OF_PASSES:
+            t = E.evaluate_pass(int(m), e, priorities=name, outputs=tree.outputs, opendata=tree.opendata)
+            o = t["is_option"]
+            u = np.log(t["pi"].where(o)) + w * t[f"dim_{dim}"] / s[dim]
+            np.testing.assert_allclose(t.loc[o, "priority_score"], u[o], rtol=1e-12)
+            assert bool(t.loc[int(u.where(o).idxmax()), "is_best_priority"])
+    assert P.API_DERIVED_PRESETS.value["progress"][1] == {"progression": 1.0}
+    assert P.API_DERIVED_PRESETS.value["free_receiver"][1] == {"receiver_pressure": -1.0}
 
 
-def test_the_default_ev_preset_is_unchanged_and_needs_no_file(tree: Tree) -> None:
+def test_a_larger_weight_moves_the_best_option_towards_its_dimension(tree: Tree) -> None:
+    for m, e in KEYS_OF_PASSES:
+        t = E.evaluate_pass(int(m), e, priorities={"log_pi": 1.0, "progression": 1e6}, outputs=tree.outputs,
+                            opendata=tree.opendata)
+        o = t["is_option"]
+        assert bool(t.loc[int(t["dim_progression"].where(o).idxmax()), "is_best_priority"])
+        t = E.evaluate_pass(int(m), e, priorities={"log_pi": 1.0, "receiver_pressure": -1e6}, outputs=tree.outputs,
+                            opendata=tree.opendata)
+        assert bool(t.loc[int(t["dim_receiver_pressure"].where(o).idxmin()), "is_best_priority"])
+
+
+def test_a_pass_without_pi_has_no_typical_best(tree: Tree) -> None:
+    c = tree.outputs / "cache"
+    o = pd.read_parquet(c / f"{P.API_OPTION_FILE.value}.parquet")
+    o.loc[(o["match_id"] == 1) & (o["event_id"] == "8_3"), "pi"] = np.nan
+    o.to_parquet(c / f"{P.API_OPTION_FILE.value}.parquet")
+    ps = pd.read_parquet(c / f"{P.API_PASS_FILE.value}.parquet")
+    sel = (ps["match_id"] == 1) & (ps["event_id"] == "8_3")
+    ps.loc[sel, [c_ for c_ in ps.columns if c_.startswith(("EV_typical_", "D_"))]] = np.nan
+    ps.to_parquet(c / f"{P.API_PASS_FILE.value}.parquet")
+    t = E.evaluate_pass(1, "8_3", priorities="typical", outputs=tree.outputs)
+    assert not t["is_best_priority"].any() and t["ev_cost"].isna().all()
+
+
+def test_the_default_ev_preset_is_unchanged(tree: Tree) -> None:
     assert dims.resolve_priorities("ev") == {"ev": 1.0}
-    assert dims.resolve_priorities("ev", tree.outputs / "cache") == {"ev": 1.0}
     assert E.evaluate_pass(1, "8_3", outputs=tree.outputs)["ev_cost"].eq(0.0).all()
     t = E.evaluate_pass(1, "8_3", priorities="ev", outputs=tree.outputs)
     assert t["is_best_priority"].tolist() == t["is_best_ev"].tolist()
-    with pytest.raises(ValueError, match=r"unknown priority preset.*typical"):
-        dims.resolve_priorities("attack", tree.outputs / "cache")
-
-
-def test_the_coach_presets_add_their_declared_offset_to_the_typical_weights(tree: Tree) -> None:
-    cache = tree.outputs / "cache"
-    write_preset(cache, WEIGHTS)
-    for name, (base, offsets) in P.API_DERIVED_PRESETS.value.items():
-        assert base == "typical"
-        expected = {k: WEIGHTS[k] + offsets.get(k, 0.0) for k in WEIGHTS}
-        assert dims.resolve_priorities(name, cache) == pytest.approx(expected, rel=0, abs=1e-12)
-        named = E.evaluate_pass(1, "8_3", priorities=name, outputs=tree.outputs, opendata=tree.opendata)
-        explicit = E.evaluate_pass(1, "8_3", priorities=expected, outputs=tree.outputs, opendata=tree.opendata)
-        pd.testing.assert_frame_equal(named, explicit)
-    assert dims.resolve_priorities("progress", cache)["progression"] == pytest.approx(1.4, abs=1e-12)
-    assert dims.resolve_priorities("free_receiver", cache)["receiver_pressure"] == pytest.approx(-1.3, abs=1e-12)
-
-
-def test_a_coach_preset_needs_the_learned_base_preset(tree: Tree) -> None:
-    with pytest.raises(ValueError, match="pass the cache folder"):
-        dims.resolve_priorities("progress")
-    with pytest.raises(FileNotFoundError, match=rf"{STEM}.json is missing"):
-        dims.resolve_priorities("free_receiver", tree.outputs / "cache")
+    np.testing.assert_array_equal(t.loc[t["is_option"], "priority_score"], t.loc[t["is_option"], "ev"])
     with pytest.raises(ValueError, match=r"unknown priority preset.*free_receiver.*progress.*typical"):
-        dims.resolve_priorities("attack", tree.outputs / "cache")
+        dims.resolve_priorities("attack")
+    with pytest.raises(ValueError, match="unknown priority preset"):
+        dims.resolve_priorities("pooled_weights")
+
+
+def test_ev_next_to_log_pi_is_scaled_by_its_within_set_sd(tree: Tree) -> None:
+    run = every_option(tree)
+    s_ev = within_set_sd(run, "ev")
+    w = {"log_pi": 0.5, "ev": 2.0}
+    assert dims.needs_scales(w)
+    t = E.evaluate_pass(1, "8_3", priorities=w, outputs=tree.outputs, opendata=tree.opendata)
+    o = t["is_option"]
+    np.testing.assert_allclose(t.loc[o, "priority_score"], (0.5 * np.log(t["pi"]) + 2.0 * t["ev"] / s_ev)[o],
+                               rtol=1e-12)
 
 
 def synthetic_design(rng: np.random.Generator, beta: np.ndarray, n: int, k: int, n_matches: int) -> dict:
@@ -144,10 +156,11 @@ def test_the_written_files_are_what_the_api_reads(tmp_path: Path) -> None:
     TP.write(table, out, cache)
     csv = pd.read_csv(out / f"{STEM}.csv")
     assert csv["term"].tolist() == TP.TERMS
-    got = dims.resolve_priorities("typical", cache)
-    assert got["ev"] == 1.0 and set(got) == set(TP.DIMS)
-    np.testing.assert_allclose([got[k] for k in TP.DIMS], fitted[1:] / fitted[1], rtol=0, atol=1e-12)
-    np.testing.assert_allclose(csv["weight"].dropna(), [got[k] for k in TP.DIMS], rtol=0, atol=1e-12)
+    got = json.loads((cache / f"{STEM}.json").read_text(encoding="utf-8"))
+    assert got["weights"]["ev"] == 1.0 and set(got["weights"]) == set(TP.DIMS)
+    np.testing.assert_allclose([got["weights"][k] for k in TP.DIMS], fitted[1:] / fitted[1], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(csv["weight"].dropna(), [got["weights"][k] for k in TP.DIMS], rtol=0, atol=1e-12)
+    assert set(got["scales"]) == set(TP.TERMS)
 
 
 def test_best_changes_counts_passes_whose_best_option_moves_away_from_the_best_by_ev() -> None:
@@ -198,7 +211,7 @@ def test_the_small_csv_is_whitelisted_and_the_cache_file_is_not() -> None:
         assert not ignored(f"outputs/{published}")
 
 
-def test_the_typical_dimensions_are_registered_with_values_and_include_the_value_dimension() -> None:
+def test_the_pooled_dimensions_are_registered_with_values_and_include_the_value_dimension() -> None:
     assert dims.value_dimension() in TP.DIMS
     for name in TP.DIMS:
         assert dims.DIMENSIONS[name].has_values
@@ -219,6 +232,6 @@ def test_real_run_weights_reproduce_the_team_weights_v2_pooled_fit() -> None:
     assert ((csv["ci_lo"] < csv["beta_per_sd"]) & (csv["beta_per_sd"] < csv["ci_hi"])).all()
     assert csv["boot_b"].eq(P.STEP5_BOOT_B.value).all() and csv["ci_level"].eq(P.STEP5_CI_LEVEL.value).all()
     assert csv["n_best_changes"].eq(TP.best_changes(d["Z"], d["M"], TP.ratios(beta))).all()
-    got = dims.resolve_priorities("typical", out / "cache")
+    got = json.loads((out / "cache" / f"{STEM}.json").read_text(encoding="utf-8"))["weights"]
     np.testing.assert_allclose([got[k] for k in TP.DIMS], beta[1:] / beta[1], rtol=0, atol=1e-9)
     assert got["ev"] == 1.0

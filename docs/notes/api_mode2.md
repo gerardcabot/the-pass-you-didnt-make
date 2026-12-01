@@ -113,7 +113,8 @@ difference between the fold-k prediction and the K-fold average on m (the effect
 ## 6. Out of scope of Mode 2
 
 - `no_good_option`, viability and `ev_cost` presets that need the run's pooled scales use the run's references:
-  `typical` priorities and dimension SDs are read from the bundle run's `typical_priorities.json`; the support verdict
+  the dimension SDs are read from the bundle run's `typical_priorities.json` (`typical` = argmax pi since 01-12-2026,
+  no file needed); the support verdict
   is NaN (its out-of-fold quantile regressions are refitted per run and are not part of the bundle).
 - Perception columns need the pose files of the new match; NaN otherwise.
 - A match whose events miss the columns the per-match code reads fails in that code, with its message.

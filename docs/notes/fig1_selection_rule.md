@@ -115,3 +115,71 @@ one preset that changes the best option; in rank order the first passes the dete
 FC v Adelaide United, minute 24). Best by EV #6 (EV 0.107), also under typical and progress; free_receiver picks #20,
 the chosen pass (EV 0.038), EV cost 0.069. Turn time does not change its best option. Recorded as
 `README_FIG1_CASE`.
+
+# Rule v6 (01-12-2026): normal-player presets, the model's known weak zone excluded
+
+Written before any pass was ranked under it and before the cut points below were computed. Code:
+`pipeline/readme_figures.py --stage select`; cut points: `tools/fig1_weak_zone.py`.
+
+**Why the rule changed.**
+1. The presets changed meaning (01-12, owner's decision). `typical` is now the pass a normal passer would most likely
+   make: the option with the highest typical-player choice probability π′ (the `pi` column that D uses). The coach
+   presets are that normal passer with extra weight on one dimension: utility = log π′ + w_d · z_d, z_d = dim_d / s_d
+   (s_d = pooled within-set SD, as before), `progress` w = +1 on progression, `free_receiver` w = −1 on receiver
+   pressure (the declared offsets of rule v5, now added to log π′ instead of the pooled weights). Rule v5's ranking is
+   re-run on these presets.
+2. The 01-12 P checks (`football/model_checks_2026-12-01/RESULTS.md`, outside the repo) found that where our P runs
+   furthest above SkillCorner's xPass, real completion lies between the two (top ventile of Δ = ours − xPass: observed
+   0.68, ours 0.81, xPass 0.55, n = 737), and that those passes are shorter than average, to pressed receivers, and
+   more often lofted. Rule v5's case 1996435 / 8_337 had its best option in that region (#6: P 0.74, xPass 0.46). A
+   figure that explains the method should not rest on an option where P is known to run high.
+
+**Weak zone (defined on options, without xPass).** An option is in the zone when its pass length L (reception point
+minus ball at the decision frame, `hypot(dest_x - ball_x, dest_y - ball_y)` of the API table) is at most L* and its
+nearest-defender distance at reception R (`def_dist_at_reception_cv`, the distance receiver pressure is built on) is at
+most R*. Lofted is not used: it is observed only after the kick, so it does not exist for an option.
+
+**Cut points (declared rule, computed once).** Reference: the real passes with xPass of
+`football/model_checks_2026-12-01/results/analysis_table.parquet` (n = 14 730); weak passes: its top ventile of
+Δ = `pcal_main` − `xpass` (Δ at or above its 95th percentile, ventile 20 of `c_amend_delta_ventiles.csv`). L and R
+are taken for the chosen option of each pass from the run's caches (L from `step4_hyp3_options`, R = `nn_def_d` of
+`step5_pi_ctx`, as the API). For each of L and R the cut is the one-sided Kolmogorov–Smirnov point
+X* = argmax_x [F_weak(x) − F_all(x)] (empirical CDFs; ties: the smallest x): the value below which the weak passes are
+most over-represented against all passes. No quantile level is chosen by hand. If F_weak − F_all is never positive for
+a variable, that variable does not bound the zone. Written as `README_FIG1_WEAK_LENGTH_M` and
+`README_FIG1_WEAK_DEF_DIST_M` [REGLA] in `params.py`.
+
+**Check (reported, not used to choose).** Among all 15 572 real passes, those whose chosen option lies in the zone:
+observed completion against our mean P, with a match-bootstrap 95 % interval of observed − ours (STEP5_BOOT_B,
+STEP5_SEED). If ours is too high there the interval lies below 0; if it contains 0, that is reported and the exclusion
+stays as a precaution (the zone then marks only where ours and xPass disagree).
+
+**Rule.**
+- Universe, eligibility, metric, ties and detection check as rule v5, with the presets of point 1.
+- Added before ranking: a pass is excluded when its best option by EV, or the best option of any preset of
+  `README_FIG1_PRESETS`, lies in the weak zone.
+- FIGURE_1 = rank 1 (superseded by the amendment below: chosen by hand among the top 5). `README_FIG1_CASE` is
+  updated to it after the ranking; the caption, the video and the README are re-read for it.
+- Display as rule v5; the `typical` row is labelled as the normal passer's most likely pass.
+
+**Cut points (computed after the text above, `tools/fig1_weak_zone.py`).** Weak passes: Δ ≥ 0.1637, n = 737
+(observed 0.677, ours 0.807, xPass 0.547). They are shorter (median length 10.4 m vs 14.3 m), to more pressed
+receivers (median nearest defender 4.3 m vs 6.9 m) and more often lofted (47 % vs 21 %), as stated in point 2.
+L* = 12.14 m (KS gap 0.219), R* = 7.35 m (gap 0.303); the zone holds 55 % of the weak passes and 29 % of all
+reference passes. Check: on all 15 572 real passes with the chosen option in the zone (n = 4 558), observed 0.835,
+ours 0.839, observed − ours −0.004 [−0.016; +0.006]. The interval contains 0: the zone alone is not where our P runs
+high on average, only where ours and xPass disagree most; as declared, the exclusion stays as a precaution.
+
+**Result (written after the ranking, final run `tpydm_run_final2`).** The weak zone removed 6 535 of the passes rule
+v5 would rank; 7 710 remained. The top 5 that pass the detection check (8 checked) are in
+`outputs/figures/fig1_case_selection.csv` of the preview run. Rank 1: 2006363 / 8_574 (Melbourne Victory v Central
+Coast Mariners, minute 50, D. Arzani #7). He played the best pass by EV, #27 (P 0.75, EV 0.125; it failed); the
+normal passer, and both coach presets, would have played #22 (π′ 0.97, P 0.97, EV 0.028), EV cost 0.097. #27's
+reception point is 12.33 m from the ball with the nearest defender at 3.2 m: 0.19 m outside the length cut, so the
+declared rule keeps it although it sits at the zone's edge.
+
+**Amendment (01-12-2026, owner's decision, after the ranking).** FIGURE_1 and the video case are no longer rank 1.
+The evidence of the README is the aggregate results, not one pass, so the case is an illustrative example chosen by
+the authors by hand among the top 5 of rule v6, and the caption says so ("illustrative example chosen by the
+authors"). Rule v6 stays as the filter that makes the candidates (the weak-zone exclusion included). The top 5 were
+rendered as coach-view clips for that choice; `README_FIG1_CASE` is updated once the authors pick one.
