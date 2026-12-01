@@ -190,10 +190,11 @@ P is calibrated inside the zone (`outputs/xpass_check_summary.csv`). The exclusi
 of the candidate list; it is not a known defect of P.
 
 **Definitions changed (01-12-2026, owner's decision, after the ranking).** The normal player and the coach's idea are
-now separate: `typical` (shown as "normal player") is argmax π′ as before; the coach presets `progress` and
-`free_receiver` are argmax of z(EV) + z(progression) and z(EV) − z(receiver pressure) (`API_COACH_PRESETS`,
-`API_COACH_WEIGHT` = 1), without π′. Rule v6 was not re-run: the same 5 candidates were re-rendered with the new
-definitions (private `football/video_case_2026-12-01/candidates_v7/`). Under them the coach presets pick the best by
-EV in ranks 1 to 4; only rank 5 (2017461 / 8_736) changes, `progress` → #10 (27.2 m gained vs 11.4 m for the best by
-EV). The README case 1996435 / 8_337 keeps its bests (#6 for EV, normal player and progress; #20 for free receiver);
-`outputs/figures/fig1_case.png` was re-rendered with the new labels.
+now separate: `typical` (shown as "normal player") is argmax π′ as before; the coach presets maximise their own
+objective in expectation, without EV or π′ (`API_COACH_PRESETS`, `API_COACH_OBJECTIVES`): `progress` = argmax
+P × progression, `free_receiver` = argmax P × space at reception. (A first version the same day, z(EV) + z(d), let EV
+decide: in ranks 1 to 4 the coach's best was the best by EV.) Rule v6 was not re-run: the same 5 candidates were
+re-rendered (private `football/video_case_2026-12-01/candidates_v8/`). `progress` picks the best by EV in all 5 (8.9 to
+14.9 m gained); `free_receiver` picks the goalkeeper in all 5 (15 to 43 m of space, 5 to 58 m backwards, EV cost 0.07
+to 0.17). The README case 1996435 / 8_337 keeps #6 for EV, normal player and progress; free receiver now picks the
+goalkeeper #40 (EV cost 0.125); `outputs/figures/fig1_case.png` was re-rendered with the new labels.

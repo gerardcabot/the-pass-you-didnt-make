@@ -71,15 +71,16 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
   bootstrap coverage 0.50-0.88, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
   normal player vs coach (README Method 5) ........ outputs/priority_presets_summary.csv (pipeline/readme_figures.py
     --stage presets on the final run tpydm_run_final2, OUTPUT_DIR = a preview folder linking its cache, 01-12-2026;
-    presets params.API_PRIORITY_PRESETS / API_COACH_PRESETS, API_COACH_WEIGHT = 1; compliance intervals from
+    presets params.API_PRIORITY_PRESETS / API_COACH_PRESETS / API_COACH_OBJECTIVES; compliance intervals from
     analytics_cup.priority_compliance(by=()), 1 000 match-bootstrap replicates, 95 %):
     normal player = typical = {log_pi: 1} = argmax pi' (the pi column D uses): best differs from the best by EV in
     13 639 / 15 572 = 0.8759 -> "88 %"; typical best = chosen option (share_follows) 0.5045 -> "50 %"; ev best = chosen
-    0.1535 -> "15 %". Coach progress = {ev: 1, progression: 1}: best differs from the best by EV in 5 943 / 15 572 =
-    0.3816 -> "38 %"; mean progression of its best 22.52 m vs 17.03 m for the best by EV -> "22.5 m gained vs 17.0";
-    share_follows 0.1040 [0.0957; 0.1135] -> "10.4 % [9.6; 11.4]". Coach free_receiver = {ev: 1,
-    receiver_pressure: -1}: share_follows 0.1263 [0.1222; 0.1305] -> "12.6 % [12.2; 13.1]" (best differs from the best
-    by EV in 0.724; not cited)
+    0.1535 -> "15 %". Coach progress = argmax p_success x progression: best differs from the best by EV in 0.4992 ->
+    "50 %"; mean_ev_cost 0.0029 -> "0.003"; share_follows 0.1266 [0.1153; 0.1378] -> "12.7 % [11.5; 13.8]" (mean
+    progression of its best 18.6 m, best by EV 17.0 m; not cited). Coach free_receiver = argmax p_success x
+    def_dist_at_reception_cv: mean progression of its best -26.1 m -> "back passes (-26 m)" (mean space 29.1 m, best
+    by EV 5.4 m; differs from the best by EV in 0.985, mean_ev_cost 0.034; not cited); share_follows 0.0555 [0.0462;
+    0.0655] -> "5.5 % [4.6; 6.5]"
   pooled choice weights (no longer a preset) ...... outputs/typical_priorities.csv (pipeline/typical_priorities.py;
     beyond log pi'; not cited in the README since 01-12-2026, kept for the within-set scales API Mode 2 reads)
   per-team weights ................................. outputs/team_weights_spread.csv (copy of the private study
@@ -123,10 +124,11 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
   Figure 1 case: 1996435 8_337, rank 1 of rule v5 (30-11-2026, docs/notes/fig1_selection_rule.md: the largest
     EV cost of a preset whose best differs from the best by EV; 11 977 ranked passes before the detection check, the
     first one passed it) ............................ outputs/figures/fig1_case_choice.csv (the candidate table
-    fig1_case_selection.csv stays local); pipeline/readme_figures.py --stage select / fig1. Bests under the
+    fig1_case_selection.csv stays local); pipeline/readme_figures.py --stage select / fig1. Bests under the final
     01-12-2026 definitions (evaluate_pass on tpydm_run_final2): EV #6 (0.107), normal player #6, coach progress #6,
-    coach free receiver #20 = the chosen pass (EV 0.038, ev_cost 0.069); fig1_case.png re-rendered with
-    readme_figures.render on the fig1_case_choice.csv row (docs/notes/fig1_selection_rule.md, last note)
+    coach free receiver #40 E. Cox, goalkeeper (P 0.81, EV -0.019, ev_cost 0.125, 36.0 m of space, -57.6 m); chosen
+    #20 (EV 0.038); fig1_case.png re-rendered with readme_figures.render on the fig1_case_choice.csv row
+    (docs/notes/fig1_selection_rule.md, last note)
     best by EV #6 EV 0.107 (P 0.74), also best under typical and progress; free_receiver best #20 = the chosen pass,
     EV 0.038 (P 0.83), ev_cost 0.069; turn time does not change the best option of this pass. Superseded: rule v3/v4
     case 1899585 8_106 (#22 best under every preset, cost 0)

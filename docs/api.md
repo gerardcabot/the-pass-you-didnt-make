@@ -129,16 +129,20 @@ the **normal player** describes what passers do; the **coach's idea** is an obje
 - `"typical"`, the normal player: `{"log_pi": 1}`, the pass an average passer would most likely make here, the option
   of highest typical-player choice probability `pi` (π′, the reference of D). Descriptive, not a recommendation.
   `priority_score` is then `log pi` (nats).
-- `"progress"` and `"free_receiver"`, the coach's idea: best option = argmax of `z(ev) + w * z(progression)` and of
-  `z(ev) - w * z(receiver_pressure)` (more space at reception), z = the value over its within-set SD, `w = 1`
-  (`API_COACH_WEIGHT`: "the coach values progression as much as expected value"; presets in `API_COACH_PRESETS`).
-  They do not use `pi`. `priority_score = sd_ev * (z(ev) ± w * z(d))` is in EPV.
+- `"progress"` and `"free_receiver"`, the coach's idea, each its own objective in expectation, with neither EV nor
+  `pi` in it: `"progress"` = `{"expected_progression": 1}`, the option of highest `p_success * dim_progression`
+  (expected metres gained; a failed pass gains nothing; a backward option scores negative and is still ranked, the
+  least ground given up first); `"free_receiver"` = `{"expected_space": 1}`, the option of highest
+  `p_success * def_dist_at_reception_cv` (expected metres to the nearest defender at reception). No weight is set by
+  hand (`API_COACH_PRESETS`, `API_COACH_OBJECTIVES`); `priority_score` is the objective in metres. EV stays separate:
+  `ev_cost` is what the coach's pick gives up against the best by EV.
 - a dict over the dimensions `ev`, `receiver_pressure` and `progression` (`analytics_cup.dimension_table()` lists them)
-  and the term `log_pi`, for example `{"ev": 1, "progression": 0.5}` (a coach who values progression half as much as
+  and the term `log_pi` (the coach objectives `expected_progression` / `expected_space` are used alone), for example `{"ev": 1, "progression": 0.5}` (a coach who values progression half as much as
   EV; EPV score) or `{"log_pi": 1, "progression": 0.5}` (the normal player tilted towards progression; utility in nats).
   Zero weights are dropped, an unknown dimension raises `ValueError`.
 - Until 01-12-2026 `"typical"` was the pooled choice weights of `outputs/typical_priorities.csv` (partial effects beyond
-  `log pi`, no passer on their own), and the coach presets were `log pi` plus the weight (a tilted normal player).
+  `log pi`, no passer on their own); the coach presets were first `log pi` plus a weight (a tilted normal player), then
+  `z(ev) + z(d)` (EV dominated the pick).
 
 Weights are per standard deviation (SD) of the dimension within an option set (pooled over every option set of the
 run): the best option maximises `sum_d w_d * dim_d / sd_d`. `priority_score = sd_ev * sum_d w_d * dim_d / sd_d` is in
@@ -172,8 +176,8 @@ print(r[["team_id", "n_passes", "share_follows", "share_follows_lo", "share_foll
 ```
 
 `evaluate_possession` raises `ValueError` for a possession without an evaluated pass (and past the last one), hence
-the `try`. A single match gives no interval (`n_matches` = 1). Over the final run, 10.4 % [9.6; 11.4] of passes follow
-`"progress"` and 12.6 % [12.2; 13.1] follow `"free_receiver"`; 50.4 % are the normal player's pass
+the `try`. A single match gives no interval (`n_matches` = 1). Over the final run, 12.7 % [11.5; 13.8] of passes follow
+`"progress"` and 5.5 % [4.6; 6.5] follow `"free_receiver"`; 50.4 % are the normal player's pass
 (`outputs/priority_presets_summary.csv`).
 
 ## Output columns
