@@ -1856,7 +1856,7 @@ API_LOG_PI_TERM = Param("log_pi", "REGLA",
                         "exp(sum_d w_d z_d), an exponential tilt of the normal passer's choice; priority_score is that "
                         "utility (nats), not EPV. Without it, priority_score = s_ev sum_d w_d dim_d / s_d (EPV). Only "
                         "the descriptive preset 'typical' and custom weight sets use it; the coach presets "
-                        "(API_COACH_PRESETS) never do")
+                        "(API_COACH_PRESETS, API_COACH_OBJECTIVES) never do")
 API_PRIORITY_PRESETS = Param({"ev": {"ev": 1.0}, "typical": {"log_pi": 1.0}}, "REGLA",
                              "named weight sets for the priorities argument of evaluate_*; any dimension with values "
                              "(VALUE or PREFERENCE, analytics_cup.dimensions) and the term API_LOG_PI_TERM may carry "
@@ -1869,27 +1869,34 @@ API_PRIORITY_PRESETS = Param({"ev": {"ev": 1.0}, "typical": {"log_pi": 1.0}}, "R
                              "meant the pooled choice weights without log pi' (pipeline/typical_priorities.py, "
                              "API_POOLED_WEIGHTS_FILE); those weights are partial effects beyond log pi' in a joint "
                              "model, describe no passer on their own and are no longer a preset")
-API_COACH_WEIGHT = Param(1.0, "REGLA",
-                         "weight w of the emphasised dimension in a coach preset, per within-option-set SD "
-                         "(API_PRIORITY_SCALE), next to weight 1 on ev: best option = argmax of z_ev + w z_d. w = 1 is "
-                         "the coach's statement 'I value this dimension as much as expected value': one within-set SD "
-                         "of the dimension is worth one within-set SD of EV (s_ev EPV). Declared, not fitted: a coach "
-                         "preset is the coach's objective, independent of what passers do (pi'), so it is not learned "
-                         "from choices (owner's decision 01-12-2026); the blind analyst review fixed the same size 1 "
-                         "before any answer and reports 0.5 and 2.0 as sensitivity "
-                         "(football/blind_review_2026-11-29/GATE.md, Amendments 2 and 3)")
-API_COACH_PRESETS = Param({"progress": {"progression": 1.0}, "free_receiver": {"receiver_pressure": -1.0}}, "REGLA",
-                          "coach presets: name -> {dimension: direction}; the preset's weights are {ev: 1, dimension: "
-                          "direction * API_COACH_WEIGHT}, so its best option is argmax of z_ev + w z_d (z = value / "
-                          "pooled within-set SD, API_PRIORITY_SCALE) and priority_score = s_ev (z_ev + w z_d) is in "
-                          "EPV. progress = EV plus progression (ground gained towards the opponent goal); "
-                          "free_receiver = EV minus receiver_pressure (more space at reception; it does not weigh P "
-                          "beyond what EV holds). No log pi' term: the coach's idea does not depend on what a normal "
-                          "player would do (API_PRIORITY_PRESETS 'typical'), so a player follows the coach when his "
-                          "chosen option is the preset's best (follows_priority). The two main scenarios of the blind "
-                          "analyst review (football/blind_review_2026-11-29/GATE.md, Amendments 2 and 3). Until 01-12 "
-                          "they were log pi' plus the weight (API_DERIVED_PRESETS, removed), and before that offsets on "
-                          "the pooled weights (API_POOLED_WEIGHTS_FILE)")
+API_COACH_OBJECTIVES = Param({"expected_progression": "p_success * dim_progression",
+                              "expected_space": "p_success * def_dist_at_reception_cv"}, "REGLA",
+                             "reserved priority terms of the coach's idea, each an expected value in its own unit, "
+                             "unscaled: expected_progression = P(success) x progression (m gained towards the opponent "
+                             "goal; a failed pass gains 0 m; a backward option has negative progression and so a "
+                             "negative product, kept as is: the argmax still ranks it, and among backward options it "
+                             "prefers the one that gives up the least ground in expectation); expected_space = "
+                             "P(success) x def_dist_at_reception_cv (m from the reception point to the nearest defender "
+                             "with every player advanced at constant velocity, the distance pi' and receiver_pressure "
+                             "use; a failed pass gives no space). P = p_success, P with the passer's turn time (the "
+                             "headline P); f (p_executable) is not in it, the owner's definition 01-12-2026. Neither "
+                             "holds EV: EV stays a separate figure (ev_cost). A term is used alone (no other weight in "
+                             "the set), so its best option is its argmax and priority_score is the term itself (its "
+                             "unit, times the weight)")
+API_COACH_PRESETS = Param({"progress": {"expected_progression": 1.0}, "free_receiver": {"expected_space": 1.0}},
+                          "REGLA",
+                          "coach presets (owner's decision 01-12-2026, final): each maximises its own objective in "
+                          "expectation (API_COACH_OBJECTIVES), with no EV and no pi' in it: progress = argmax P x "
+                          "progression (expected metres gained), free_receiver = argmax P x space at reception "
+                          "(expected space, m). No hand-set weight: one term alone, so the scale and the weight do "
+                          "not change the argmax. The coach's idea is a target, independent of what a normal player "
+                          "does (API_PRIORITY_PRESETS 'typical'); a pass follows it when the chosen option is its best "
+                          "(follows_priority), and ev_cost = EV of the best by EV minus EV of the preset's best is "
+                          "what the idea costs in EV. The two main scenarios of the blind analyst review "
+                          "(football/blind_review_2026-11-29/GATE.md, Amendments 2 and 3). Superseded the same day: "
+                          "z_ev + 1 z_d (EV dominated: in 4 of the 5 rule-v6 candidates the coach's best was the best "
+                          "by EV, and free_receiver kept a receiver 0.43 m from a defender), and before that log pi' "
+                          "plus the weight (API_DERIVED_PRESETS)")
 API_PRIORITY_SCALE = Param("pooled within-option-set SD over every option set of the run", "REGLA",
                            "standardisation of the priorities: best option = argmax over the pass's option set "
                            "(is_option) of sum_d w_d dim_d / s_d, s_d = sqrt(sum over passes of sum_j (dim_dj - mean "
@@ -1959,9 +1966,9 @@ ANIM_PRIORITY_LABELS = Param({"ev": "highest EV", "typical": "normal player", "p
                              "animate_pass caption name of each priority preset")
 ANIM_PRIORITY_NOTES = Param({"ev": "the pass with the highest expected value",
                              "typical": "what an average passer would most likely do here (descriptive)",
-                             "progress": "the coach's idea: expected value and ground gained, valued equally",
-                             "free_receiver": "the coach's idea: expected value and a receiver with space, valued "
-                                              "equally"},
+                             "progress": "the coach's idea: most ground gained in expectation (P x metres)",
+                             "free_receiver": "the coach's idea: most space at reception in expectation (P x metres "
+                                              "to the nearest defender)"},
                             "TABLE_ONLY", "animate_pass: one plain line under the caption per priority preset "
                                           "(API_PRIORITY_PRESETS, API_COACH_PRESETS)")
 API_BUNDLE_DIR = Param("model_bundle", "REGLA", "folder under <OUTPUT_DIR>/cache that pipeline/model_bundle.py writes: "

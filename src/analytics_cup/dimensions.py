@@ -19,9 +19,12 @@ A weight may also fall on the reserved term log_pi (params.API_LOG_PI_TERM): log
 probability D uses, unscaled. Such priorities are a choice model, utility = w log pi' + sum_d w_d z_d (priority_score in
 nats). Two ideas are kept apart (owner's decision 01-12-2026). The NORMAL PLAYER, preset "typical" = {log_pi: 1}, is
 descriptive: the pass an average passer would most likely make. The COACH'S IDEA, presets "progress" and
-"free_receiver" (params.API_COACH_PRESETS, API_COACH_WEIGHT), is the coach's own objective, independent of pi': best
-option = argmax of z_ev + w z_d. Whether a pass executes the coach's idea is follows_priority (the chosen option is the
-best under the priorities), and priority_compliance summarises it per player or team with match-bootstrap intervals.
+"free_receiver" (params.API_COACH_PRESETS), is the coach's own objective in expectation, with neither EV nor pi' in it:
+the reserved terms expected_progression = P x progression and expected_space = P x def_dist_at_reception_cv
+(params.API_COACH_OBJECTIVES, coach_objective), each used alone, so the best option is its argmax and no weight is
+set by hand; EV stays separate (ev_cost). Whether a pass executes the coach's idea is follows_priority (the chosen
+option is the best under the priorities), and priority_compliance summarises it per player or team with match-bootstrap
+intervals.
 """
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -111,13 +114,19 @@ def log_pi_term() -> str:
     return P.API_LOG_PI_TERM.value
 
 
-def coach_preset(name: str) -> dict[str, float]:
-    """Weights of a coach preset (params.API_COACH_PRESETS): ev 1 plus the emphasised dimension at direction *
-    params.API_COACH_WEIGHT; no log pi' term."""
-    weights = {value_dimension(): 1.0}
-    for k, direction in P.API_COACH_PRESETS.value[name].items():
-        weights[k] = weights.get(k, 0.0) + float(direction) * float(P.API_COACH_WEIGHT.value)
-    return weights
+def coach_objective(table: pd.DataFrame, name: str) -> pd.Series:
+    """A reserved term of the coach's idea (params.API_COACH_OBJECTIVES) per option: expected_progression = p_success x
+    progression (m), expected_space = p_success x def_dist_at_reception_cv (m); NaN where an input is missing."""
+    if name == "expected_progression":
+        return table["p_success"].astype(float) * _progression(table).astype(float)
+    if name == "expected_space":
+        return table["p_success"].astype(float) * table["def_dist_at_reception_cv"].astype(float)
+    raise ValueError(f"unknown coach objective {name!r}; terms: {sorted(P.API_COACH_OBJECTIVES.value)}")
+
+
+def reserved_terms() -> set[str]:
+    """Priority keys that are not registered dimensions: log_pi and the coach objectives."""
+    return {log_pi_term(), *P.API_COACH_OBJECTIVES.value}
 
 
 def resolve_priorities(priorities: str | Mapping[str, float]) -> dict[str, float]:
@@ -127,7 +136,7 @@ def resolve_priorities(priorities: str | Mapping[str, float]) -> dict[str, float
     coach = P.API_COACH_PRESETS.value
     if isinstance(priorities, str):
         if priorities in coach:
-            priorities = coach_preset(priorities)
+            priorities = coach[priorities]
         elif priorities in presets:
             priorities = presets[priorities]
         else:
@@ -138,19 +147,22 @@ def resolve_priorities(priorities: str | Mapping[str, float]) -> dict[str, float
     for k, v in w.items():
         if not np.isfinite(v):
             raise ValueError(f"weight of {k!r} is not finite: {v}")
-        if k == log_pi_term():
+        if k in reserved_terms():
             continue
         if k not in DIMENSIONS:
-            raise ValueError(f"unknown dimension {k!r}; registered: {sorted(DIMENSIONS)} and the term "
-                             f"{log_pi_term()!r}")
+            raise ValueError(f"unknown dimension {k!r}; registered: {sorted(DIMENSIONS)} and the terms "
+                             f"{sorted(reserved_terms())}")
         if not DIMENSIONS[k].has_values:
             raise ValueError(f"dimension {k!r} is a placeholder without values; it cannot carry priority weight")
+    objectives = [k for k in w if k in P.API_COACH_OBJECTIVES.value]
+    if objectives and len(w) > 1:
+        raise ValueError(f"the coach objective {objectives[0]!r} is used alone (own unit, unscaled); got {sorted(w)}")
     return w
 
 
 def weighted_dimensions(weights: Mapping[str, float]) -> list[str]:
-    """The registered dimensions that carry weight (every key but the term log_pi)."""
-    return [k for k in weights if k != log_pi_term()]
+    """The registered dimensions that carry weight (every key but the reserved terms)."""
+    return [k for k in weights if k not in reserved_terms()]
 
 
 def needs_scales(weights: Mapping[str, float]) -> bool:
@@ -187,7 +199,7 @@ def priority_coefficients(weights: Mapping[str, float], scales: Mapping[str, flo
     v = value_dimension()
     if log_pi_term() in weights:
         return {k: weights[k] / scales[k] for k in weighted_dimensions(weights)}
-    return {k: w if k == v else w * scales[v] / scales[k] for k, w in weights.items()}
+    return {k: weights[k] if k == v else weights[k] * scales[v] / scales[k] for k in weighted_dimensions(weights)}
 
 
 def log_pi(table: pd.DataFrame) -> pd.Series:
@@ -199,8 +211,9 @@ def log_pi(table: pd.DataFrame) -> pd.Series:
 def add_priority_columns(table: pd.DataFrame, weights: Mapping[str, float],
                          scales: Mapping[str, float] | None = None) -> pd.DataFrame:
     """priority_score = s_ev sum_d w_d dim_d / s_d (EPV), or with the term log_pi w log pi' + sum_d w_d dim_d / s_d
-    (nats); scales = s_d from dimension_scales, needed when needs_scales(weights). is_best_priority = the option of the
-    pass's option set with the highest finite score (ties: the first in table order). Pass level, NaN / missing when no
+    (nats), or w x a coach objective (its unit, m); scales = s_d from dimension_scales, needed when
+    needs_scales(weights). is_best_priority = the option of the pass's option set with the highest finite score (ties:
+    the first in table order). Pass level, NaN / missing when no
     option has a finite score (e.g. a pass without pi'): ev_cost = ev of the best option by ev minus ev of the best
     option under the priorities (>= 0; 0 under the default priorities); follows_priority = the chosen option is the best
     under the priorities (the pass executes the priority); ev_cost_of_choice_vs_priority = ev of the best option under
@@ -212,6 +225,9 @@ def add_priority_columns(table: pd.DataFrame, weights: Mapping[str, float],
     score = sum((c * out[f"dim_{k}"] for k, c in coef.items()), pd.Series(0.0, index=out.index))
     if log_pi_term() in weights:
         score = score + weights[log_pi_term()] * log_pi(out)
+    for k in P.API_COACH_OBJECTIVES.value:
+        if k in weights:
+            score = score + weights[k] * coach_objective(out, k)
     out["priority_score"] = np.where(out["is_option"], score, np.nan)
     out["is_best_priority"] = is_group_max(out, "priority_score")
     keys = [out[k] for k in PASS_KEYS]

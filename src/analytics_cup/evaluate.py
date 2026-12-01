@@ -86,9 +86,10 @@ def evaluate_pass(match_id: int, event_id: str | None = None, *, frame: int | No
     """Option table of one pass, given its dynamic-event id or a tracking frame inside its player possession.
 
     priorities: a preset name of params.API_PRIORITY_PRESETS ('ev'; 'typical' = the normal player, the pass an
-    average passer would most likely make, argmax pi') / API_COACH_PRESETS ('progress', 'free_receiver': the coach's
-    idea, argmax of z_ev + API_COACH_WEIGHT z_d, independent of pi') or {dimension: weight}, weights per within-set SD
-    of each dimension (params.API_PRIORITY_SCALE), plus optionally the term 'log_pi' (params.API_LOG_PI_TERM); adds
+    average passer would most likely make, argmax pi') / API_COACH_PRESETS ('progress' = argmax P x progression,
+    'free_receiver' = argmax P x space at reception: the coach's idea in expectation, without EV or pi') or {dimension:
+    weight}, weights per within-set SD of each dimension (params.API_PRIORITY_SCALE), plus optionally the term 'log_pi'
+    (params.API_LOG_PI_TERM); adds
     priority_score (EPV, or nats with log_pi), is_best_priority (the best option under these priorities), ev_cost (EV
     of the best option by EV minus EV of that option), follows_priority (the chosen option is that option) and
     ev_cost_of_choice_vs_priority (EV of that option minus EV of the chosen one); dimensions.priority_compliance

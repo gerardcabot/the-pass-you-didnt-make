@@ -48,23 +48,58 @@ def test_typical_needs_no_file_of_the_pooled_weights(tree: Tree) -> None:
     assert t["is_best_priority"].sum() == 1
 
 
-def test_a_coach_preset_is_the_argmax_of_z_ev_plus_z_of_its_dimension(tree: Tree) -> None:
-    run = every_option(tree)
-    s = {c: within_set_sd(run, f"dim_{c}") for c in ("ev", "receiver_pressure", "progression")}
-    w = P.API_COACH_WEIGHT.value
-    assert w == 1.0
-    assert P.API_COACH_PRESETS.value == {"progress": {"progression": 1.0}, "free_receiver": {"receiver_pressure": -1.0}}
-    for name, extra in P.API_COACH_PRESETS.value.items():
-        (dim, direction), = extra.items()
+def test_a_coach_preset_is_the_argmax_of_its_expected_objective(tree: Tree) -> None:
+    assert P.API_COACH_PRESETS.value == {"progress": {"expected_progression": 1.0},
+                                         "free_receiver": {"expected_space": 1.0}}
+    assert not hasattr(P, "API_COACH_WEIGHT")
+    objective = {"progress": lambda t: t["p_success"] * t["dim_progression"],
+                 "free_receiver": lambda t: t["p_success"] * t["def_dist_at_reception_cv"]}
+    for name in P.API_COACH_PRESETS.value:
         weights = dims.resolve_priorities(name)
-        assert weights == {"ev": 1.0, dim: direction * w}
-        assert dims.log_pi_term() not in weights
+        assert not dims.needs_scales(weights) and dims.log_pi_term() not in weights and "ev" not in weights
         for m, e in KEYS_OF_PASSES:
             t = E.evaluate_pass(int(m), e, priorities=name, outputs=tree.outputs, opendata=tree.opendata)
             o = t["is_option"]
-            z = t["ev"] / s["ev"] + direction * w * t[f"dim_{dim}"] / s[dim]
-            np.testing.assert_allclose(t.loc[o, "priority_score"], (s["ev"] * z)[o], rtol=1e-12)
-            assert t["is_best_priority"].sum() == 1 and bool(t.loc[int(z.where(o).idxmax()), "is_best_priority"])
+            u = objective[name](t)
+            np.testing.assert_allclose(t.loc[o, "priority_score"], u[o], rtol=0, atol=1e-15)
+            assert t["is_best_priority"].sum() == 1 and bool(t.loc[int(u.where(o).idxmax()), "is_best_priority"])
+
+
+def toy_options() -> pd.DataFrame:
+    rows = [dict(receiver_id=2, ev=0.10, p_success=0.95, dest_x=12.0, dest_y=0.0, def_dist_at_reception_cv=1.0),
+            dict(receiver_id=3, ev=0.02, p_success=0.60, dest_x=40.0, dest_y=0.0, def_dist_at_reception_cv=4.0),
+            dict(receiver_id=4, ev=0.03, p_success=0.90, dest_x=-5.0, dest_y=0.0, def_dist_at_reception_cv=12.0),
+            dict(receiver_id=5, ev=0.05, p_success=0.30, dest_x=45.0, dest_y=0.0, def_dist_at_reception_cv=30.0)]
+    t = pd.DataFrame(rows).assign(match_id=1, event_id="8_1", ball_x=10.0, ball_y=0.0, goal_x=52.5, is_option=True,
+                                  pi=[0.4, 0.2, 0.3, 0.1])
+    t["is_best_ev"] = t["ev"] == t["ev"].max()
+    t["chosen"] = t["receiver_id"] == 4
+    return dims.add_dimension_columns(t)
+
+
+def test_the_coach_picks_its_objective_even_when_ev_is_lower() -> None:
+    t = toy_options()
+    progress = dims.add_priority_columns(t, dims.resolve_priorities("progress"))
+    space = dims.add_priority_columns(t, dims.resolve_priorities("free_receiver"))
+    np.testing.assert_allclose(progress["priority_score"], [0.95 * 2.0, 0.60 * 30.0, 0.90 * -15.0, 0.30 * 35.0])
+    np.testing.assert_allclose(space["priority_score"], [0.95, 2.4, 10.8, 9.0])
+    assert progress.loc[progress["is_best_priority"], "receiver_id"].tolist() == [3]
+    assert space.loc[space["is_best_priority"], "receiver_id"].tolist() == [4]
+    np.testing.assert_allclose(progress["ev_cost"], 0.10 - 0.02)
+    np.testing.assert_allclose(space["ev_cost"], 0.10 - 0.03)
+    assert not progress["follows_priority"].any() and space["follows_priority"].all()
+    np.testing.assert_allclose(progress["ev_cost_of_choice_vs_priority"], 0.02 - 0.03)
+    for out in (progress, space):
+        pd.testing.assert_series_equal(out["ev"], t["ev"])
+        assert out["is_best_ev"].tolist() == t["is_best_ev"].tolist()
+
+
+def test_a_coach_objective_is_used_alone() -> None:
+    with pytest.raises(ValueError, match="used alone"):
+        dims.resolve_priorities({"expected_progression": 1.0, "ev": 1.0})
+    with pytest.raises(ValueError, match="unknown dimension"):
+        dims.resolve_priorities({"expected_pace": 1.0})
+    assert set(P.API_COACH_OBJECTIVES.value) == {"expected_progression", "expected_space"}
 
 
 def test_the_coach_presets_do_not_read_pi(tree: Tree) -> None:
