@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import minimize
 
 import run_all
 import typical_priorities as TP
@@ -16,10 +17,6 @@ from conftest import ROOT
 from test_evaluate import PASSES, RUN_ENV, Tree, build_tree, every_option, within_set_sd
 
 STEM = P.API_POOLED_WEIGHTS_FILE.value
-V2_POOLED_BETA_PER_SD = {"logpi": 1.702474103525234, "ev": 0.49215188009323946,
-                         "receiver_pressure": -0.16518874343529127, "progression": 0.21557196999466324}
-V2_SCALE = {"logpi": 1.697538285594133, "ev": 0.014563505546545886, "receiver_pressure": 0.8954860274740783,
-            "progression": 15.736297491688534}
 KEYS_OF_PASSES = sorted({(p["match_id"], p["event_id"]) for p in PASSES})
 
 
@@ -217,21 +214,99 @@ def test_the_pooled_dimensions_are_registered_with_values_and_include_the_value_
         assert dims.DIMENSIONS[name].has_values
 
 
+class PooledPasses:
+    def __init__(self, x: np.ndarray, starts: np.ndarray, chosen_rows: np.ndarray, matches: np.ndarray) -> None:
+        self.x, self.starts, self.chosen_rows, self.matches = x, starts, chosen_rows, matches
+        self.sizes = np.diff(np.append(starts, len(x)))
+        self.pass_of_row = np.repeat(np.arange(len(starts)), self.sizes)
+
+
+def usable_passes(cache: Path) -> PooledPasses:
+    t = E._match_table(cache, None)
+    t = dims.add_dimension_columns(t.assign(passer_name=pd.NA, receiver_name=pd.NA,
+                                            receiver_number=pd.NA)[E.BASE_COLUMNS])
+    t = t.assign(logpi=np.log(t["pi"].where(t["is_option"])))
+    columns = ["logpi", *[f"dim_{d}" for d in TP.DIMS]]
+    rows, starts, chosen_rows, matches, n = [], [], [], [], 0
+    for (match, _), g in t.groupby(["match_id", "event_id"], sort=False):
+        chosen = g["chosen"].to_numpy(bool)
+        option = g["is_option"].to_numpy(bool)
+        if chosen.sum() != 1 or not option[chosen.argmax()] or option.sum() < 2:
+            continue
+        x = g.loc[option, columns].to_numpy(float)
+        if not np.isfinite(x).all():
+            continue
+        starts.append(n)
+        chosen_rows.append(n + int(np.flatnonzero(chosen[option])[0]))
+        matches.append(int(match))
+        rows.append(x)
+        n += len(x)
+    return PooledPasses(np.vstack(rows), np.array(starts), np.array(chosen_rows), np.array(matches))
+
+
+def independent_scales(cache: Path, passes: PooledPasses) -> dict[str, float]:
+    t = E._match_table(cache, None)
+    t = dims.add_dimension_columns(t.assign(passer_name=pd.NA, receiver_name=pd.NA,
+                                            receiver_number=pd.NA)[E.BASE_COLUMNS])
+    logpi = passes.x[:, 0]
+    mean = np.add.reduceat(logpi, passes.starts) / passes.sizes
+    ss = ((logpi - mean[passes.pass_of_row]) ** 2).sum()
+    scales = {"logpi": float(np.sqrt(ss / (passes.sizes - 1).sum()))}
+    return scales | {d: within_set_sd(t, f"dim_{d}") for d in TP.DIMS}
+
+
+def independent_pooled_logit(z: np.ndarray, passes: PooledPasses) -> np.ndarray:
+    def negative_log_likelihood(b: np.ndarray) -> tuple[float, np.ndarray]:
+        u = z @ b
+        peak = np.maximum.reduceat(u, passes.starts)
+        e = np.exp(u - peak[passes.pass_of_row])
+        total = np.add.reduceat(e, passes.starts)
+        p = e / total[passes.pass_of_row]
+        value = -(u[passes.chosen_rows].sum() - (peak + np.log(total)).sum())
+        gradient = -(z[passes.chosen_rows].sum(0) - (p[:, None] * z).sum(0))
+        return value, gradient
+
+    return minimize(negative_log_likelihood, np.zeros(z.shape[1]), jac=True, method="BFGS",
+                    options=dict(gtol=1e-9, maxiter=500)).x
+
+
+def test_the_independent_pooled_logit_recovers_known_coefficients_and_agrees_with_the_stage_fit() -> None:
+    beta = np.array([1.5, 0.5, -0.2, 0.25])
+    rng = np.random.default_rng(7)
+    n, k = 3000, 6
+    z = rng.normal(size=(n, k, len(beta)))
+    chosen = (z @ beta + rng.gumbel(size=(n, k))).argmax(1)
+    passes = PooledPasses(z.reshape(n * k, -1), np.arange(n) * k, np.arange(n) * k + chosen, np.zeros(n, dtype=int))
+    independent = independent_pooled_logit(passes.x, passes)
+    stage, _ = TP.fit(dict(Z=z, M=np.ones((n, k), dtype=bool), ci=chosen))
+    np.testing.assert_allclose(independent, stage, rtol=0, atol=1e-7)
+    assert (np.abs(independent - beta) < 0.1).all()
+
+
 @pytest.mark.skipif(not os.environ.get(RUN_ENV), reason=f"{RUN_ENV} (output folder of a full run) not set")
-def test_real_run_weights_reproduce_the_team_weights_v2_pooled_fit() -> None:
+def test_real_run_pooled_fit_equals_an_independent_conditional_logit_on_the_same_run() -> None:
     out = Path(os.environ[RUN_ENV])
-    d = TP.design(out / "cache")
-    beta, _ = TP.fit(d)
-    assert len(d["ci"]) == 15572
-    np.testing.assert_allclose(d["scale"]["logpi"], V2_SCALE["logpi"], rtol=1e-9)
-    for k in TP.DIMS:
-        np.testing.assert_allclose(d["scale"][k], V2_SCALE[k], rtol=1e-9)
-    np.testing.assert_allclose(beta, [V2_POOLED_BETA_PER_SD[t] for t in TP.TERMS], rtol=0, atol=1e-4)
+    cache = out / "cache"
+    passes = usable_passes(cache)
+    scales = independent_scales(cache, passes)
+    z = passes.x / np.array([scales[t] for t in TP.TERMS])
+    beta = independent_pooled_logit(z, passes)
+    d = TP.design(cache)
+    assert len(d["ci"]) == len(passes.starts)
+    for t in TP.TERMS:
+        np.testing.assert_allclose(d["scale"][t], scales[t], rtol=1e-9)
+    stage_beta, _ = TP.fit(d)
+    np.testing.assert_allclose(stage_beta, beta, rtol=0, atol=1e-7)
     csv = pd.read_csv(out / f"{STEM}.csv").set_index("term")
-    np.testing.assert_allclose(csv["beta_per_sd"], beta, rtol=0, atol=1e-9)
+    assert csv.index.tolist() == TP.TERMS
+    np.testing.assert_allclose(csv["beta_per_sd"], beta, rtol=0, atol=1e-7)
+    np.testing.assert_allclose(csv["scale"], [scales[t] for t in TP.TERMS], rtol=1e-9)
+    assert csv["n_passes"].eq(len(passes.starts)).all()
+    assert csv["n_matches"].eq(len(np.unique(passes.matches))).all()
     assert ((csv["ci_lo"] < csv["beta_per_sd"]) & (csv["beta_per_sd"] < csv["ci_hi"])).all()
     assert csv["boot_b"].eq(P.STEP5_BOOT_B.value).all() and csv["ci_level"].eq(P.STEP5_CI_LEVEL.value).all()
     assert csv["n_best_changes"].eq(TP.best_changes(d["Z"], d["M"], TP.ratios(beta))).all()
-    got = json.loads((out / "cache" / f"{STEM}.json").read_text(encoding="utf-8"))["weights"]
-    np.testing.assert_allclose([got[k] for k in TP.DIMS], beta[1:] / beta[1], rtol=0, atol=1e-9)
-    assert got["ev"] == 1.0
+    got = json.loads((cache / f"{STEM}.json").read_text(encoding="utf-8"))
+    np.testing.assert_allclose([got["weights"][k] for k in TP.DIMS], beta[1:] / beta[1], rtol=0, atol=1e-6)
+    assert got["weights"]["ev"] == 1.0
+    np.testing.assert_allclose([got["scales"][t] for t in TP.TERMS], [scales[t] for t in TP.TERMS], rtol=1e-9)
