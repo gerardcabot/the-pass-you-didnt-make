@@ -202,3 +202,22 @@ the normal player's own option), and in rank 5 the goalkeeper, because there the
 goalkeeper (the lowest EV of the set, so every option is feasible). The README case 1996435 / 8_337: the normal
 player's option is the best by EV, so it is the only feasible one and every preset picks #6;
 `outputs/figures/fig1_case.png` was re-rendered with the new labels.
+
+# The authors' choice (01-12-2026): an illustrative example, picked by hand
+
+Written after the ranking and after viewing the candidates. **The case is not the output of a rule.** Rule v6 (with
+the weak-zone exclusion) only filtered the candidates; the authors watched the coach-view clips of its top 5
+(private `football/video_case_2026-12-01/candidates_v9/`) and chose rank 4 by hand: 2013725 / 8_380 (Western United
+v Sydney FC, minute 38, B. Garuccio). The README's evidence is the aggregate results; this pass only illustrates
+them, and the caption says so ("illustrative, chosen by the authors"). Rank 1 (2006363 / 8_574) and rule v5's
+1996435 / 8_337 are no longer shown.
+
+Bests under the final definitions (`evaluate_pass` on `tpydm_run_final2`): best by EV #19 (P 0.84, EV 0.100), also
+the coach's `progress`; normal player #77 (EV 0.023, EV cost 0.077); coach `free_receiver` #32, the pass he made (P
+0.99, EV 0.037, EV cost 0.063). Turn time does not change the best option.
+
+`README_FIG1_CASE` = (2013725, "8_380"); `select` writes it to `fig1_case_choice.csv` with `selected_by` =
+`README_FIG1_CASE_LABEL` when it is among the candidates (rank 1 with a warning otherwise, e.g. on `run_all.py
+--fast`), and `fig1` adds the label to the figure title. Re-running `select` with the final coach presets
+(`API_COACH_PRESETS`) gave the same top 5 in the same order (7 932 ranked passes after the weak zone removed 5 599;
+6 checked for detection), so the pick is still rank 4.

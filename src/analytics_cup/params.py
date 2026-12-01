@@ -1686,15 +1686,17 @@ README_PROFILE_IDS = Param((133498, 9520), "REGLA",
                            "frozen 27-10-2026 (was readme_figures.PROFILE_IDS): PLAYER_A, PLAYER_B of FIGURE_2 = the "
                            "most-passing eligible player of two teams (docs/profile_spec.md); PLAYER_A's card is also "
                            "copied to outputs/figures/profile_<id>.png")
-README_FIG1_CASE = Param((1996435, "8_337"), "REGLA",
-                         "the FIGURE_1 case the README caption and the video narration describe: rank 1 of rule v5 "
-                         "(30-11-2026, docs/notes/fig1_selection_rule.md) on the final run tpydm_run_final, recorded "
-                         "after the ranking; readme_figures --stage select always takes rank 1 and warns when it is not "
-                         "this case. History: rule v3 froze 1899585 8_414 (v1.0 rank 1 of the turn-time regret), "
-                         "re-frozen 29-11 to 1899585 8_106; rule v4 showed that no priority changes its best option, so "
-                         "rule v5 selects by the coach output. Rule v6 (01-12-2026) makes the top "
-                         "README_FIG1_N_CANDIDATES candidates among which the authors pick the illustrative example by "
-                         "hand; this value changes when they do")
+README_FIG1_CASE = Param((2013725, "8_380"), "REGLA",
+                         "the FIGURE_1 case the README caption and the video describe: an illustrative example chosen "
+                         "by the authors by hand (01-12-2026) among the top README_FIG1_N_CANDIDATES candidates of rule "
+                         "v6 (rank 4; docs/notes/fig1_selection_rule.md) on the final run tpydm_run_final2. The "
+                         "evidence is the aggregate results; this pass only illustrates. readme_figures --stage select "
+                         "writes it to fig1_case_choice.csv when it is among the candidates, else rank 1 with a warning. "
+                         "History: rule v3 froze 1899585 8_414 (v1.0 rank 1 of the turn-time regret), re-frozen 29-11 "
+                         "to 1899585 8_106; rule v4 showed that no priority changes its best option, so rule v5 selected "
+                         "by the coach output (rank 1: 1996435 8_337); rule v6 (01-12-2026) makes the candidates")
+README_FIG1_CASE_LABEL = Param("illustrative example chosen by the authors", "TABLE_ONLY",
+                               "selected_by of fig1_case_choice.csv and the FIGURE_1 title note for README_FIG1_CASE")
 README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
                                 "rule v3 only (superseded by rule v5; kept for tools/fig1_regret_noise.py): SD of "
                                 "the change of the turn-time regret between two runs = SCALE * m ** POWER (one "

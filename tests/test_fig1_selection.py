@@ -146,3 +146,13 @@ def test_the_weak_zone_needs_both_a_short_pass_and_a_close_defender():
     t = pd.DataFrame({"ball_x": 0.0, "ball_y": 0.0, "dest_x": [lc, lc + 0.01, 1.0, 1.0], "dest_y": 0.0,
                       "def_dist_at_reception_cv": [rc, 1.0, rc + 0.01, 0.5]})
     assert F.in_weak_zone(t).tolist() == [True, False, False, True]
+
+
+def test_figure_1_is_the_authors_case_when_it_is_among_the_candidates_else_rank_1():
+    top = pd.DataFrame({"match_id": [1, 2, 2], "event_id": ["a", "b", "c"], "rank": [1, 2, 3]})
+    ch = F.authors_choice(top, (2, "c"))
+    assert ch[["rank", "selected_by"]].values.tolist() == [[3, P.README_FIG1_CASE_LABEL.value]]
+    assert (ch["captioned_match_id"].iloc[0], ch["captioned_event_id"].iloc[0]) == (2, "c")
+    fb = F.authors_choice(top, (9, "z"))
+    assert fb["rank"].tolist() == [1] and fb["selected_by"].iloc[0] != P.README_FIG1_CASE_LABEL.value
+    assert fb["captioned_event_id"].iloc[0] == "z"

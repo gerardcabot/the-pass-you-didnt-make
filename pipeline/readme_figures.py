@@ -20,7 +20,8 @@ Stages
            presets, then keys; FIGURE_1 = rank 1, a warning when it is not README_FIG1_CASE (the captioned case).
            Rule v6 (01-12-2026, in use): rule v5 with the normal-player presets (typical = argmax pi'), minus the
            passes whose best by EV or a preset's best lies in the weak zone of P (README_FIG1_WEAK_LENGTH_M,
-           README_FIG1_WEAK_DEF_DIST_M), excluded before ranking.
+           README_FIG1_WEAK_DEF_DIST_M), excluded before ranking. FIGURE_1 = README_FIG1_CASE, the illustrative
+           example the authors chose by hand among the candidates (rank 1 with a warning when it is not among them).
            -> outputs/figures/fig1_case_selection.csv (top README_FIG1_N_CANDIDATES), fig1_case_choice.csv
   presets: per priority preset (ev, typical = the normal player, the coach presets), over every pass of the run: share
            whose best differs from the best by EV, mean ev_cost, mean P / progression / space of its best, share of passes
@@ -318,18 +319,27 @@ def stage_select(_a):
     top = top.assign(n_ranked_before_detection=len(r), n_checked_for_detection=checked, **common)
     FDIR.mkdir(parents=True, exist_ok=True)
     top.to_csv(SEL, index=False)
-    case = tuple(P.README_FIG1_CASE.value)
-    ch = top.iloc[[0]].assign(captioned_match_id=case[0], captioned_event_id=str(case[1]))
+    case = (int(P.README_FIG1_CASE.value[0]), str(P.README_FIG1_CASE.value[1]))
+    ch = authors_choice(top, case)
     ch.to_csv(CHOICE, index=False)
     cols = ["rank"] + KEYS + ["chosen_player", "best_turn", "coach_preset", "coach_cost", "n_presets_changed"]
     print(top[cols + [f"best_{n}" for n in P.README_FIG1_PRESETS.value]].to_string())
     print(common, "ranked before detection:", len(r), "checked:", checked)
     c = ch.iloc[0]
-    print(f"FIGURE_1: {c['match_id']} {c['event_id']} (rule v6 rank 1)")
-    if (int(c["match_id"]), str(c["event_id"])) != (int(case[0]), str(case[1])):
-        print(f"WARNING: FIGURE_1 is not README_FIG1_CASE {case}; the README caption and the video narration describe "
-              f"that case and must be re-read")
+    print(f"FIGURE_1: {c['match_id']} {c['event_id']} (rule v6 rank {c['rank']}, {c['selected_by']})")
+    if (int(c["match_id"]), str(c["event_id"])) != case:
+        print(f"WARNING: README_FIG1_CASE {case} is not among the rule v6 candidates; FIGURE_1 falls back to rank 1, "
+              f"and the README caption and the video narration, which describe that case, must be re-read")
     assert common["share_best_matches_pipeline"] == 1.0, "option set differs from the pipeline's best_player_ev"
+
+
+def authors_choice(top: pd.DataFrame, case: tuple[int, str]) -> pd.DataFrame:
+    """The FIGURE_1 row: README_FIG1_CASE when it is among the candidates top (the authors' illustrative pick), else
+    rank 1; selected_by says which, captioned_* keep the case the caption describes."""
+    hit = top[(top["match_id"].astype(int) == case[0]) & (top["event_id"].astype(str) == case[1])]
+    by = P.README_FIG1_CASE_LABEL.value if len(hit) else "rank 1 (README_FIG1_CASE not among the candidates)"
+    return (hit if len(hit) else top.iloc[[0]]).assign(selected_by=by, captioned_match_id=case[0],
+                                                      captioned_event_id=case[1])
 
 
 def coach_bests(mid: int, eid: str, oi: pd.DataFrame, best: int) -> dict[str, int]:
@@ -350,7 +360,7 @@ def coach_bests(mid: int, eid: str, oi: pd.DataFrame, best: int) -> dict[str, in
     return out
 
 
-def render(s_, png, gif):
+def render(s_, png, gif, note: str = ""):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -438,7 +448,7 @@ def render(s_, png, gif):
         fig.set_layout_engine("none")
         ax.set_position([0.02, 0.255, 0.85, 0.655])
         fig.suptitle(f"{home} vs {away}, min {int(ctx.get('minute_start', s_['minute_start']))}: passer "
-                     f"#{num.get(passer, '?')} (attacking left to right)\n"
+                     f"#{num.get(passer, '?')} (attacking left to right){f' · {note}' if note else ''}\n"
                      f"Every pass he could have made (P = chance it arrives, EV = expected value) and the best pass "
                      f"under each priority", fontsize=11)
         ax.text(0.5, -0.01, "★ best by EV   ◆ chosen pass   black arrow: estimated passer orientation   hollow "
@@ -548,7 +558,8 @@ def _ranked():
 
 def stage_fig1(a):
     s_ = pd.read_csv(CHOICE, dtype={"event_id": str}).iloc[0] if a.rank is None else _ranked().loc[a.rank]
-    render(s_, FDIR / "fig1_case.png", FDIR / "fig1_case.gif")
+    label = P.README_FIG1_CASE_LABEL.value
+    render(s_, FDIR / "fig1_case.png", FDIR / "fig1_case.gif", label if s_.get("selected_by") == label else "")
 
 
 def stage_candidates(_a):
@@ -585,7 +596,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=("select", "fig1", "candidates", "presets", "fig2"), required=True)
     ap.add_argument("--rank", type=int, default=None,
-                    help="render this rank of the rule-v6 candidate table instead of rank 1 (owner's review only)")
+                    help="render this rank of the rule-v6 candidate table instead of the case of fig1_case_choice.csv "
+                         "(owner's review only)")
     a = ap.parse_args()
     FDIR.mkdir(parents=True, exist_ok=True)
     {"select": stage_select, "fig1": stage_fig1, "candidates": stage_candidates, "presets": stage_presets,
