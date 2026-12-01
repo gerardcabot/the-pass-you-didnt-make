@@ -71,16 +71,19 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
   bootstrap coverage 0.50-0.88, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
   normal player vs coach (README Method 5) ........ outputs/priority_presets_summary.csv (pipeline/readme_figures.py
     --stage presets on the final run tpydm_run_final2, OUTPUT_DIR = a preview folder linking its cache, 01-12-2026;
-    presets params.API_PRIORITY_PRESETS / API_COACH_PRESETS / API_COACH_OBJECTIVES; compliance intervals from
-    analytics_cup.priority_compliance(by=()), 1 000 match-bootstrap replicates, 95 %):
+    presets params.API_PRIORITY_PRESETS / API_COACH_PRESETS / API_COACH_OBJECTIVES / API_COACH_FEASIBLE; compliance
+    intervals from analytics_cup.priority_compliance(by=()), 1 000 match-bootstrap replicates, 95 %):
     normal player = typical = {log_pi: 1} = argmax pi' (the pi column D uses): best differs from the best by EV in
     13 639 / 15 572 = 0.8759 -> "88 %"; typical best = chosen option (share_follows) 0.5045 -> "50 %"; ev best = chosen
-    0.1535 -> "15 %". Coach progress = argmax p_success x progression: best differs from the best by EV in 0.4992 ->
-    "50 %"; mean_ev_cost 0.0029 -> "0.003"; share_follows 0.1266 [0.1153; 0.1378] -> "12.7 % [11.5; 13.8]" (mean
-    progression of its best 18.6 m, best by EV 17.0 m; not cited). Coach free_receiver = argmax p_success x
-    def_dist_at_reception_cv: mean progression of its best -26.1 m -> "back passes (-26 m)" (mean space 29.1 m, best
-    by EV 5.4 m; differs from the best by EV in 0.985, mean_ev_cost 0.034; not cited); share_follows 0.0555 [0.0462;
-    0.0655] -> "5.5 % [4.6; 6.5]"
+    0.1535 -> "15 %". Coach = argmax p_success x progression (progress) / p_success x def_dist_at_reception_cv
+    (free_receiver) over the options with ev >= ev of the normal player's option: best differs from the best by EV in
+    0.3832 / 0.7544 -> "38 % / 75 %"; mean_ev_cost 0.0022 / 0.0084 -> "0.002 / 0.008"; share_follows 0.1644
+    [0.1522; 0.1772] / 0.3772 [0.3673; 0.3857] -> "16 % / 38 %". Diagnostics (not cited): mean progression of the best
+    17.4 / 2.8 m (best by EV 17.0, normal player 0.5); mean space 5.3 / 10.4 m (best by EV 5.4, normal player 7.8);
+    best is the team's goalkeeper in 0.0003 / 0.038 of passes (normal player 0.050, unconstrained free_receiver of the
+    same day: all 5 video candidates); best has negative progression in 0.026 / 0.403 (normal player 0.499).
+    "the receiver's next pass is in V": continuation pretest 2 clean rerun (football/continuation_pretest2_2026-11-28/
+    rerun_clean/verdicts_side_by_side.csv, private): H1, the receiver's option set beyond V, NOT SUPPORTED
   pooled choice weights (no longer a preset) ...... outputs/typical_priorities.csv (pipeline/typical_priorities.py;
     beyond log pi'; not cited in the README since 01-12-2026, kept for the within-set scales API Mode 2 reads)
   per-team weights ................................. outputs/team_weights_spread.csv (copy of the private study
@@ -125,9 +128,9 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     EV cost of a preset whose best differs from the best by EV; 11 977 ranked passes before the detection check, the
     first one passed it) ............................ outputs/figures/fig1_case_choice.csv (the candidate table
     fig1_case_selection.csv stays local); pipeline/readme_figures.py --stage select / fig1. Bests under the final
-    01-12-2026 definitions (evaluate_pass on tpydm_run_final2): EV #6 (0.107), normal player #6, coach progress #6,
-    coach free receiver #40 E. Cox, goalkeeper (P 0.81, EV -0.019, ev_cost 0.125, 36.0 m of space, -57.6 m); chosen
-    #20 (EV 0.038); fig1_case.png re-rendered with readme_figures.render on the fig1_case_choice.csv row
+    01-12-2026 definitions (evaluate_pass on tpydm_run_final2): EV #6 (0.107), normal player #6, coach progress and
+    free receiver #6 (the normal player's option is the best by EV, so it is the only feasible one); chosen #20 (EV
+    0.038, ev_cost 0.069); fig1_case.png re-rendered with readme_figures.render on the fig1_case_choice.csv row
     (docs/notes/fig1_selection_rule.md, last note)
     best by EV #6 EV 0.107 (P 0.74), also best under typical and progress; free_receiver best #20 = the chosen pass,
     EV 0.038 (P 0.83), ev_cost 0.069; turn time does not change the best option of this pass. Superseded: rule v3/v4

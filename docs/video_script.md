@@ -45,8 +45,8 @@ Adjustments to the draft table:
   labels give every option's P. The subtitle uses the README numbers: AUC 0.905 where xPass exists, equal to xPass;
   turn time adopted, changes the best option in 9.2 % of passes (resolves `{{TURN_TIME_LINE}}`).
 - **Scene 3** (30-11-2026, Figure 1 rule v5): the full `fig1_case.png` (1996435 / 8_337) with its table: ★ #6 is
-  best by EV (EV 0.107), also the normal player's pass and the coach's progress pick; the coach's free receiver picks
-  the goalkeeper #40 (EV cost 0.125, final 01-12-2026 definitions); the chosen pass is #20 (EV 0.038, cost 0.069). EV formula written as in README Method 3. Turn time does not change the best
+  best by EV (EV 0.107), also the normal player's pass and both coach picks (final 01-12-2026 definitions: the coach
+  only considers options with EV at least the normal player's); the chosen pass is #20 (EV 0.038, cost 0.069). EV formula written as in README Method 3. Turn time does not change the best
   option of this pass, so the figure has no turn-time line.
 - **Scene 4**: the GIF of the first case of the seeded draw in `outputs/step5_v8_examples/cases.csv` whose chosen
   option was scanned (`chosen_scanned` True, `STEP5_V8_VIDEO_CASE_COLUMN`), so the case shows what the narration's

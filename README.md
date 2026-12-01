@@ -4,7 +4,7 @@
 
 ![Figure 1](outputs/figures/fig1_case.png)
 
-*Figure 1. Best by EV ★ #6 (EV 0.107), also for normal player and coach's progress; coach's free receiver picks goalkeeper #40 (EV cost 0.125).*
+*Figure 1. Best by EV ★ #6 (EV 0.107), also the normal player's and coach's pick; chosen #20 (EV 0.038) costs 0.069.*
 
 ## Question
 
@@ -42,10 +42,10 @@ tracks risk appetite: bias 0.59 [0.38; 0.98], placebo 0.16); whether outcomes su
 Also a **risk-neutral score** (against equally likely passes; Spearman with D 0.98) and **risk taking**.
 
 **5. Normal player vs coach.** *Normal player* (descriptive): an average passer's likeliest pass (D's
-reference): differs from the best by EV in 88 %, played in 50 % (best by EV: 15 %). *Coach* (prescriptive, no
-EV): maximal P × metres gained (*progress*) or P × space at reception (*free receiver*). *Progress* changes the best
-in 50 % (EV cost 0.003), followed in 12.7 % [11.5; 13.8]; *free receiver* favours back passes (−26 m), followed
-in 5.5 % [4.6; 6.5] (`outputs/priority_presets_summary.csv`).
+reference): differs from the best by EV in 88 %, played in 50 % (best by EV 15 %). *Coach* (prescriptive): most
+expected ground (*progress*) or reception space (*free receiver*), P × metres, without losing EV against the normal
+player (the receiver's next pass is in V). They change the best in 38 % / 75 % (EV cost 0.002 / 0.008),
+followed in 16 % / 38 % (`outputs/priority_presets_summary.csv`).
 
 ## Related work
 
