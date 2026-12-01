@@ -69,14 +69,46 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     18 with p < 0.05, 0.05 x 100 = 5 expected under the global null; Benjamini-Hochberg at q = 0.05: 0 (smallest
     p 0.0013); Bonferroni: 0
   bootstrap coverage 0.50-0.88, t 0.95 (m 2-7) ..... outputs/profile_ci_coverage_sim.csv
-  typical priorities (pooled clogit, w_ev = 1) . outputs/typical_priorities.csv (pipeline/typical_priorities.py)
-    best pass changes in 30 %: columns n_best_changes / share_best_changes, 4 633 / 15 572 = 0.298 (in sample: the
-    weights are fitted on the same passes)
+  normal player vs coach (README Method 5) ........ outputs/priority_presets_summary.csv (pipeline/readme_figures.py
+    --stage presets on the final run tpydm_run_final2, OUTPUT_DIR = a preview folder linking its cache, 01-12-2026;
+    presets params.API_PRIORITY_PRESETS / API_COACH_PRESETS / API_COACH_OBJECTIVES / API_COACH_FEASIBLE; compliance
+    intervals from analytics_cup.priority_compliance(by=()), 1 000 match-bootstrap replicates, 95 %):
+    normal player = typical = {log_pi: 1} = argmax pi' (the pi column D uses): best differs from the best by EV in
+    13 639 / 15 572 = 0.8759 -> "88 %"; typical best = chosen option (share_follows) 0.5045 -> "50 %"; ev best = chosen
+    0.1535 -> "15 %". Coach = argmax p_success x progression (progress) / p_success x def_dist_at_reception_cv
+    (free_receiver) over the options with ev >= ev of the normal player's option: best differs from the best by EV in
+    0.3832 / 0.7544 -> "38 % / 75 %"; mean_ev_cost 0.0022 / 0.0084 -> "0.002 / 0.008"; share_follows 0.1644
+    [0.1522; 0.1772] / 0.3772 [0.3673; 0.3857] -> "16 % / 38 %". Diagnostics (not cited): mean progression of the best
+    17.4 / 2.8 m (best by EV 17.0, normal player 0.5); mean space 5.3 / 10.4 m (best by EV 5.4, normal player 7.8);
+    best is the team's goalkeeper in 0.0003 / 0.038 of passes (normal player 0.050, unconstrained free_receiver of the
+    same day: all 5 video candidates); best has negative progression in 0.026 / 0.403 (normal player 0.499).
+    "the receiver's next pass is in V": continuation pretest 2 clean rerun (football/continuation_pretest2_2026-11-28/
+    rerun_clean/verdicts_side_by_side.csv, private): H1, the receiver's option set beyond V, NOT SUPPORTED
+  pooled choice weights (no longer a preset) ...... outputs/typical_priorities.csv (pipeline/typical_priorities.py;
+    beyond log pi'; not cited in the README since 01-12-2026, kept for the within-set scales API Mode 2 reads)
   per-team weights ................................. outputs/team_weights_spread.csv (copy of the private study
     football/team_weights_sim_2026-11-29/v2/results_real_spread.csv; gate in its GATE.md section 8, not in the repo):
     team spread beyond match level perm_p D2 (progression) 0.002, EV 0.12, D1a (receiver pressure) 0.33;
     out-of-match LOMO perm p D2 0.002. D2 failed only rule 2 (coverage of the reported estimator inside its Monte
-    Carlo CI), so no dimension gets per-team weights; progression reported as exploratory
+    Carlo CI), so no dimension gets per-team weights; progression reported as exploratory (not in the README since
+    01-12-2026, cut for length)
+  P vs xPass per pass, log-loss / Brier ............. outputs/xpass_check_summary.csv (tools/fig1_weak_zone.py --out, copied
+    from the private football/model_checks_2026-12-01/results c_scores.csv after reproducing its point values from
+    analysis_table.parquet; 14 730 passes, 2 000 match-bootstrap replicates): delta_logloss -0.00028 [-0.00423;
+    0.00388] -> "-0.0003 [-0.0042; 0.0039]"; delta_brier -0.00105 [-0.00241; 0.00031] -> "-0.0011 [-0.0024; 0.0003]"
+  P vs xPass disagreement, both ways ................ outputs/xpass_check_summary.csv rows top_ventile_ours_above_xpass
+    and bottom_ventile_ours_below_xpass: ours above (top 5 %) observed 0.677 vs ours 0.807 / xPass 0.547; ours below
+    (bottom 5 %) observed 0.498 vs ours 0.379 / xPass 0.662 (n 737 each). Completion lies between the two models in
+    both tails, a selection effect of conditioning on their disagreement, not a bias of P: within the
+    "short pass, pressed receiver" zone P is calibrated (row weak_zone_obs_minus_ours_all_real_passes, -0.004
+    [-0.016; +0.006]); a separate pre-registered study (01-12-2026) tried defender time-margin terms and did not adopt
+    them. Details of the top tail:
+  P above xPass, top 5 % ............................ outputs/xpass_check_summary.csv row top_ventile_ours_above_xpass
+    (Delta = P - xPass >= its 95th percentile 0.164, c_amend_delta_ventiles ventile 20, an exploratory amendment of
+    those checks): n 737, observed 0.677 [0.650; 0.704], ours 0.807, xPass 0.547; median length 10.4 m vs 14.3 m,
+    nearest defender 4.3 m vs 6.9 m, lofted 47 % vs 21 % (rows top_ventile_median_*, top_ventile_share_lofted).
+    The narrower window around the old Figure 1 option (Delta 0.23-0.33, n 268: 0.672 / 0.801 / 0.534) is the
+    delta_window row
   tracking lag: D correlates 0.992 at 0.4 s ........ outputs/step3v9_leak_summary.csv (pipeline/step3v9_leak.py; lag4,
     all: corr_D 0.9919, 1 738 passes of the 2 pose matches; player states taken 4 frames before the contact and
     extrapolated at constant velocity to it; only P is recomputed, pi and P_exec held fixed)
@@ -92,13 +124,16 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     "a choice between scores that the frozen rules left open, not the output of a pre-registered criterion"); pi' (receiver pressure in the choice model)
     adopted 28-11-2026 after the 22-10 freeze (its gate is in the private football/pi_receiver_context_2026-11-28);
     ball-fault "inside the pitch" condition added 29-11-2026 (commit 8b78ef8), 351 passes without it
-  Figure 1 case: 1996435 8_337, rank 1 of rule v5 (30-11-2026, docs/notes/fig1_selection_rule.md: the largest
-    EV cost of a preset whose best differs from the best by EV; 11 977 ranked passes before the detection check, the
-    first one passed it) ............................ outputs/figures/fig1_case_choice.csv (the candidate table
-    fig1_case_selection.csv stays local); pipeline/readme_figures.py --stage select / fig1
-    best by EV #6 EV 0.107 (P 0.74), also best under typical and progress; free_receiver best #20 = the chosen pass,
-    EV 0.038 (P 0.83), ev_cost 0.069; turn time does not change the best option of this pass. Superseded: rule v3/v4
-    case 1899585 8_106 (#22 best under every preset, cost 0)
+  Figure 1 case: 2013725 8_380 (Western United v Sydney FC, min 38), illustrative example chosen by the authors by
+    hand on 01-12-2026 among the top 5 of rule v6 (rank 4; docs/notes/fig1_selection_rule.md, last section; not the
+    output of a rule) ................................ outputs/figures/fig1_case_choice.csv (selected_by; the candidate
+    table fig1_case_selection.csv stays local); pipeline/readme_figures.py --stage select / fig1 (README_FIG1_CASE)
+  Figure 1 caption numbers ......................... evaluate_pass(2013725, "8_380", priorities=...) on
+    tpydm_run_final2: best by EV #19 (EV 0.09996, P 0.84) = coach progress best (ev_cost 0); normal player (typical)
+    #77 (EV 0.0232, ev_cost 0.0768); coach free_receiver #32 = the chosen pass (EV 0.0369, P 0.99, ev_cost 0.0631,
+    follows_priority True); turn time does not change the best option. Same values in the table of fig1_case.png.
+    Superseded: rule v5 case 1996435 8_337 (#6 best under every preset, chosen #20, cost 0.069), rule v3/v4 case
+    1899585 8_106 (#22 best under every preset, cost 0)
 ```
 
 ## Placeholders resolved on 22-10-2026

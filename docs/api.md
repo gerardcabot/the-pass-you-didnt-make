@@ -53,7 +53,8 @@ match_dir=None) -> Path` writes a 1080p MP4 (and, with `gif=True`, a GIF next to
 - the real play: the tracking from `seconds_before` the decision frame (default `ANIM_SECONDS_BEFORE` = 4 s), a pause on
   it, then `seconds_after` of play (default `ANIM_SECONDS_AFTER` = 3 s), the ball travelling to the real receiver;
 - the coach view, inside the pause: every option with its P and EV (arrows coloured by EV, a table best EV first), then
-  a star on the best option of each priority in turn, captioned `priority: <name> → pass to #N, EV cost X`.
+  a star on the best option of each priority in turn, captioned `<name> → pass to #N, EV cost X` with the names
+  "highest EV", "normal player", "coach: progress" and "coach: free receiver" (`ANIM_PRIORITY_LABELS`).
 
 `coach=False` gives the real play alone. Every number is read from `evaluate_pass` under each priority; nothing is
 recomputed. Durations, frame rate and layout are the `ANIM_*` params (`params.py`); the video has
@@ -113,8 +114,7 @@ over the 20 matches of the final run is in `docs/clean_env_check.md`, "Final run
 
 Not reported in Mode 2 (design section 6): `no_good_option`, `no_good_option_kind` and `viable` (their run-level
 references are refitted per run and not in the bundle) and the perception columns (pose files); they are missing. The
-presets `typical`, `progress` and `free_receiver` and the within-set scales of non-EV priorities are the bundle run's
-(`typical_priorities.json`).
+within-set scales of the priorities are the bundle run's (`typical_priorities.json`).
 
 The pieces are public too: `load_bundle`, `model_folds`, `build_components` (per-fold component tables),
 `evaluate_components` (EV, pi, `ev_typical`, `d_pass`, `d_if_chosen` per fold as the chain computes them, then their
@@ -122,22 +122,68 @@ mean), `predict_f`, `predict_pi`.
 
 ## Priorities
 
-`priorities` (both modes) is a preset name or a dict `{dimension: weight}`.
+`priorities` (both modes) is a preset name or a dict `{dimension: weight}`. Two ideas are kept apart and never mixed:
+the **normal player** describes what passers do; the **coach's idea** is an objective a coach sets, whatever passers do.
 
 - `"ev"` (default): `{"ev": 1}`. The best option is the one of highest EV and `ev_cost` is 0.
-- `"typical"`: the pooled choice weights of the passers, learned by the chain (`outputs/typical_priorities.csv`) and
-  normalised to `w_ev = 1`. It needs the `typical_priorities` stage, which `run_all.py` and `run_all.py --fast` both run.
-- `"progress"` and `"free_receiver"`: coach presets, the typical weights plus 1 on `progression`, or minus 1 more on
-  `receiver_pressure` (declared offsets, `API_DERIVED_PRESETS` in `params.py`). They need the same stage as `"typical"`.
-- a dict over the dimensions `ev`, `receiver_pressure` and `progression` (`analytics_cup.dimension_table()` lists them),
-  for example `{"ev": 1, "receiver_pressure": -0.5, "progression": 0.5}`. Zero weights are dropped, an unknown dimension
-  raises `ValueError`.
+- `"typical"`, the normal player: `{"log_pi": 1}`, the pass an average passer would most likely make here, the option
+  of highest typical-player choice probability `pi` (π′, the reference of D). Descriptive, not a recommendation.
+  `priority_score` is then `log pi` (nats).
+- `"progress"` and `"free_receiver"`, the coach's idea: "find the most ground (the freest teammate) without losing
+  value relative to a normal player". Each maximises its own objective in expectation over the pass's feasible set,
+  the options whose `ev` is at least the `ev` of the normal player's option (argmax `pi`; ties within
+  `API_COACH_EV_TOL` = 1e-12 count as feasible). `"progress"` = `{"expected_progression": 1}`, highest
+  `p_success * dim_progression` (expected metres gained; a failed pass gains nothing); `"free_receiver"` =
+  `{"expected_space": 1}`, highest `p_success * def_dist_at_reception_cv` (expected metres to the nearest defender at
+  reception). The normal player's option is always feasible, so a pass always has a coach best when it has `pi`; no
+  weight is set by hand and there is no forward / backward rule. Why EV is the guard: whether the receiver can then make
+  a good pass is what V(s), and so EV, measures (the receiver's own option set added nothing beyond V in the
+  continuation pretest), and a pass back to the keeper usually fails the guard because its EV is low.
+  `priority_score` is the objective in metres (missing outside the feasible set); `ev_cost` is what the coach's pick
+  gives up against the best by EV (`API_COACH_PRESETS`, `API_COACH_OBJECTIVES`, `API_COACH_FEASIBLE`).
+- a dict over the dimensions `ev`, `receiver_pressure` and `progression` (`analytics_cup.dimension_table()` lists them)
+  and the term `log_pi` (the coach objectives `expected_progression` / `expected_space` are used alone), for example `{"ev": 1, "progression": 0.5}` (a coach who values progression half as much as
+  EV; EPV score) or `{"log_pi": 1, "progression": 0.5}` (the normal player tilted towards progression; utility in nats).
+  Zero weights are dropped, an unknown dimension raises `ValueError`.
+- Until 01-12-2026 `"typical"` was the pooled choice weights of `outputs/typical_priorities.csv` (partial effects beyond
+  `log pi`, no passer on their own); the coach presets were first `log pi` plus a weight (a tilted normal player), then
+  `z(ev) + z(d)` (EV dominated the pick), then the objectives without the feasible set (the keeper won on space).
 
 Weights are per standard deviation (SD) of the dimension within an option set (pooled over every option set of the
 run): the best option maximises `sum_d w_d * dim_d / sd_d`. `priority_score = sd_ev * sum_d w_d * dim_d / sd_d` is in
 EPV units, so with `w_ev = 1` it keeps the EV scale (and equals `ev` when `ev` is the only dimension). `receiver_pressure`
 is higher for a more pressed receiver, so a negative weight avoids pressed receivers; `progression` is metres gained
 towards the opponent goal.
+
+### Is the coach's idea executed?
+
+Every table carries, per pass, `follows_priority` (the chosen option is the best under the priorities),
+`ev_cost` (EV of the best by EV minus EV of the priority's best: what the idea itself costs) and
+`ev_cost_of_choice_vs_priority` (EV of the priority's best minus EV of the chosen option; negative when the player
+found more EV than the coach's pick). `priority_compliance(table, by=("passer_id",))` (also `("team_id",)`, or `()`
+for one row) summarises them per group: `n_passes`, `n_matches`, `share_follows`, `mean_ev_cost`,
+`mean_ev_cost_of_choice_vs_priority`, each with a 95 % match-bootstrap interval (`_lo`, `_hi`; `STEP5_BOOT_B` = 1000
+replicates resampling the group's matches, `STEP5_CI_LEVEL`; missing for a group seen in one match only).
+
+```python
+import pandas as pd
+from analytics_cup import evaluate_possession, priority_compliance
+out, od = "outputs/fast", "outputs/fast/opendata"
+tables = []
+for k in range(1, 400):
+    try:
+        tables.append(evaluate_possession(1886347, k, priorities="progress", outputs=out, opendata=od))
+    except ValueError:
+        continue
+r = priority_compliance(pd.concat(tables), by=("team_id",))
+print(r[["team_id", "n_passes", "share_follows", "share_follows_lo", "share_follows_hi",
+         "mean_ev_cost_of_choice_vs_priority"]])
+```
+
+`evaluate_possession` raises `ValueError` for a possession without an evaluated pass (and past the last one), hence
+the `try`. A single match gives no interval (`n_matches` = 1). Over the final run, 16.4 % [15.2; 17.7] of passes follow
+`"progress"` and 37.7 % [36.7; 38.6] follow `"free_receiver"`; 50.4 % are the normal player's pass
+(`outputs/priority_presets_summary.csv`).
 
 ## Output columns
 
@@ -153,7 +199,9 @@ One row per teammate of the passer (the ten pass options), with the pass-level v
 - Dimensions: `dim_ev`, `dim_receiver_pressure`, `dim_progression`, one `dim_<name>` per registered dimension.
 - Priorities: `priority_score` (EPV; NaN when `is_option` is False), `is_best_priority` (the option with the highest score
   in its pass), `ev_cost` (pass level, `>= 0`: EV of the best option by EV minus EV of the best option under the
-  priorities).
+  priorities), `follows_priority` (pass level: the chosen option is that best) and `ev_cost_of_choice_vs_priority`
+  (pass level: EV of that best minus EV of the chosen option); missing for a pass without a best option (no `pi` under
+  `"typical"`).
 - Mode 2 only: `ev_fold_sd`, `d_pass_fold_sd`, `n_folds`; `no_good_option`, `no_good_option_kind`, `viable` and the
   perception columns are missing values.
 

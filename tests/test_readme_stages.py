@@ -54,9 +54,14 @@ def test_new_readme_stages_follow_their_inputs():
     assert index_of("step5_v7_battery.py") < index_of("step5_v11_riskpays.py")
 
 
-def test_figure1_selection_runs_after_the_typical_priorities_it_ranks_by():
-    assert index_of("typical_priorities.py") < index_of("readme_figures.py", ("--stage", "select"))
+def test_figure1_selection_and_the_presets_summary_run_after_the_api_inputs():
+    for args in (("--stage", "select"), ("--stage", "presets")):
+        assert index_of("step5_v9_turn.py", ("--stage", "ev")) < index_of("readme_figures.py", args)
+        assert index_of("step5_gate.py", ("--stage", "pictx")) < index_of("readme_figures.py", args)
+        assert index_of("step5_ball_fault.py") < index_of("readme_figures.py", args)
     assert index_of("step5_v9_turn.py", ("--stage", "ev")) < index_of("typical_priorities.py")
+    for published in ("priority_presets_summary.csv", "xpass_check_summary.csv"):
+        assert subprocess.run(["git", "check-ignore", "-q", f"outputs/{published}"], cwd=ROOT).returncode != 0
 
 
 def test_ball_fault_sensitivity_runs_after_its_inputs_and_is_published():

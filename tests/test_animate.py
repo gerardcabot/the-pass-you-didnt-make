@@ -41,7 +41,7 @@ def write_match(tree: Tree) -> Path:
 def tree(tmp_path: Path) -> Tree:
     t = build_tree(tmp_path)
     write_match(t)
-    (t.outputs / "cache" / f"{P.API_LEARNED_PRESETS.value['typical']}.json").write_text(json.dumps(TYPICAL))
+    (t.outputs / "cache" / f"{P.API_POOLED_WEIGHTS_FILE.value}.json").write_text(json.dumps(TYPICAL))
     return t
 
 
@@ -117,7 +117,7 @@ def test_the_star_settles_on_the_best_option_of_each_priority(tree):
         assert (end["star_x"], end["star_y"]) == (best["dest_x"], best["dest_y"])
         assert end["ev_cost"] == best["ev_cost"]
         assert end["caption"].endswith(f"→ pass to #{int(best['receiver_number'])}, EV cost {best['ev_cost']:.3f}")
-        assert end["caption"].startswith(f"priority: {A._label(pr)[0]} ")
+        assert end["caption"].startswith(f"{A._label(pr)[0]} → ")
         assert (seg.iloc[k * n:(k + 1) * n]["priority"] == A._label(pr)[0]).all()
 
 
@@ -139,7 +139,7 @@ def test_the_star_moves_between_consecutive_bests_without_leaving_the_segment(tr
 def test_a_mode2_table_gives_the_stars_of_apply_priorities(tree, tmp_path):
     root = tmp_path / "bundle"
     (root / "cache").mkdir(parents=True)
-    rel = f"cache/{P.API_LEARNED_PRESETS.value['typical']}.json"
+    rel = f"cache/{P.API_POOLED_WEIGHTS_FILE.value}.json"
     (root / rel).write_text(json.dumps(TYPICAL))
     bundle = Bundle(root, {"files": {rel: ""}, "folds": {}})
     t = E.evaluate_pass(1, EVENT, outputs=tree.outputs, opendata=tree.opendata)
@@ -164,7 +164,7 @@ def test_a_mode2_table_gives_the_stars_of_apply_priorities(tree, tmp_path):
 def test_apply_priorities_keeps_the_mode2_columns(tree, tmp_path):
     root = tmp_path / "bundle"
     (root / "cache").mkdir(parents=True)
-    rel = f"cache/{P.API_LEARNED_PRESETS.value['typical']}.json"
+    rel = f"cache/{P.API_POOLED_WEIGHTS_FILE.value}.json"
     (root / rel).write_text(json.dumps(TYPICAL))
     t = E.evaluate_pass(1, EVENT, outputs=tree.outputs, opendata=tree.opendata)
     table = t.assign(ev_fold_sd=0.1, d_pass_fold_sd=0.2, n_folds=3)

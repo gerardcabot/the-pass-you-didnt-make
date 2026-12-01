@@ -129,3 +129,30 @@ def test_rule_v5_needs_the_api_best_by_ev_to_match_and_lists_the_players_to_chec
     pb["best_ev_api"] = 99
     with pytest.raises(RuntimeError, match="best by EV"):
         F.rank_v5(e, pb, pd.DataFrame(columns=["match_id", "event_id"]))
+
+
+def test_rule_v6_drops_passes_with_a_best_option_in_the_weak_zone_before_ranking():
+    same = (10, 0.0)
+    e, pb = coach_table([(1, "b", [(12, 0.02), same, (13, 0.05)]),
+                         (1, "c", [same, same, (12, 0.05)]),
+                         (2, "e", [(12, 0.04), (12, 0.04), (12, 0.04)])])
+    pb["weak_zone"] = [True, False, False]
+    r, n = F.rank_v6(e, pb, pd.DataFrame(columns=["match_id", "event_id"]))
+    assert r["event_id"].tolist() == ["c", "e"] and n == 1
+
+
+def test_the_weak_zone_needs_both_a_short_pass_and_a_close_defender():
+    lc, rc = P.README_FIG1_WEAK_LENGTH_M.value, P.README_FIG1_WEAK_DEF_DIST_M.value
+    t = pd.DataFrame({"ball_x": 0.0, "ball_y": 0.0, "dest_x": [lc, lc + 0.01, 1.0, 1.0], "dest_y": 0.0,
+                      "def_dist_at_reception_cv": [rc, 1.0, rc + 0.01, 0.5]})
+    assert F.in_weak_zone(t).tolist() == [True, False, False, True]
+
+
+def test_figure_1_is_the_authors_case_when_it_is_among_the_candidates_else_rank_1():
+    top = pd.DataFrame({"match_id": [1, 2, 2], "event_id": ["a", "b", "c"], "rank": [1, 2, 3]})
+    ch = F.authors_choice(top, (2, "c"))
+    assert ch[["rank", "selected_by"]].values.tolist() == [[3, P.README_FIG1_CASE_LABEL.value]]
+    assert (ch["captioned_match_id"].iloc[0], ch["captioned_event_id"].iloc[0]) == (2, "c")
+    fb = F.authors_choice(top, (9, "z"))
+    assert fb["rank"].tolist() == [1] and fb["selected_by"].iloc[0] != P.README_FIG1_CASE_LABEL.value
+    assert fb["captioned_event_id"].iloc[0] == "z"

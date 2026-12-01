@@ -1,16 +1,18 @@
-"""Typical priorities: the pooled weights of the choice of the passers over the API dimensions, for the API preset
-"typical" (params.API_LEARNED_PRESETS, analytics_cup.dimensions.learned_preset).
+"""Pooled choice weights of the passers over the API dimensions, beyond log pi', and the run's within-set scales
+(params.API_POOLED_WEIGHTS_FILE). Not a priority preset since 01-12-2026: the API preset "typical" is argmax pi'
+(params.API_PRIORITY_PRESETS); these weights are the evidence that the PREFERENCE dimensions explain choice beyond pi',
+and the json carries the scales API Mode 2 reads from the model bundle. The file stem keeps its old name.
 
     python pipeline/typical_priorities.py   # -> <OUTPUT_DIR>/typical_priorities.csv, <OUTPUT_DIR>/cache/typical_priorities.json
 
-Model (params.API_TYPICAL_DIMENSIONS): conditional logit of the chosen option over the option set of the pass
+Model (params.API_POOLED_DIMENSIONS): conditional logit of the chosen option over the option set of the pass
 (is_option) on log pi / s_logpi and dim_d / s_d for d in ev, receiver_pressure, progression, with s_d the scales of the
 API (params.API_PRIORITY_SCALE) and no intercept. This is the pooled model of the team-weights v2 study
 (football/team_weights_sim_2026-11-29/v2/code/team_weights_v2.py, stage real: log pi a free fourth term, not a fixed
 offset), fitted on the option table the API returns (analytics_cup.evaluate._match_table + add_dimension_columns).
 Usable pass: the chosen option is in the set, the set has two or more options and every term is finite.
-Weights: w_d = beta_d / beta_ev, so that w_ev = 1 (priority_score and ev_cost are in EPV only then; the argmax over
-an option set does not change with the common factor). CI: match bootstrap (STEP5_BOOT_B replicates, STEP5_SEED,
+Weights: w_d = beta_d / beta_ev, so that w_ev = 1 (ratios in EPV per within-set SD; the argmax over an option set
+does not change with the common factor). CI: match bootstrap (STEP5_BOOT_B replicates, STEP5_SEED,
 percentile at STEP5_CI_LEVEL), each replicate refitted with the scales held at the run's values, warm-started at the
 full fit; the weight CI is the percentile of the replicate ratios.
 Also written (same rows): n_best_changes / share_best_changes = the usable passes whose best option under the fitted
@@ -33,9 +35,8 @@ from analytics_cup.dimensions import add_dimension_columns, value_dimension
 
 CACHE, OUT = OUTPUT_DIR / "cache", OUTPUT_DIR
 KEYS = ["match_id", "event_id"]
-PRESET = "typical"
-STEM = P.API_LEARNED_PRESETS.value[PRESET]
-DIMS = list(P.API_TYPICAL_DIMENSIONS.value)
+STEM = P.API_POOLED_WEIGHTS_FILE.value
+DIMS = list(P.API_POOLED_DIMENSIONS.value)
 CONTROL = "logpi"
 TERMS = [CONTROL, *DIMS]
 T0 = time.perf_counter()

@@ -7,9 +7,9 @@
 One row per teammate of the passer (the ten pass options), with the pass-level values repeated on each row. Columns:
 PASS_COLUMNS, OPTION_COLUMNS (see their docstrings below), then dim_<name> for every dimension that has values
 (analytics_cup.dimensions: ev is the only VALUE dimension; receiver_pressure and progression are PREFERENCE profile
-columns), priority_score, is_best_priority and ev_cost (the priorities: analytics_cup.dimensions and
-params.API_PRIORITY_SCALE). Coordinates are metres in the attacking frame (the passer's team attacks towards +x, origin
-at the centre spot).
+columns), priority_score, is_best_priority, ev_cost, follows_priority and ev_cost_of_choice_vs_priority (the
+priorities: analytics_cup.dimensions, params.API_PRIORITY_PRESETS, API_COACH_PRESETS and API_PRIORITY_SCALE).
+Coordinates are metres in the attacking frame (the passer's team attacks towards +x, origin at the centre spot).
 
 Mode 1, precomputed (implemented): reads the cached outputs of the frozen chain (<outputs>/cache, written by
 run_all.py; `outputs` defaults to OUTPUT_DIR of .env), so it is fast and fits nothing. It covers the 15 572 open-play
@@ -36,7 +36,8 @@ import pandas as pd
 
 from . import params as P
 from .dimensions import (OptionFunction, add_dimension_columns, add_priority_columns, dimension_scales, is_group_max,
-                         needs_scales, receiver_pressure, registry_key, resolve_priorities, value_dimension)
+                         needs_scales, receiver_pressure, registry_key, resolve_priorities, value_dimension,
+                         weighted_dimensions)
 
 if TYPE_CHECKING:
     from matplotlib.artist import Artist
@@ -84,11 +85,15 @@ def evaluate_pass(match_id: int, event_id: str | None = None, *, frame: int | No
                   opendata: str | Path | None = None) -> pd.DataFrame:
     """Option table of one pass, given its dynamic-event id or a tracking frame inside its player possession.
 
-    priorities: a preset name of params.API_PRIORITY_PRESETS / API_LEARNED_PRESETS ('typical') / API_DERIVED_PRESETS
-    ('progress', 'free_receiver') or
-    {dimension: weight}, weights per within-set SD of
-    each dimension (params.API_PRIORITY_SCALE); adds priority_score (EPV), is_best_priority (the best option under
-    these priorities) and ev_cost (EV of the best option by EV minus EV of that option)."""
+    priorities: a preset name of params.API_PRIORITY_PRESETS ('ev'; 'typical' = the normal player, the pass an
+    average passer would most likely make, argmax pi') / API_COACH_PRESETS ('progress' = argmax P x progression,
+    'free_receiver' = argmax P x space at reception: the coach's idea in expectation, without EV or pi') or {dimension:
+    weight}, weights per within-set SD of each dimension (params.API_PRIORITY_SCALE), plus optionally the term 'log_pi'
+    (params.API_LOG_PI_TERM); adds
+    priority_score (EPV, or nats with log_pi), is_best_priority (the best option under these priorities), ev_cost (EV
+    of the best option by EV minus EV of that option), follows_priority (the chosen option is that option) and
+    ev_cost_of_choice_vs_priority (EV of that option minus EV of the chosen one); dimensions.priority_compliance
+    summarises the last three per player or team."""
     cache = _cache_dir(outputs)
     t = _match_table(cache, int(match_id))
     eid = _select_event(t, match_id, event_id, frame)
@@ -491,8 +496,8 @@ def _select_event(t: pd.DataFrame, match_id: int, event_id: str | None, frame: i
 
 
 def _finish(sel: pd.DataFrame, priorities: Priorities, opendata: str | Path | None, cache: Path) -> pd.DataFrame:
-    weights = resolve_priorities(priorities, cache)
-    scales = _dimension_scales(cache, list(weights)) if needs_scales(weights) else None
+    weights = resolve_priorities(priorities)
+    scales = _dimension_scales(cache, weighted_dimensions(weights)) if needs_scales(weights) else None
     t = sel.reset_index(drop=True).copy()
     roster = _roster(_opendata_dir(opendata), int(t["match_id"].iloc[0]))
     t["passer_name"] = pd.array([roster.get(int(p), (None, None))[0] for p in t["passer_id"]], dtype="string")
