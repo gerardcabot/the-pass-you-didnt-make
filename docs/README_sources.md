@@ -20,6 +20,15 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
   perception subset 1 433 passes, 93.9 % / 72.4 % . outputs/step5_gate.md v8.1
   support reliability 0.69 (Figure 2 note) ......... outputs/profiles/profiles_Dturn.csv support_reliability_v9_point
     (current run, period split; the frozen v1.0 file outputs/step5_v5_reliability.csv gave 0.71 [0.62; 0.82])
+  pose for 2 of 20 matches (Limitations) ........... outputs/orient_errors.csv (pipeline/orient_model.py --stage report; row
+    lomo, model, passer@contact: n 1 657, median 16.858 deg, mean 23.209 deg, p90 48.1, 75 % under 30 deg; velocity-only
+    baseline B1 median 24.295). Leave-one-match-out between the 2 pose matches (1925299, 1996435; each tested on a model
+    trained on the other, so the error out of match is from a one-match fit; the final model, fitted on both, is applied
+    to the 18 others, which have no pose to check it); time-blocked within-match median 16.7. Hip-shoulder noise floor of
+    the pose target 9.7 deg median. Passes: 15 572 - 1 738 (891 + 847 in the 2 pose matches) = 13 834 in the 18 others
+    (outputs/orient_apply_spread.log: 15 572 cache rows, 1 658 with pose facing). Orientation feeds the passer turn time
+    in pipeline/step3v9_turn.py (orient_passer_contact cache), hence P with turn time, the 9.2 % best-option changes and D.
+    The predictive spread (MIX) failed its pre-registered o3' calibration acceptance (orient_o3p_acceptance.csv)
   turn time: dlogloss -0.0007 [-0.0018; 0.0006] .... outputs/step3v9_crit1.csv (main: -0.00069 [-0.00176; 0.00058])
   best-EV option changes in 9.2 % of passes ........ outputs/step5_v9_crit4.csv (0.0919)
   Dturn reliability 0.55 [0.45; 0.70] (the README's "player score") outputs/step5_v9_main_v4v5.csv (Dturn, V4 rel

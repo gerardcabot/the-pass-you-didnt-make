@@ -42,6 +42,7 @@ outputs/figures/fig1_case_selection.csv
 !outputs/step3v9_leak_summary.csv
 !outputs/continuation_pretest2_contrasts.csv
 !outputs/team_weights_spread.csv
+!outputs/orient_errors.csv
 # the drawn v8 cases and the view-cone GIF the video shows (pipeline/make_video.py, STEP5_V8_VIDEO_CASE_COLUMN)
 !outputs/step5_v8_examples/
 outputs/step5_v8_examples/*

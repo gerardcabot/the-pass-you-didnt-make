@@ -1,0 +1,271 @@
+cv,predictor,subset,group,n,med,p90,p98,mean,lt30
+lomo,model,all,all,1221096,10.628,42.246,98.979,18.303,0.833
+lomo,model,all,"speed (-0.001, 0.5]",85330,17.503,56.326,120.646,25.563,0.721
+lomo,model,all,"speed (0.5, 1.0]",145992,17.077,57.719,121.686,25.742,0.718
+lomo,model,all,"speed (1.0, 2.0]",387377,12.263,46.123,105.758,20.197,0.808
+lomo,model,all,"speed (2.0, 3.0]",247381,9.979,39.469,90.3,17.085,0.85
+lomo,model,all,"speed (3.0, 5.0]",286737,7.398,26.779,79.772,12.863,0.916
+lomo,model,all,"speed (5.0, 12.0]",68276,6.97,20.124,39.989,9.838,0.961
+lomo,model,all,speed nan,3,29.156,147.36,171.001,72.391,0.667
+lomo,model,all,role Center Forward,145271,9.699,39.147,97.827,17.202,0.853
+lomo,model,all,role Central Defender,186175,13.25,48.387,97.671,20.882,0.786
+lomo,model,all,role Full Back,212015,12.448,47.435,103.622,20.464,0.799
+lomo,model,all,role Goalkeeper,36815,13.784,40.902,87.827,19.535,0.821
+lomo,model,all,role Midfield,377358,9.161,37.253,93.243,16.332,0.863
+lomo,model,all,role Wide Attacker,263462,10.11,41.309,105.012,18.0,0.844
+lomo,model,passer@contact,all,1657,16.858,48.067,97.739,23.209,0.75
+lomo,model,passer@contact,"speed (-0.001, 0.5]",112,19.457,54.338,79.016,25.48,0.661
+lomo,model,passer@contact,"speed (0.5, 1.0]",204,21.762,56.502,103.13,27.549,0.662
+lomo,model,passer@contact,"speed (1.0, 2.0]",405,19.065,54.717,118.825,27.456,0.679
+lomo,model,passer@contact,"speed (2.0, 3.0]",342,17.756,48.004,101.441,23.16,0.763
+lomo,model,passer@contact,"speed (3.0, 5.0]",455,14.321,38.351,77.174,19.487,0.815
+lomo,model,passer@contact,"speed (5.0, 12.0]",139,12.082,28.964,47.705,14.937,0.914
+lomo,model,passer@contact,speed nan,0,,,,,
+lomo,model,receiver@contact,all,1414,11.878,39.745,80.117,17.972,0.835
+lomo,model,receiver@contact,"speed (-0.001, 0.5]",41,16.095,34.46,47.574,16.285,0.854
+lomo,model,receiver@contact,"speed (0.5, 1.0]",112,11.868,31.501,50.15,15.699,0.875
+lomo,model,receiver@contact,"speed (1.0, 2.0]",368,13.924,44.788,64.938,18.986,0.815
+lomo,model,receiver@contact,"speed (2.0, 3.0]",365,14.862,42.182,78.576,20.538,0.784
+lomo,model,receiver@contact,"speed (3.0, 5.0]",395,10.428,39.753,91.607,17.916,0.848
+lomo,model,receiver@contact,"speed (5.0, 12.0]",133,7.262,19.115,35.201,10.722,0.955
+lomo,model,receiver@contact,speed nan,0,,,,,
+lomo,B1 velocity,all,all,1221096,17.605,121.75,171.418,38.201,0.652
+lomo,B1 velocity,all,"speed (-0.001, 0.5]",85330,78.853,161.2,176.351,83.5,0.217
+lomo,B1 velocity,all,"speed (0.5, 1.0]",145992,46.247,159.327,176.216,66.068,0.38
+lomo,B1 velocity,all,"speed (1.0, 2.0]",387377,18.908,125.396,172.727,39.491,0.64
+lomo,B1 velocity,all,"speed (2.0, 3.0]",247381,15.856,92.593,165.865,32.15,0.697
+lomo,B1 velocity,all,"speed (3.0, 5.0]",286737,11.033,43.21,139.246,19.938,0.834
+lomo,B1 velocity,all,"speed (5.0, 12.0]",68276,9.514,28.181,51.376,13.296,0.914
+lomo,B1 velocity,all,speed nan,3,46.472,146.718,166.767,73.188,0.333
+lomo,B1 velocity,all,role Center Forward,145271,15.124,95.984,166.134,32.008,0.706
+lomo,B1 velocity,all,role Central Defender,186175,28.246,148.619,174.698,51.475,0.517
+lomo,B1 velocity,all,role Full Back,212015,21.159,136.948,173.854,43.584,0.603
+lomo,B1 velocity,all,role Goalkeeper,36815,66.825,155.657,175.636,75.353,0.281
+lomo,B1 velocity,all,role Midfield,377358,12.96,90.258,166.305,29.674,0.739
+lomo,B1 velocity,all,role Wide Attacker,263462,16.734,108.251,169.923,34.923,0.684
+lomo,B1 velocity,passer@contact,all,1657,24.295,97.081,156.881,38.302,0.562
+lomo,B1 velocity,passer@contact,"speed (-0.001, 0.5]",112,68.316,151.047,172.382,74.66,0.205
+lomo,B1 velocity,passer@contact,"speed (0.5, 1.0]",204,48.451,128.345,165.463,59.281,0.353
+lomo,B1 velocity,passer@contact,"speed (1.0, 2.0]",405,33.792,117.96,163.986,47.1,0.457
+lomo,B1 velocity,passer@contact,"speed (2.0, 3.0]",342,23.157,67.36,129.707,32.199,0.579
+lomo,B1 velocity,passer@contact,"speed (3.0, 5.0]",455,17.158,50.379,93.379,23.484,0.736
+lomo,B1 velocity,passer@contact,"speed (5.0, 12.0]",139,12.642,33.801,53.804,16.106,0.849
+lomo,B1 velocity,passer@contact,speed nan,0,,,,,
+lomo,B1 velocity,receiver@contact,all,1414,38.249,159.167,176.293,61.577,0.43
+lomo,B1 velocity,receiver@contact,"speed (-0.001, 0.5]",41,75.365,149.718,178.736,79.292,0.268
+lomo,B1 velocity,receiver@contact,"speed (0.5, 1.0]",112,87.953,163.992,175.275,87.095,0.277
+lomo,B1 velocity,receiver@contact,"speed (1.0, 2.0]",368,64.018,163.199,176.694,77.637,0.272
+lomo,B1 velocity,receiver@contact,"speed (2.0, 3.0]",365,54.461,165.598,175.734,70.426,0.342
+lomo,B1 velocity,receiver@contact,"speed (3.0, 5.0]",395,21.469,153.258,174.567,43.344,0.587
+lomo,B1 velocity,receiver@contact,"speed (5.0, 12.0]",133,16.1,37.65,56.932,20.056,0.82
+lomo,B1 velocity,receiver@contact,speed nan,0,,,,,
+lomo,B2 ball,all,all,1221096,33.068,83.266,140.403,40.551,0.46
+lomo,B2 ball,all,"speed (-0.001, 0.5]",85330,21.384,69.42,132.178,30.902,0.628
+lomo,B2 ball,all,"speed (0.5, 1.0]",145992,26.392,78.726,144.446,35.912,0.551
+lomo,B2 ball,all,"speed (1.0, 2.0]",387377,33.026,89.656,152.006,42.126,0.46
+lomo,B2 ball,all,"speed (2.0, 3.0]",247381,33.331,77.927,129.116,39.341,0.455
+lomo,B2 ball,all,"speed (3.0, 5.0]",286737,38.176,83.752,128.419,43.24,0.397
+lomo,B2 ball,all,"speed (5.0, 12.0]",68276,42.901,87.186,125.636,46.676,0.34
+lomo,B2 ball,all,speed nan,3,21.889,141.801,165.783,64.993,0.667
+lomo,B2 ball,all,role Center Forward,145271,31.786,81.929,137.197,39.59,0.476
+lomo,B2 ball,all,role Central Defender,186175,32.057,79.13,135.509,39.037,0.473
+lomo,B2 ball,all,role Full Back,212015,39.275,92.773,145.729,46.069,0.39
+lomo,B2 ball,all,role Goalkeeper,36815,18.149,62.463,130.624,27.802,0.681
+lomo,B2 ball,all,role Midfield,377358,31.189,78.622,137.697,38.492,0.484
+lomo,B2 ball,all,role Wide Attacker,263462,35.148,86.31,144.325,42.44,0.435
+lomo,B2 ball,passer@contact,all,1657,25.061,76.731,145.077,34.924,0.578
+lomo,B2 ball,passer@contact,"speed (-0.001, 0.5]",112,21.938,73.779,130.041,33.215,0.589
+lomo,B2 ball,passer@contact,"speed (0.5, 1.0]",204,23.092,75.119,145.328,33.363,0.613
+lomo,B2 ball,passer@contact,"speed (1.0, 2.0]",405,25.503,73.773,143.266,35.216,0.573
+lomo,B2 ball,passer@contact,"speed (2.0, 3.0]",342,28.66,99.631,138.953,38.528,0.515
+lomo,B2 ball,passer@contact,"speed (3.0, 5.0]",455,24.366,73.423,147.488,33.329,0.611
+lomo,B2 ball,passer@contact,"speed (5.0, 12.0]",139,25.775,66.919,134.056,34.091,0.576
+lomo,B2 ball,passer@contact,speed nan,0,,,,,
+lomo,B2 ball,receiver@contact,all,1414,24.097,76.003,109.817,33.133,0.571
+lomo,B2 ball,receiver@contact,"speed (-0.001, 0.5]",41,15.409,41.445,49.811,18.219,0.805
+lomo,B2 ball,receiver@contact,"speed (0.5, 1.0]",112,14.309,37.736,61.908,17.938,0.804
+lomo,B2 ball,receiver@contact,"speed (1.0, 2.0]",368,17.227,46.806,73.983,22.823,0.72
+lomo,B2 ball,receiver@contact,"speed (2.0, 3.0]",365,23.238,56.665,82.908,27.724,0.608
+lomo,B2 ball,receiver@contact,"speed (3.0, 5.0]",395,34.678,84.689,120.619,40.712,0.461
+lomo,B2 ball,receiver@contact,"speed (5.0, 12.0]",133,75.866,104.061,160.933,71.394,0.113
+lomo,B2 ball,receiver@contact,speed nan,0,,,,,
+lomo,B3 blend,all,all,1221096,15.912,58.307,120.782,25.038,0.736
+lomo,B3 blend,all,"speed (-0.001, 0.5]",85330,24.325,70.713,129.978,32.727,0.589
+lomo,B3 blend,all,"speed (0.5, 1.0]",145992,23.398,70.881,133.442,32.376,0.602
+lomo,B3 blend,all,"speed (1.0, 2.0]",387377,21.394,68.307,126.85,30.241,0.641
+lomo,B3 blend,all,"speed (2.0, 3.0]",247381,15.464,54.016,115.048,23.679,0.77
+lomo,B3 blend,all,"speed (3.0, 5.0]",286737,10.643,30.941,113.746,16.621,0.895
+lomo,B3 blend,all,"speed (5.0, 12.0]",68276,7.471,21.362,42.577,10.493,0.954
+lomo,B3 blend,all,speed nan,3,45.142,142.509,161.983,77.307,0.333
+lomo,B3 blend,all,role Center Forward,145271,14.62,49.272,109.645,22.345,0.774
+lomo,B3 blend,all,role Central Defender,186175,18.152,73.373,131.608,29.325,0.68
+lomo,B3 blend,all,role Full Back,212015,18.779,66.251,127.498,28.46,0.678
+lomo,B3 blend,all,role Goalkeeper,36815,23.037,66.232,118.007,30.624,0.617
+lomo,B3 blend,all,role Midfield,377358,13.984,50.125,110.66,22.053,0.784
+lomo,B3 blend,all,role Wide Attacker,263462,15.514,55.101,120.508,24.236,0.748
+lomo,B3 blend,passer@contact,all,1657,19.01,57.887,116.629,26.665,0.696
+lomo,B3 blend,passer@contact,"speed (-0.001, 0.5]",112,26.191,73.902,132.038,35.891,0.545
+lomo,B3 blend,passer@contact,"speed (0.5, 1.0]",204,21.911,75.143,127.497,32.741,0.647
+lomo,B3 blend,passer@contact,"speed (1.0, 2.0]",405,24.631,68.886,141.529,32.854,0.573
+lomo,B3 blend,passer@contact,"speed (2.0, 3.0]",342,20.028,53.504,113.463,26.726,0.696
+lomo,B3 blend,passer@contact,"speed (3.0, 5.0]",455,14.415,40.772,74.876,19.62,0.8
+lomo,B3 blend,passer@contact,"speed (5.0, 12.0]",139,12.38,29.351,45.991,15.189,0.914
+lomo,B3 blend,passer@contact,speed nan,0,,,,,
+lomo,B3 blend,receiver@contact,all,1414,15.867,76.777,141.784,29.268,0.693
+lomo,B3 blend,receiver@contact,"speed (-0.001, 0.5]",41,22.77,54.249,69.078,26.686,0.659
+lomo,B3 blend,receiver@contact,"speed (0.5, 1.0]",112,20.268,56.803,70.999,25.974,0.652
+lomo,B3 blend,receiver@contact,"speed (1.0, 2.0]",368,20.67,66.519,90.011,28.445,0.644
+lomo,B3 blend,receiver@contact,"speed (2.0, 3.0]",365,21.576,97.98,144.818,36.711,0.595
+lomo,B3 blend,receiver@contact,"speed (3.0, 5.0]",395,10.804,116.019,162.562,29.762,0.767
+lomo,B3 blend,receiver@contact,"speed (5.0, 12.0]",133,8.922,27.235,41.904,13.215,0.925
+lomo,B3 blend,receiver@contact,speed nan,0,,,,,
+tb,model,all,all,1221096,10.219,40.589,95.993,17.662,0.842
+tb,model,all,"speed (-0.001, 0.5]",85330,16.266,55.014,119.184,24.709,0.732
+tb,model,all,"speed (0.5, 1.0]",145992,16.451,56.363,119.532,25.066,0.728
+tb,model,all,"speed (1.0, 2.0]",387377,11.812,44.406,103.443,19.568,0.817
+tb,model,all,"speed (2.0, 3.0]",247381,9.589,37.356,86.238,16.359,0.86
+tb,model,all,"speed (3.0, 5.0]",286737,7.165,25.527,72.17,12.253,0.922
+tb,model,all,"speed (5.0, 12.0]",68276,6.824,19.505,38.624,9.637,0.964
+tb,model,all,speed nan,3,28.028,145.792,169.345,72.793,0.667
+tb,model,all,role Center Forward,145271,9.57,38.529,94.893,16.921,0.855
+tb,model,all,role Central Defender,186175,12.575,44.647,91.223,19.58,0.807
+tb,model,all,role Full Back,212015,11.644,45.056,99.249,19.431,0.813
+tb,model,all,role Goalkeeper,36815,11.694,38.542,82.208,17.682,0.843
+tb,model,all,role Midfield,377358,8.97,36.591,93.716,16.087,0.867
+tb,model,all,role Wide Attacker,263462,9.822,40.032,102.056,17.543,0.848
+tb,model,passer@contact,all,1657,16.732,50.802,97.983,23.831,0.732
+tb,model,passer@contact,"speed (-0.001, 0.5]",112,22.68,57.99,109.925,29.333,0.571
+tb,model,passer@contact,"speed (0.5, 1.0]",204,22.364,69.512,106.805,29.64,0.627
+tb,model,passer@contact,"speed (1.0, 2.0]",405,20.027,57.846,116.684,28.165,0.649
+tb,model,passer@contact,"speed (2.0, 3.0]",342,17.18,51.192,95.048,23.408,0.76
+tb,model,passer@contact,"speed (3.0, 5.0]",455,14.218,39.672,75.036,19.172,0.815
+tb,model,passer@contact,"speed (5.0, 12.0]",139,11.445,29.511,44.333,14.531,0.914
+tb,model,passer@contact,speed nan,0,,,,,
+tb,model,receiver@contact,all,1414,11.205,39.106,73.568,17.231,0.842
+tb,model,receiver@contact,"speed (-0.001, 0.5]",41,14.512,31.973,43.78,16.362,0.878
+tb,model,receiver@contact,"speed (0.5, 1.0]",112,10.41,32.135,47.211,14.725,0.884
+tb,model,receiver@contact,"speed (1.0, 2.0]",368,13.951,41.908,67.563,18.744,0.807
+tb,model,receiver@contact,"speed (2.0, 3.0]",365,13.476,40.982,69.088,18.813,0.8
+tb,model,receiver@contact,"speed (3.0, 5.0]",395,9.313,40.951,95.552,17.452,0.861
+tb,model,receiver@contact,"speed (5.0, 12.0]",133,7.1,21.047,47.447,10.427,0.947
+tb,model,receiver@contact,speed nan,0,,,,,
+tb,B1 velocity,all,all,1221096,17.605,121.75,171.418,38.201,0.652
+tb,B1 velocity,all,"speed (-0.001, 0.5]",85330,78.853,161.2,176.351,83.5,0.217
+tb,B1 velocity,all,"speed (0.5, 1.0]",145992,46.247,159.327,176.216,66.068,0.38
+tb,B1 velocity,all,"speed (1.0, 2.0]",387377,18.908,125.396,172.727,39.491,0.64
+tb,B1 velocity,all,"speed (2.0, 3.0]",247381,15.856,92.593,165.865,32.15,0.697
+tb,B1 velocity,all,"speed (3.0, 5.0]",286737,11.033,43.21,139.246,19.938,0.834
+tb,B1 velocity,all,"speed (5.0, 12.0]",68276,9.514,28.181,51.376,13.296,0.914
+tb,B1 velocity,all,speed nan,3,46.472,146.718,166.767,73.188,0.333
+tb,B1 velocity,all,role Center Forward,145271,15.124,95.984,166.134,32.008,0.706
+tb,B1 velocity,all,role Central Defender,186175,28.246,148.619,174.698,51.475,0.517
+tb,B1 velocity,all,role Full Back,212015,21.159,136.948,173.854,43.584,0.603
+tb,B1 velocity,all,role Goalkeeper,36815,66.825,155.657,175.636,75.353,0.281
+tb,B1 velocity,all,role Midfield,377358,12.96,90.258,166.305,29.674,0.739
+tb,B1 velocity,all,role Wide Attacker,263462,16.734,108.251,169.923,34.923,0.684
+tb,B1 velocity,passer@contact,all,1657,24.295,97.081,156.881,38.302,0.562
+tb,B1 velocity,passer@contact,"speed (-0.001, 0.5]",112,68.316,151.047,172.382,74.66,0.205
+tb,B1 velocity,passer@contact,"speed (0.5, 1.0]",204,48.451,128.345,165.463,59.281,0.353
+tb,B1 velocity,passer@contact,"speed (1.0, 2.0]",405,33.792,117.96,163.986,47.1,0.457
+tb,B1 velocity,passer@contact,"speed (2.0, 3.0]",342,23.157,67.36,129.707,32.199,0.579
+tb,B1 velocity,passer@contact,"speed (3.0, 5.0]",455,17.158,50.379,93.379,23.484,0.736
+tb,B1 velocity,passer@contact,"speed (5.0, 12.0]",139,12.642,33.801,53.804,16.106,0.849
+tb,B1 velocity,passer@contact,speed nan,0,,,,,
+tb,B1 velocity,receiver@contact,all,1414,38.249,159.167,176.293,61.577,0.43
+tb,B1 velocity,receiver@contact,"speed (-0.001, 0.5]",41,75.365,149.718,178.736,79.292,0.268
+tb,B1 velocity,receiver@contact,"speed (0.5, 1.0]",112,87.953,163.992,175.275,87.095,0.277
+tb,B1 velocity,receiver@contact,"speed (1.0, 2.0]",368,64.018,163.199,176.694,77.637,0.272
+tb,B1 velocity,receiver@contact,"speed (2.0, 3.0]",365,54.461,165.598,175.734,70.426,0.342
+tb,B1 velocity,receiver@contact,"speed (3.0, 5.0]",395,21.469,153.258,174.567,43.344,0.587
+tb,B1 velocity,receiver@contact,"speed (5.0, 12.0]",133,16.1,37.65,56.932,20.056,0.82
+tb,B1 velocity,receiver@contact,speed nan,0,,,,,
+tb,B2 ball,all,all,1221096,33.068,83.266,140.403,40.551,0.46
+tb,B2 ball,all,"speed (-0.001, 0.5]",85330,21.384,69.42,132.178,30.902,0.628
+tb,B2 ball,all,"speed (0.5, 1.0]",145992,26.392,78.726,144.446,35.912,0.551
+tb,B2 ball,all,"speed (1.0, 2.0]",387377,33.026,89.656,152.006,42.126,0.46
+tb,B2 ball,all,"speed (2.0, 3.0]",247381,33.331,77.927,129.116,39.341,0.455
+tb,B2 ball,all,"speed (3.0, 5.0]",286737,38.176,83.752,128.419,43.24,0.397
+tb,B2 ball,all,"speed (5.0, 12.0]",68276,42.901,87.186,125.636,46.676,0.34
+tb,B2 ball,all,speed nan,3,21.889,141.801,165.783,64.993,0.667
+tb,B2 ball,all,role Center Forward,145271,31.786,81.929,137.197,39.59,0.476
+tb,B2 ball,all,role Central Defender,186175,32.057,79.13,135.509,39.037,0.473
+tb,B2 ball,all,role Full Back,212015,39.275,92.773,145.729,46.069,0.39
+tb,B2 ball,all,role Goalkeeper,36815,18.149,62.463,130.624,27.802,0.681
+tb,B2 ball,all,role Midfield,377358,31.189,78.622,137.697,38.492,0.484
+tb,B2 ball,all,role Wide Attacker,263462,35.148,86.31,144.325,42.44,0.435
+tb,B2 ball,passer@contact,all,1657,25.061,76.731,145.077,34.924,0.578
+tb,B2 ball,passer@contact,"speed (-0.001, 0.5]",112,21.938,73.779,130.041,33.215,0.589
+tb,B2 ball,passer@contact,"speed (0.5, 1.0]",204,23.092,75.119,145.328,33.363,0.613
+tb,B2 ball,passer@contact,"speed (1.0, 2.0]",405,25.503,73.773,143.266,35.216,0.573
+tb,B2 ball,passer@contact,"speed (2.0, 3.0]",342,28.66,99.631,138.953,38.528,0.515
+tb,B2 ball,passer@contact,"speed (3.0, 5.0]",455,24.366,73.423,147.488,33.329,0.611
+tb,B2 ball,passer@contact,"speed (5.0, 12.0]",139,25.775,66.919,134.056,34.091,0.576
+tb,B2 ball,passer@contact,speed nan,0,,,,,
+tb,B2 ball,receiver@contact,all,1414,24.097,76.003,109.817,33.133,0.571
+tb,B2 ball,receiver@contact,"speed (-0.001, 0.5]",41,15.409,41.445,49.811,18.219,0.805
+tb,B2 ball,receiver@contact,"speed (0.5, 1.0]",112,14.309,37.736,61.908,17.938,0.804
+tb,B2 ball,receiver@contact,"speed (1.0, 2.0]",368,17.227,46.806,73.983,22.823,0.72
+tb,B2 ball,receiver@contact,"speed (2.0, 3.0]",365,23.238,56.665,82.908,27.724,0.608
+tb,B2 ball,receiver@contact,"speed (3.0, 5.0]",395,34.678,84.689,120.619,40.712,0.461
+tb,B2 ball,receiver@contact,"speed (5.0, 12.0]",133,75.866,104.061,160.933,71.394,0.113
+tb,B2 ball,receiver@contact,speed nan,0,,,,,
+tb,B3 blend,all,all,1221096,15.882,58.402,121.06,25.049,0.736
+tb,B3 blend,all,"speed (-0.001, 0.5]",85330,24.338,70.687,130.048,32.728,0.589
+tb,B3 blend,all,"speed (0.5, 1.0]",145992,23.425,70.941,133.398,32.394,0.602
+tb,B3 blend,all,"speed (1.0, 2.0]",387377,21.388,68.431,126.855,30.258,0.641
+tb,B3 blend,all,"speed (2.0, 3.0]",247381,15.433,54.273,115.745,23.726,0.77
+tb,B3 blend,all,"speed (3.0, 5.0]",286737,10.565,30.89,114.004,16.594,0.895
+tb,B3 blend,all,"speed (5.0, 12.0]",68276,7.457,21.409,42.599,10.496,0.953
+tb,B3 blend,all,speed nan,3,45.246,143.177,162.763,77.345,0.333
+tb,B3 blend,all,role Center Forward,145271,14.528,49.268,109.89,22.299,0.775
+tb,B3 blend,all,role Central Defender,186175,18.162,73.767,132.356,29.41,0.679
+tb,B3 blend,all,role Full Back,212015,18.762,66.457,127.927,28.491,0.678
+tb,B3 blend,all,role Goalkeeper,36815,23.111,66.38,119.132,30.713,0.616
+tb,B3 blend,all,role Midfield,377358,13.964,50.128,110.592,22.037,0.784
+tb,B3 blend,all,role Wide Attacker,263462,15.501,55.182,120.547,24.237,0.748
+tb,B3 blend,passer@contact,all,1657,18.954,58.25,116.733,26.703,0.695
+tb,B3 blend,passer@contact,"speed (-0.001, 0.5]",112,25.831,73.711,131.847,35.992,0.536
+tb,B3 blend,passer@contact,"speed (0.5, 1.0]",204,21.81,75.513,128.32,32.807,0.642
+tb,B3 blend,passer@contact,"speed (1.0, 2.0]",405,24.517,68.359,141.998,32.896,0.578
+tb,B3 blend,passer@contact,"speed (2.0, 3.0]",342,19.817,54.463,109.846,26.752,0.687
+tb,B3 blend,passer@contact,"speed (3.0, 5.0]",455,14.632,40.002,75.602,19.648,0.802
+tb,B3 blend,passer@contact,"speed (5.0, 12.0]",139,12.004,28.898,46.085,15.183,0.914
+tb,B3 blend,passer@contact,speed nan,0,,,,,
+tb,B3 blend,receiver@contact,all,1414,15.752,76.529,142.212,29.495,0.689
+tb,B3 blend,receiver@contact,"speed (-0.001, 0.5]",41,22.526,53.993,69.303,26.659,0.659
+tb,B3 blend,receiver@contact,"speed (0.5, 1.0]",112,20.159,57.155,71.806,26.045,0.652
+tb,B3 blend,receiver@contact,"speed (1.0, 2.0]",368,20.841,67.296,91.437,28.576,0.641
+tb,B3 blend,receiver@contact,"speed (2.0, 3.0]",365,22.497,98.922,142.323,37.303,0.586
+tb,B3 blend,receiver@contact,"speed (3.0, 5.0]",395,10.981,116.379,161.438,29.858,0.762
+tb,B3 blend,receiver@contact,"speed (5.0, 12.0]",133,9.014,28.057,42.679,13.314,0.925
+tb,B3 blend,receiver@contact,speed nan,0,,,,,
+-,noise floor hip-shoulder,all,all,1221096,10.864,25.234,34.28,12.516,0.954
+-,noise floor hip-shoulder,all,"speed (-0.001, 0.5]",85330,5.889,14.776,22.593,7.351,0.992
+-,noise floor hip-shoulder,all,"speed (0.5, 1.0]",145992,7.736,17.749,24.783,8.981,0.993
+-,noise floor hip-shoulder,all,"speed (1.0, 2.0]",387377,9.927,21.057,28.058,10.917,0.988
+-,noise floor hip-shoulder,all,"speed (2.0, 3.0]",247381,12.128,26.223,34.123,13.427,0.951
+-,noise floor hip-shoulder,all,"speed (3.0, 5.0]",286737,15.383,30.15,38.279,16.201,0.897
+-,noise floor hip-shoulder,all,"speed (5.0, 12.0]",68276,16.22,30.723,38.72,16.82,0.888
+-,noise floor hip-shoulder,all,speed nan,3,4.007,6.235,6.68,4.264,1.0
+-,noise floor hip-shoulder,all,role Center Forward,145271,11.288,25.226,34.129,12.741,0.956
+-,noise floor hip-shoulder,all,role Central Defender,186175,9.812,24.003,34.465,11.684,0.958
+-,noise floor hip-shoulder,all,role Full Back,212015,10.602,25.338,35.237,12.421,0.95
+-,noise floor hip-shoulder,all,role Goalkeeper,36815,6.291,17.026,27.613,8.219,0.985
+-,noise floor hip-shoulder,all,role Midfield,377358,11.695,25.853,33.817,13.086,0.953
+-,noise floor hip-shoulder,all,role Wide Attacker,263462,11.304,25.574,34.618,12.838,0.952
+-,noise floor hip-shoulder,passer@contact,all,1657,9.695,20.99,28.225,10.925,0.985
+-,noise floor hip-shoulder,passer@contact,"speed (-0.001, 0.5]",112,7.913,17.994,22.604,8.687,1.0
+-,noise floor hip-shoulder,passer@contact,"speed (0.5, 1.0]",204,8.716,18.67,27.484,9.662,0.985
+-,noise floor hip-shoulder,passer@contact,"speed (1.0, 2.0]",405,9.345,20.845,26.465,10.656,0.99
+-,noise floor hip-shoulder,passer@contact,"speed (2.0, 3.0]",342,9.865,21.204,29.133,11.165,0.98
+-,noise floor hip-shoulder,passer@contact,"speed (3.0, 5.0]",455,10.843,21.843,28.116,11.716,0.989
+-,noise floor hip-shoulder,passer@contact,"speed (5.0, 12.0]",139,11.248,25.266,32.061,12.178,0.957
+-,noise floor hip-shoulder,passer@contact,speed nan,0,,,,,
+-,noise floor hip-shoulder,receiver@contact,all,1414,8.736,23.872,34.462,11.144,0.951
+-,noise floor hip-shoulder,receiver@contact,"speed (-0.001, 0.5]",41,5.387,10.71,17.798,5.974,1.0
+-,noise floor hip-shoulder,receiver@contact,"speed (0.5, 1.0]",112,6.144,15.225,25.393,7.553,0.991
+-,noise floor hip-shoulder,receiver@contact,"speed (1.0, 2.0]",368,7.024,16.975,26.968,8.346,0.992
+-,noise floor hip-shoulder,receiver@contact,"speed (2.0, 3.0]",365,7.96,22.896,33.379,10.583,0.956
+-,noise floor hip-shoulder,receiver@contact,"speed (3.0, 5.0]",395,11.567,29.036,37.282,14.002,0.909
+-,noise floor hip-shoulder,receiver@contact,"speed (5.0, 12.0]",133,17.07,29.507,35.52,16.556,0.902
+-,noise floor hip-shoulder,receiver@contact,speed nan,0,,,,,
