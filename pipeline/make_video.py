@@ -45,15 +45,16 @@ TITLE = "The Pass You Didn't Make"
 SCENES = [
     (8, "One pass, every option",
      ["Every pass is a choice. We don't grade the pass he made.",
-      "We grade the passes he could have made."]),
+      "We grade the passes he could have made.",
+      "(An illustrative pass, chosen by the authors.)"]),
     (12, "1 · How likely is each pass to arrive?",
      ["A physical model simulates the ball and every player's run for each teammate:",
       "out-of-match AUC 0.905 where SkillCorner's xPass exists, equal to xPass.",
       "The passer's turn time, learned from body pose, changes the best option in 9.2 %."]),
     (10, "2 · What is each pass worth?",
      ["EV = P(success) · value if it arrives + (1 − P) · value if it is lost.",
-      "★ #6 is best by EV (0.107), also under typical and progress priorities.",
-      "A free-receiver priority picks #20, his choice ◆ (EV 0.038): it costs 0.069."]),
+      "★ #19 is best by EV (0.100) and the coach's progress pick; normal player: #77.",
+      "His choice ◆ #32 is the coach's free-receiver pick: it costs 0.063 of EV."]),
     (10, "3 · Did he see it?",
      ["Head pose gives a ±60° view cone. ★ = best-EV option, not scanned; ◆ = chosen.",
       "In the 2 matches with pose (1 433 passes) the chosen option was in view",
@@ -80,7 +81,7 @@ FULL = (0.0, 0.0, 1.0, 1.0)
 # [REGLA] zooms: (start box, end box, (start, end) as fractions of the scene); hold before and after, so that the
 # verification frame (FRAME_AT) and most of the scene show a static, uncut view. End boxes were chosen so that no
 # label box is cut (checked on the PNG pixel layout).
-S2_ZOOM = (FULL, (0.36, 0.08, 0.86, 0.72), (0.10, 0.40))             # the pitch labels around the passer: P per option
+S2_ZOOM = (FULL, (0.34, 0.13, 0.79, 0.62), (0.10, 0.40))             # the pitch labels around the passer: P per option
 S3_ZOOM = (FULL, FULL, (0.0, 1.0))                                   # full figure: the table of bests and EV costs
 S5_ZOOM = (FULL, (0.0, 0.0, 0.50, 1.0), (0.35, 0.55))                # both profiles, then the first one (F. De Vries)
 CRF = 18                                # [REGLA] x264 quality (lower = sharper); 18 keeps small figure text clean and the file far under ~20 MB

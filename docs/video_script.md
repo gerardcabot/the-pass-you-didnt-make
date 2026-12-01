@@ -38,16 +38,19 @@ block at the top of the script ([REGLA] of presentation). Verification frames (d
 each scene, plus one inside the scene 4→5 fade): `outputs/figures/video_frames/`.
 
 Adjustments to the draft table:
-- **Scene 1 case**: `fig1_case.gif` (the README Figure 1 case; since 30-11-2026 rank 1 of rule v5,
-  `docs/notes/fig1_selection_rule.md`, `fig1_case_choice.csv`) instead of a v8 example, so scenes 1–3 tell one consistent story with Figure 1. Played at
+- **Scene 1 case**: `fig1_case.gif` (the README Figure 1 case; since 01-12-2026 2013725 / 8_380, an illustrative
+  example chosen by the authors among the rule v6 candidates, `docs/notes/fig1_selection_rule.md`,
+  `fig1_case_choice.csv`; the subtitle says so) instead of a v8 example, so scenes 1–3 tell one consistent story with Figure 1. Played at
   1.5× slow motion up to the last frame before the decision; the option lines then cross-fade in.
 - **Scene 2**: no new overlay (no simulated interception run drawn): a zoom on the pitch of `fig1_case.png`, whose
   labels give every option's P. The subtitle uses the README numbers: AUC 0.905 where xPass exists, equal to xPass;
   turn time adopted, changes the best option in 9.2 % of passes (resolves `{{TURN_TIME_LINE}}`).
-- **Scene 3** (30-11-2026, Figure 1 rule v5): the full `fig1_case.png` (1996435 / 8_337) with its table: ★ #6 is
-  best by EV (EV 0.107), also the normal player's pass and both coach picks (final 01-12-2026 definitions: the coach
-  only considers options with EV at least the normal player's); the chosen pass is #20 (EV 0.038, cost 0.069). EV formula written as in README Method 3. Turn time does not change the best
-  option of this pass, so the figure has no turn-time line.
+- **Scene 3** (01-12-2026, the authors' case): the full `fig1_case.png` (2013725 / 8_380) with its table: ★ #19 is
+  best by EV (EV 0.100) and the coach's progress pick; the normal player's pass is #77; the chosen pass #32 is the
+  coach's free-receiver pick (final 01-12-2026 definitions: the coach only considers options with EV at least the
+  normal player's), EV cost 0.063 (README caption). EV formula written as in README Method 3. Turn time does not
+  change the best option of this pass, so the figure has no turn-time line. Scene 2's zoom box was re-chosen for this
+  figure so that no label box is cut.
 - **Scene 4**: the GIF of the first case of the seeded draw in `outputs/step5_v8_examples/cases.csv` whose chosen
   option was scanned (`chosen_scanned` True, `STEP5_V8_VIDEO_CASE_COLUMN`), so the case shows what the narration's
   94 % describes (★ best-EV option not scanned, ◆ chosen and in view), cropped
