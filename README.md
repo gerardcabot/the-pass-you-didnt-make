@@ -4,7 +4,7 @@
 
 ![Figure 1](outputs/figures/fig1_case.png)
 
-*Figure 1. Best by EV is ★ #6 (EV 0.107), also under typical and progress priorities; free-receiver priority picks #20, the chosen pass (EV 0.038), costing 0.069 EV.*
+*Figure 1. Best by EV ★ #6 (EV 0.107), also for normal player and coach's progress; coach's free receiver picks #20, chosen (EV 0.038, cost 0.069).*
 
 ## Question
 
@@ -41,10 +41,11 @@ situation (options weighted by a learned choice model, out of fold). D credits r
 tracks risk appetite: bias 0.59 [0.38; 0.98], placebo 0.16); whether outcomes support that premium is undetermined.
 Also a **risk-neutral score** (against equally likely passes; Spearman with D 0.98) and **risk taking**.
 
-**5. Coach priorities.** *Typical* is the pass a normal player would most likely make (the choice model behind
-D). It differs from the best by EV in 88 % of passes (mean EV cost 0.011) and is the pass played in 50 % (best by EV:
-15 %). *Progress* and *free receiver* add +1 SD of progression or −1 SD of receiver pressure, with EV costs
-(`outputs/priority_presets_summary.csv`).
+**5. Normal player vs coach.** *Normal player* (descriptive): an average passer's likeliest pass (D's choice
+model): differs from the best by EV in 88 % and is played in 50 % of passes (best by EV: 15 %). *Coach*
+(prescriptive): EV plus, valued equally, progression (*progress*) or receiver space (*free receiver*). *Progress*
+changes the best in 38 % (22.5 m gained vs 17.0) and is followed in 10.4 % [9.6; 11.4], *free receiver* in
+12.6 % [12.2; 13.1] (`outputs/priority_presets_summary.csv`).
 
 ## Related work
 
