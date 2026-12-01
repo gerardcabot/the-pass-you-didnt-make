@@ -124,17 +124,16 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     "a choice between scores that the frozen rules left open, not the output of a pre-registered criterion"); pi' (receiver pressure in the choice model)
     adopted 28-11-2026 after the 22-10 freeze (its gate is in the private football/pi_receiver_context_2026-11-28);
     ball-fault "inside the pitch" condition added 29-11-2026 (commit 8b78ef8), 351 passes without it
-  Figure 1 case: 1996435 8_337, rank 1 of rule v5 (30-11-2026, docs/notes/fig1_selection_rule.md: the largest
-    EV cost of a preset whose best differs from the best by EV; 11 977 ranked passes before the detection check, the
-    first one passed it) ............................ outputs/figures/fig1_case_choice.csv (the candidate table
-    fig1_case_selection.csv stays local); pipeline/readme_figures.py --stage select / fig1. Bests under the final
-    01-12-2026 definitions (evaluate_pass on tpydm_run_final2): EV #6 (0.107), normal player #6, coach progress and
-    free receiver #6 (the normal player's option is the best by EV, so it is the only feasible one); chosen #20 (EV
-    0.038, ev_cost 0.069); fig1_case.png re-rendered with readme_figures.render on the fig1_case_choice.csv row
-    (docs/notes/fig1_selection_rule.md, last note)
-    best by EV #6 EV 0.107 (P 0.74), also best under typical and progress; free_receiver best #20 = the chosen pass,
-    EV 0.038 (P 0.83), ev_cost 0.069; turn time does not change the best option of this pass. Superseded: rule v3/v4
-    case 1899585 8_106 (#22 best under every preset, cost 0)
+  Figure 1 case: 2013725 8_380 (Western United v Sydney FC, min 38), illustrative example chosen by the authors by
+    hand on 01-12-2026 among the top 5 of rule v6 (rank 4; docs/notes/fig1_selection_rule.md, last section; not the
+    output of a rule) ................................ outputs/figures/fig1_case_choice.csv (selected_by; the candidate
+    table fig1_case_selection.csv stays local); pipeline/readme_figures.py --stage select / fig1 (README_FIG1_CASE)
+  Figure 1 caption numbers ......................... evaluate_pass(2013725, "8_380", priorities=...) on
+    tpydm_run_final2: best by EV #19 (EV 0.09996, P 0.84) = coach progress best (ev_cost 0); normal player (typical)
+    #77 (EV 0.0232, ev_cost 0.0768); coach free_receiver #32 = the chosen pass (EV 0.0369, P 0.99, ev_cost 0.0631,
+    follows_priority True); turn time does not change the best option. Same values in the table of fig1_case.png.
+    Superseded: rule v5 case 1996435 8_337 (#6 best under every preset, chosen #20, cost 0.069), rule v3/v4 case
+    1899585 8_106 (#22 best under every preset, cost 0)
 ```
 
 ## Placeholders resolved on 22-10-2026

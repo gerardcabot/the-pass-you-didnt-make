@@ -1,15 +1,15 @@
 # The Pass You Didn't Make
 
-*Did the player on the ball pick the right pass out of all he could have made?*
+*Did the player on the ball pick the right pass among all he could have made?*
 
 ![Figure 1](outputs/figures/fig1_case.png)
 
-*Figure 1. Best by EV ★ #6 (EV 0.107), also the normal player's and coach's pick; chosen #20 (EV 0.038) costs 0.069.*
+*Figure 1 (illustrative, chosen by the authors). Best by EV ★ #19 (0.100), also coach progress; normal player #77; chosen ◆ #32, coach free receiver: cost 0.063.*
 
 ## Question
 
 Pass models grade the pass made; we grade the **choice**. At every open-play pass we rebuild the pass to
-each of ten teammates, estimate its chance of arriving and worth, and compare the chosen
+all ten teammates, estimate its chance of arriving and worth, and compare the chosen
 one with them.
 
 ## Data
@@ -70,8 +70,8 @@ pressure in the choice model, the ball-fault rule.
 
 *Figure 2. F. De Vries and S. Souprayen (two teams' most-passing eligible players). Dot = estimate, bar = 95 % interval, grey = all passers, dotted = population median.*
 
-Every value has a 95 % interval over matches (cluster-robust t) and a rank interval. Profiled: 100 passers with 2+ matches and 21+ passes per half. In
-20 matches 18 of 100 intervals exclude the population mean (about 5 expected by chance);
+Every value has a 95 % interval over matches (cluster-robust t) and a rank interval. Profiled: 100 passers with 2+ matches and 21+ passes per half. 18 of
+100 intervals exclude the population mean (about 5 expected by chance);
 none survives Benjamini–Hochberg; the median rank interval spans 76 % of the table.
 
 ## Limitations
