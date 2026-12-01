@@ -14,17 +14,21 @@ not detected. A dimension registered without a function is a placeholder: no col
 
 Priorities (params.API_PRIORITY_SCALE): weights w_d per dimension; the best option of a pass is the argmax over its
 option set of sum_d w_d z_d, z_d = dim_d / s_d, s_d = pooled within-option-set SD of dim_d over every option set of the
-run. priority_score = s_ev sum_d w_d z_d, so it is in EPV and equals ev under the default priorities {"ev": 1}.
-A weight may also fall on the reserved term log_pi (params.API_LOG_PI_TERM): log pi', the typical-player choice
-probability D uses, unscaled. Such priorities are a choice model, utility = w log pi' + sum_d w_d z_d (priority_score in
-nats). Two ideas are kept apart (owner's decision 01-12-2026). The NORMAL PLAYER, preset "typical" = {log_pi: 1}, is
-descriptive: the pass an average passer would most likely make. The COACH'S IDEA, presets "progress" and
-"free_receiver" (params.API_COACH_PRESETS), is the coach's own objective in expectation, with neither EV nor pi' in it:
-the reserved terms expected_progression = P x progression and expected_space = P x def_dist_at_reception_cv
-(params.API_COACH_OBJECTIVES, coach_objective), each used alone, so the best option is its argmax and no weight is
-set by hand; EV stays separate (ev_cost). Whether a pass executes the coach's idea is follows_priority (the chosen
-option is the best under the priorities), and priority_compliance summarises it per player or team with match-bootstrap
-intervals.
+run. priority_score = s_ev sum_d w_d z_d, so it is in EPV and equals ev under the default priorities {"ev": 1}. A weight
+may also fall on the reserved term log_pi (params.API_LOG_PI_TERM): log pi', the typical-player choice probability D
+uses, unscaled. Such priorities are a choice model, utility = w log pi' + sum_d w_d z_d (priority_score in nats). Two
+ideas are kept apart (owner's decision 01-12-2026). The NORMAL PLAYER, preset "typical" = {log_pi: 1}, is descriptive:
+the pass an average passer would most likely make. The COACH'S IDEA, presets "progress" and "free_receiver"
+(params.API_COACH_PRESETS), is the coach's own objective in expectation (EV and pi' enter only through the feasible
+set): the reserved terms expected_progression = P x progression and expected_space = P x def_dist_at_reception_cv
+(params.API_COACH_OBJECTIVES, coach_objective), each used alone and maximised over the feasible set of the pass: the
+options whose EV is at least the EV of the normal player's option (params.API_COACH_FEASIBLE, coach_feasible), "find the
+freest teammate (or the most ground) without losing value relative to a normal player". No weight is set by hand and no
+forward / backward rule: whether the receiver can then make a good pass is what V(s), and so EV, measures (the
+receiver's option set added nothing beyond V in continuation pretest 2, params.API_COACH_FEASIBLE), so EV is the guard;
+a pass back to the keeper usually fails it because its EV is low. EV stays reported apart (ev_cost, against the best by
+EV). Whether a pass executes the coach's idea is follows_priority (the chosen option is the best under the priorities),
+and priority_compliance summarises it per player or team with match-bootstrap intervals.
 """
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -124,6 +128,22 @@ def coach_objective(table: pd.DataFrame, name: str) -> pd.Series:
     raise ValueError(f"unknown coach objective {name!r}; terms: {sorted(P.API_COACH_OBJECTIVES.value)}")
 
 
+def normal_player_choice(table: pd.DataFrame) -> pd.Series:
+    """True on the normal player's option of each pass: the option (is_option) of highest pi' (ties: the first in table
+    order), the best option of the preset 'typical'; no row is True in a pass without a finite pi'."""
+    score = log_pi(table).where(table["is_option"].astype(bool))
+    return is_group_max(table.assign(_normal=score), "_normal")
+
+
+def coach_feasible(table: pd.DataFrame) -> pd.Series:
+    """The coach's feasible set (params.API_COACH_FEASIBLE): the options of the pass whose ev is at least the ev of the
+    normal player's option minus params.API_COACH_EV_TOL, so the normal player's option is always in it; False in a
+    pass without a normal player's option."""
+    keys = [table[k] for k in PASS_KEYS]
+    floor = table["ev"].where(normal_player_choice(table)).groupby(keys, sort=False).transform("max")
+    return table["is_option"].astype(bool) & (table["ev"] >= floor - float(P.API_COACH_EV_TOL.value))
+
+
 def reserved_terms() -> set[str]:
     """Priority keys that are not registered dimensions: log_pi and the coach objectives."""
     return {log_pi_term(), *P.API_COACH_OBJECTIVES.value}
@@ -211,13 +231,13 @@ def log_pi(table: pd.DataFrame) -> pd.Series:
 def add_priority_columns(table: pd.DataFrame, weights: Mapping[str, float],
                          scales: Mapping[str, float] | None = None) -> pd.DataFrame:
     """priority_score = s_ev sum_d w_d dim_d / s_d (EPV), or with the term log_pi w log pi' + sum_d w_d dim_d / s_d
-    (nats), or w x a coach objective (its unit, m); scales = s_d from dimension_scales, needed when
-    needs_scales(weights). is_best_priority = the option of the pass's option set with the highest finite score (ties:
-    the first in table order). Pass level, NaN / missing when no
-    option has a finite score (e.g. a pass without pi'): ev_cost = ev of the best option by ev minus ev of the best
-    option under the priorities (>= 0; 0 under the default priorities); follows_priority = the chosen option is the best
-    under the priorities (the pass executes the priority); ev_cost_of_choice_vs_priority = ev of the best option under
-    the priorities minus ev of the chosen option (negative when the choice has more EV than the priority's best)."""
+    (nats), or w x a coach objective (its unit, m; NaN outside the coach's feasible set, coach_feasible); scales = s_d
+    from dimension_scales, needed when needs_scales(weights). is_best_priority = the option of the pass's option set
+    with the highest finite score (ties: the first in table order). Pass level, NaN / missing when no option has a
+    finite score (e.g. a pass without pi'): ev_cost = ev of the best option by ev minus ev of the best option under the
+    priorities (>= 0; 0 under the default priorities); follows_priority = the chosen option is the best under the
+    priorities (the pass executes the priority); ev_cost_of_choice_vs_priority = ev of the best option under the
+    priorities minus ev of the chosen option (negative when the choice has more EV than the priority's best)."""
     if needs_scales(weights) and scales is None:
         raise ValueError("these priorities need the within-set scales of the run")
     out = table.copy()
@@ -227,7 +247,7 @@ def add_priority_columns(table: pd.DataFrame, weights: Mapping[str, float],
         score = score + weights[log_pi_term()] * log_pi(out)
     for k in P.API_COACH_OBJECTIVES.value:
         if k in weights:
-            score = score + weights[k] * coach_objective(out, k)
+            score = score + (weights[k] * coach_objective(out, k)).where(coach_feasible(out))
     out["priority_score"] = np.where(out["is_option"], score, np.nan)
     out["is_best_priority"] = is_group_max(out, "priority_score")
     keys = [out[k] for k in PASS_KEYS]

@@ -50,6 +50,7 @@ from analytics_cup import params as P
 from analytics_cup.dimensions import (add_dimension_columns, add_priority_columns, needs_scales, priority_compliance,
                                       resolve_priorities, weighted_dimensions)
 from analytics_cup.labels import place_labels
+from analytics_cup.loaders import load_match
 from analytics_cup.tracking import tracking_arrays
 
 CACHE, OUT, KEYS = A.CACHE, A.OUT, A.KEYS
@@ -212,12 +213,20 @@ def preset_bests(cache: Path = CACHE) -> pd.DataFrame:
     return out
 
 
+def goalkeepers(match_ids) -> set[tuple[int, int]]:
+    """(match_id, player_id) of every goalkeeper of the matches (STEP4_MOTION_GK: player_role acronym GK)."""
+    return {(int(m), int(p["id"])) for m in match_ids for p in load_match(int(m))["players"]
+            if (p.get("player_role") or {}).get("acronym") == "GK"}
+
+
 def presets_summary(t: pd.DataFrame, cache: Path = CACHE) -> pd.DataFrame:
     """Per preset of API_PRIORITY_PRESETS (ev, typical = the normal player) and API_COACH_PRESETS (the coach's idea),
     over the passes where it has a best option: how often that best differs from the best by EV, its ev_cost, the mean P,
-    progression (m) and space at reception (def_dist_at_reception_cv, m) of its best option and how often the chosen option is that best (share_follows), with the
+    progression (m) and space at reception (def_dist_at_reception_cv, m) of its best option, the share of bests with
+    negative progression and that are the team's goalkeeper (goalkeepers), and how often the chosen option is that best (share_follows), with the
     match-bootstrap intervals of priority_compliance over the whole run."""
     names = list(P.API_PRIORITY_PRESETS.value) + list(P.API_COACH_PRESETS.value)
+    keepers = goalkeepers(t["match_id"].unique())
     idea = {"ev": "value", "typical": "normal player"} | {n: "coach" for n in P.API_COACH_PRESETS.value}
     n_all = len(t[KEYS].drop_duplicates())
     rows = []
@@ -235,6 +244,9 @@ def presets_summary(t: pd.DataFrame, cache: Path = CACHE) -> pd.DataFrame:
                          else 0.0, mean_p_best=float(b["p_success"].mean()),
                          mean_progression_best_m=float(b["dim_progression"].mean()),
                          mean_space_best_m=float(b["def_dist_at_reception_cv"].mean()),
+                         share_best_backward=float((b["dim_progression"] < 0).mean()),
+                         share_best_goalkeeper=float(np.mean([(int(m), int(r)) in keepers for m, r in
+                                                              zip(b["match_id"], b["receiver_id"])])),
                          **c.drop(["n_passes", "boot_b", "ci_level"]).to_dict(), boot_b=int(c["boot_b"]),
                          ci_level=float(c["ci_level"])))
     return pd.DataFrame(rows)

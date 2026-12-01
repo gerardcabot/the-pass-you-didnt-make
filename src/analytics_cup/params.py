@@ -1880,23 +1880,46 @@ API_COACH_OBJECTIVES = Param({"expected_progression": "p_success * dim_progressi
                              "with every player advanced at constant velocity, the distance pi' and receiver_pressure "
                              "use; a failed pass gives no space). P = p_success, P with the passer's turn time (the "
                              "headline P); f (p_executable) is not in it, the owner's definition 01-12-2026. Neither "
-                             "holds EV: EV stays a separate figure (ev_cost). A term is used alone (no other weight in "
+                             "holds EV: EV enters only as the guard of the feasible set (API_COACH_FEASIBLE) and as "
+                             "ev_cost. A term is used alone (no other weight in "
                              "the set), so its best option is its argmax and priority_score is the term itself (its "
                              "unit, times the weight)")
+API_COACH_FEASIBLE = Param("options whose ev >= ev of the normal player's option (argmax pi', preset typical) of the "
+                           "same pass", "REGLA",
+                           "feasible set of the coach presets (owner's decision 01-12-2026, after the unconstrained "
+                           "version picked the goalkeeper in all 5 rule-v6 candidates): the coach's objective is "
+                           "maximised only over options that give up no value compared with what a normal player would "
+                           "do there. The normal player's option is always in the set, so it is never empty; a pass "
+                           "without pi' has no normal player's option and no coach best. EV = the ev column the API "
+                           "reports (API_EV_VARIANT). No hand-set weight and no forward / backward rule: the value of "
+                           "what the receiver can do next is in V(s) and so in EV (continuation pretest 2, clean rerun, "
+                           "football/continuation_pretest2_2026-11-28/rerun_clean: H1, the receiver's own option set "
+                           "beyond V, NOT SUPPORTED, negligible at 1 SD of D; known exception H2a, V over-values "
+                           "pressed receivers with no free option, README Limitations), so EV is the guard; a back "
+                           "pass to the keeper usually fails it (low EV)")
+API_COACH_EV_TOL = Param(1e-12, "NUMERIC",
+                         "float tolerance of the API_COACH_FEASIBLE comparison: an option is feasible when ev >= ev of "
+                         "the normal player's option - this. EVs are built by the same float64 formula from P, f and V "
+                         "(|EV| <= 1, eps 2.2e-16), so two options equal in exact arithmetic differ by round-off far "
+                         "below this, while real EV differences between options are >= 1e-6; the value of "
+                         "API_MODE2_EXACT_ATOL for the same reason. Ties in the objective: the first option in table "
+                         "order (is_group_max)")
 API_COACH_PRESETS = Param({"progress": {"expected_progression": 1.0}, "free_receiver": {"expected_space": 1.0}},
                           "REGLA",
                           "coach presets (owner's decision 01-12-2026, final): each maximises its own objective in "
-                          "expectation (API_COACH_OBJECTIVES), with no EV and no pi' in it: progress = argmax P x "
-                          "progression (expected metres gained), free_receiver = argmax P x space at reception "
-                          "(expected space, m). No hand-set weight: one term alone, so the scale and the weight do "
-                          "not change the argmax. The coach's idea is a target, independent of what a normal player "
+                          "expectation (API_COACH_OBJECTIVES) over the feasible set API_COACH_FEASIBLE (EV at least "
+                          "the normal player's): progress = argmax P x progression (expected metres gained), "
+                          "free_receiver = argmax P x space at reception (expected space, m): 'find the freest "
+                          "teammate without losing value relative to a normal player'. No hand-set weight: one term "
+                          "alone, so the scale and the weight do not change the argmax. The coach's idea is a target, independent of what a normal player "
                           "does (API_PRIORITY_PRESETS 'typical'); a pass follows it when the chosen option is its best "
                           "(follows_priority), and ev_cost = EV of the best by EV minus EV of the preset's best is "
                           "what the idea costs in EV. The two main scenarios of the blind analyst review "
                           "(football/blind_review_2026-11-29/GATE.md, Amendments 2 and 3). Superseded the same day: "
                           "z_ev + 1 z_d (EV dominated: in 4 of the 5 rule-v6 candidates the coach's best was the best "
-                          "by EV, and free_receiver kept a receiver 0.43 m from a defender), and before that log pi' "
-                          "plus the weight (API_DERIVED_PRESETS)")
+                          "by EV, and free_receiver kept a receiver 0.43 m from a defender), then the objectives "
+                          "without a feasible set (free_receiver picked the goalkeeper in all 5 candidates), and "
+                          "before that log pi' plus the weight (API_DERIVED_PRESETS)")
 API_PRIORITY_SCALE = Param("pooled within-option-set SD over every option set of the run", "REGLA",
                            "standardisation of the priorities: best option = argmax over the pass's option set "
                            "(is_option) of sum_d w_d dim_d / s_d, s_d = sqrt(sum over passes of sum_j (dim_dj - mean "
@@ -1966,9 +1989,10 @@ ANIM_PRIORITY_LABELS = Param({"ev": "highest EV", "typical": "normal player", "p
                              "animate_pass caption name of each priority preset")
 ANIM_PRIORITY_NOTES = Param({"ev": "the pass with the highest expected value",
                              "typical": "what an average passer would most likely do here (descriptive)",
-                             "progress": "the coach's idea: most ground gained in expectation (P x metres)",
-                             "free_receiver": "the coach's idea: most space at reception in expectation (P x metres "
-                                              "to the nearest defender)"},
+                             "progress": "the coach's idea: most ground gained in expectation, without losing EV "
+                                         "against the normal player",
+                             "free_receiver": "the coach's idea: most space at reception in expectation, without "
+                                              "losing EV against the normal player"},
                             "TABLE_ONLY", "animate_pass: one plain line under the caption per priority preset "
                                           "(API_PRIORITY_PRESETS, API_COACH_PRESETS)")
 API_BUNDLE_DIR = Param("model_bundle", "REGLA", "folder under <OUTPUT_DIR>/cache that pipeline/model_bundle.py writes: "

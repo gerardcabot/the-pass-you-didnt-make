@@ -48,7 +48,7 @@ def test_typical_needs_no_file_of_the_pooled_weights(tree: Tree) -> None:
     assert t["is_best_priority"].sum() == 1
 
 
-def test_a_coach_preset_is_the_argmax_of_its_expected_objective(tree: Tree) -> None:
+def test_a_coach_preset_is_the_argmax_of_its_expected_objective_over_the_feasible_set(tree: Tree) -> None:
     assert P.API_COACH_PRESETS.value == {"progress": {"expected_progression": 1.0},
                                          "free_receiver": {"expected_space": 1.0}}
     assert not hasattr(P, "API_COACH_WEIGHT")
@@ -60,38 +60,59 @@ def test_a_coach_preset_is_the_argmax_of_its_expected_objective(tree: Tree) -> N
         for m, e in KEYS_OF_PASSES:
             t = E.evaluate_pass(int(m), e, priorities=name, outputs=tree.outputs, opendata=tree.opendata)
             o = t["is_option"]
-            u = objective[name](t)
-            np.testing.assert_allclose(t.loc[o, "priority_score"], u[o], rtol=0, atol=1e-15)
-            assert t["is_best_priority"].sum() == 1 and bool(t.loc[int(u.where(o).idxmax()), "is_best_priority"])
+            normal = int(t["pi"].where(o).idxmax())
+            feasible = o & (t["ev"] >= t.loc[normal, "ev"])
+            assert bool(feasible[normal])
+            u = objective[name](t).where(feasible)
+            np.testing.assert_allclose(t["priority_score"], u, rtol=0, atol=1e-15)
+            assert t["is_best_priority"].sum() == 1 and bool(t.loc[int(u.idxmax()), "is_best_priority"])
+            assert t.loc[t["is_best_priority"], "ev"].iloc[0] >= t.loc[normal, "ev"]
 
 
 def toy_options() -> pd.DataFrame:
-    rows = [dict(receiver_id=2, ev=0.10, p_success=0.95, dest_x=12.0, dest_y=0.0, def_dist_at_reception_cv=1.0),
-            dict(receiver_id=3, ev=0.02, p_success=0.60, dest_x=40.0, dest_y=0.0, def_dist_at_reception_cv=4.0),
-            dict(receiver_id=4, ev=0.03, p_success=0.90, dest_x=-5.0, dest_y=0.0, def_dist_at_reception_cv=12.0),
-            dict(receiver_id=5, ev=0.05, p_success=0.30, dest_x=45.0, dest_y=0.0, def_dist_at_reception_cv=30.0)]
+    rows = [dict(receiver_id=1, ev=0.020, p_success=0.95, dest_x=-45.0, dest_y=0.0, def_dist_at_reception_cv=40.0),
+            dict(receiver_id=2, ev=0.10, p_success=0.95, dest_x=12.0, dest_y=0.0, def_dist_at_reception_cv=1.0),
+            dict(receiver_id=3, ev=0.04, p_success=0.60, dest_x=40.0, dest_y=0.0, def_dist_at_reception_cv=4.0),
+            dict(receiver_id=4, ev=0.03, p_success=0.90, dest_x=5.0, dest_y=0.0, def_dist_at_reception_cv=12.0),
+            dict(receiver_id=5, ev=0.03 + 1e-15, p_success=0.80, dest_x=8.0, dest_y=0.0, def_dist_at_reception_cv=14.0),
+            dict(receiver_id=6, ev=0.025, p_success=0.30, dest_x=45.0, dest_y=0.0, def_dist_at_reception_cv=30.0)]
     t = pd.DataFrame(rows).assign(match_id=1, event_id="8_1", ball_x=10.0, ball_y=0.0, goal_x=52.5, is_option=True,
-                                  pi=[0.4, 0.2, 0.3, 0.1])
+                                  pi=[0.05, 0.25, 0.1, 0.4, 0.15, 0.05])
     t["is_best_ev"] = t["ev"] == t["ev"].max()
     t["chosen"] = t["receiver_id"] == 4
     return dims.add_dimension_columns(t)
 
 
-def test_the_coach_picks_its_objective_even_when_ev_is_lower() -> None:
+def test_the_feasible_set_keeps_the_normal_choice_and_drops_the_keeper_like_option() -> None:
+    t = toy_options()
+    assert dims.normal_player_choice(t).tolist() == [False, False, False, True, False, False]
+    assert dims.coach_feasible(t).tolist() == [False, True, True, True, True, False]
+
+
+def test_the_coach_picks_its_objective_within_the_feasible_set_even_when_ev_is_lower() -> None:
     t = toy_options()
     progress = dims.add_priority_columns(t, dims.resolve_priorities("progress"))
     space = dims.add_priority_columns(t, dims.resolve_priorities("free_receiver"))
-    np.testing.assert_allclose(progress["priority_score"], [0.95 * 2.0, 0.60 * 30.0, 0.90 * -15.0, 0.30 * 35.0])
-    np.testing.assert_allclose(space["priority_score"], [0.95, 2.4, 10.8, 9.0])
+    np.testing.assert_allclose(progress["priority_score"], [np.nan, 0.95 * 2.0, 0.60 * 30.0, 0.90 * -5.0,
+                                                            0.80 * -2.0, np.nan])
+    np.testing.assert_allclose(space["priority_score"], [np.nan, 0.95, 2.4, 10.8, 11.2, np.nan])
     assert progress.loc[progress["is_best_priority"], "receiver_id"].tolist() == [3]
-    assert space.loc[space["is_best_priority"], "receiver_id"].tolist() == [4]
-    np.testing.assert_allclose(progress["ev_cost"], 0.10 - 0.02)
-    np.testing.assert_allclose(space["ev_cost"], 0.10 - 0.03)
-    assert not progress["follows_priority"].any() and space["follows_priority"].all()
-    np.testing.assert_allclose(progress["ev_cost_of_choice_vs_priority"], 0.02 - 0.03)
+    assert space.loc[space["is_best_priority"], "receiver_id"].tolist() == [5]
+    np.testing.assert_allclose(progress["ev_cost"], 0.10 - 0.04)
+    np.testing.assert_allclose(space["ev_cost"], 0.10 - (0.03 + 1e-15))
+    assert not progress["follows_priority"].any() and not space["follows_priority"].any()
+    np.testing.assert_allclose(progress["ev_cost_of_choice_vs_priority"], 0.04 - 0.03)
     for out in (progress, space):
         pd.testing.assert_series_equal(out["ev"], t["ev"])
         assert out["is_best_ev"].tolist() == t["is_best_ev"].tolist()
+
+
+def test_an_option_tied_with_the_normal_choice_within_round_off_is_feasible() -> None:
+    t = toy_options()
+    t.loc[t["receiver_id"] == 5, "ev"] = 0.03 - P.API_COACH_EV_TOL.value / 2
+    assert bool(dims.coach_feasible(t)[t["receiver_id"] == 5].iloc[0])
+    t.loc[t["receiver_id"] == 5, "ev"] = 0.03 - 2 * P.API_COACH_EV_TOL.value
+    assert not bool(dims.coach_feasible(t)[t["receiver_id"] == 5].iloc[0])
 
 
 def test_a_coach_objective_is_used_alone() -> None:
@@ -102,8 +123,7 @@ def test_a_coach_objective_is_used_alone() -> None:
     assert set(P.API_COACH_OBJECTIVES.value) == {"expected_progression", "expected_space"}
 
 
-def test_the_coach_presets_do_not_read_pi(tree: Tree) -> None:
-    before = {n: E.evaluate_pass(1, "8_3", priorities=n, outputs=tree.outputs) for n in P.API_COACH_PRESETS.value}
+def test_a_pass_without_pi_has_no_coach_best(tree: Tree) -> None:
     c = tree.outputs / "cache"
     o = pd.read_parquet(c / f"{P.API_OPTION_FILE.value}.parquet")
     o.loc[(o["match_id"] == 1) & (o["event_id"] == "8_3"), "pi"] = np.nan
@@ -112,12 +132,9 @@ def test_the_coach_presets_do_not_read_pi(tree: Tree) -> None:
     sel = (ps["match_id"] == 1) & (ps["event_id"] == "8_3")
     ps.loc[sel, [c_ for c_ in ps.columns if c_.startswith(("EV_typical_", "D_"))]] = np.nan
     ps.to_parquet(c / f"{P.API_PASS_FILE.value}.parquet")
-    for name, t0 in before.items():
-        t1 = E.evaluate_pass(1, "8_3", priorities=name, outputs=tree.outputs)
-        assert t1["pi"].isna().all()
-        cols = ["priority_score", "is_best_priority", "ev_cost", "follows_priority", "ev_cost_of_choice_vs_priority"]
-        pd.testing.assert_frame_equal(t1[cols], t0[cols])
-    assert not E.evaluate_pass(1, "8_3", priorities="typical", outputs=tree.outputs)["is_best_priority"].any()
+    for name in P.API_COACH_PRESETS.value:
+        t = E.evaluate_pass(1, "8_3", priorities=name, outputs=tree.outputs)
+        assert not t["is_best_priority"].any() and t["follows_priority"].isna().all()
 
 
 def test_the_normal_player_and_the_coach_are_different_presets() -> None:
