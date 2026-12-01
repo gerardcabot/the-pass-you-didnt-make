@@ -183,3 +183,8 @@ The evidence of the README is the aggregate results, not one pass, so the case i
 the authors by hand among the top 5 of rule v6, and the caption says so ("illustrative example chosen by the
 authors"). Rule v6 stays as the filter that makes the candidates (the weak-zone exclusion included). The top 5 were
 rendered as coach-view clips for that choice; `README_FIG1_CASE` is updated once the authors pick one.
+
+**Note (01-12-2026, later).** A pre-registered follow-up showed the "weak zone" is a selection effect of conditioning
+on the disagreement with xPass (the mirror tail, where P is below xPass, misses by the same amount the other way), and
+P is calibrated inside the zone (`outputs/xpass_check_summary.csv`). The exclusion is kept only as a harmless filter
+of the candidate list; it is not a known defect of P.
