@@ -1,0 +1,181 @@
+import numpy as np
+import pandas as pd
+
+from analytics_cup import params as P
+from analytics_cup import when_regret as WR
+
+
+def path(ev, t_release_index, frames=None, key="a", cluster="1_1", match_id=1, ev_chosen=None) -> WR.PossessionPath:
+    ev = np.asarray(ev, float)
+    frames = np.arange(100, 100 + len(ev)) if frames is None else np.asarray(frames)
+    return WR.PossessionPath(key, cluster, 7, match_id, frames, ev, int(frames[t_release_index]),
+                             float(ev[t_release_index] - 0.01 if ev_chosen is None else ev_chosen))
+
+
+def test_total_regret_is_timing_plus_choice_at_k0():
+    rng = np.random.default_rng(0)
+    for i in range(20):
+        p = path(rng.normal(size=int(rng.integers(1, 15))), 0, ev_chosen=float(rng.normal()))
+        p = path(p.ev, int(rng.integers(len(p.ev))), ev_chosen=float(rng.normal()))
+        assert abs(WR.total_regret(p) - (WR.timing_regret(p, 0) + WR.choice_regret(p))) < 1e-15
+
+
+def test_timing_regret_is_zero_at_the_best_frame_and_falls_with_k():
+    p = path([0.0, 0.1, 0.5, 0.2, 0.1, 0.0], 5)
+    r = [WR.timing_regret(p, k) for k in range(6)]
+    assert r[0] == 0.5 and r == sorted(r, reverse=True) and r[5] == 0.0
+    assert WR.timing_regret(path([0.3], 0), 4) == 0.0
+
+
+def test_release_tolerance_uses_frame_numbers_across_gaps():
+    p = path([0.0, 0.9, 0.1], 2, frames=[10, 12, 20])
+    assert WR.timing_regret(p, 4) == 0.9 - 0.1
+    assert WR.timing_regret(p, 8) == 0.0
+
+
+def test_random_release_regret_is_the_exact_mean_over_frames():
+    p = path([0.0, 0.4, 0.1, 0.2], 3)
+    manual = np.mean([WR.timing_regret(p, 1, float(f)) for f in p.frames])
+    assert WR.random_release_regret(p, 1) == manual
+    best_release = path([0.0, 0.1, 0.9], 2)
+    assert WR.random_release_regret(best_release, 0) > WR.timing_regret(best_release, 0) == 0.0
+
+
+def test_shifted_regret_is_nan_without_a_frame_in_the_window():
+    p = path([0.1, 0.2, 0.3], 2)
+    assert np.isnan(WR.shifted_regret(p, 0, 10))
+    assert WR.shifted_regret(p, 0, -1) == 0.3 - 0.2
+
+
+def test_subset_keeps_the_release_frame():
+    p = path([0.1, 0.2, 0.3, 0.4, 0.5], 3)
+    s = p.subset(np.array([True, False, True, False, True]))
+    assert p.t_release in s.frames and s.n == 4
+
+
+def test_build_paths_clusters_by_match_and_period_and_drops_unscored_releases():
+    rel = pd.DataFrame({"possession": ["a", "a", "b", "b"], "match_id": 5, "period": [1, 1, 2, 2], "passer_id": 9,
+                        "frame": [10, 11, 20, 21], "t_release": [11, 11, 22, 22], "ev_best": [0.1, 0.2, 0.3, 0.1],
+                        "ev_chosen": [0.0, 0.15, 0.0, 0.0]})
+    ps = WR.build_paths(rel)
+    assert [p.key for p in ps] == ["a"] and ps[0].cluster == "5_1" and ps[0].ev_chosen == 0.15
+
+
+def test_learned_bandwidth_is_the_largest_for_pure_noise_and_smaller_for_structure():
+    rng = np.random.default_rng(1)
+    frames = np.arange(40)
+    structured = [path(np.sin(frames / 3) + rng.normal(0, 0.2, 40), 5, frames=frames, key=str(i)) for i in range(15)]
+    noise = [path(rng.normal(0, 1, 40), 5, frames=frames, key=str(i)) for i in range(15)]
+    assert WR.learn_bandwidth(noise) == max(P.WHEN_SMOOTH_BANDWIDTHS.value)
+    assert WR.learn_bandwidth(structured) < max(P.WHEN_SMOOTH_BANDWIDTHS.value)
+
+
+def test_block_length_is_one_for_white_noise_and_longer_for_persistent_noise():
+    rng = np.random.default_rng(2)
+    frames = np.arange(60)
+    white = {str(i): (frames, rng.normal(size=60)) for i in range(40)}
+    ar = {}
+    for i in range(40):
+        x = np.zeros(60)
+        for t in range(1, 60):
+            x[t] = 0.8 * x[t - 1] + rng.normal()
+        ar[str(i)] = (frames, x)
+    assert WR.learn_block_length(white) == 1
+    assert WR.learn_block_length(ar) > 3
+
+
+def test_block_noise_draws_consecutive_residuals_of_the_pool():
+    pool = [np.arange(10.0), np.arange(100.0, 110.0)]
+    n = WR.block_noise(7, pool, 3, 5, np.random.default_rng(0))
+    assert n.shape == (5, 7)
+    for row in n:
+        for i in (0, 3):
+            assert np.allclose(np.diff(row[i:i + 3]), 1.0)
+
+
+def test_noise_null_is_zero_without_noise_and_grows_with_the_scale():
+    rng = np.random.default_rng(3)
+    p = path(np.sin(np.linspace(0, 3, 20)), 3)
+    assert WR.null_regret(p, 2.0, 1, [np.zeros(10)], 1.0, 4, 50, rng)[0] == 0.0
+    pool = [np.random.default_rng(4).normal(0, 0.1, 30)]
+    m1 = WR.null_regret(p, 2.0, 1, pool, 1.0, 0, 400, np.random.default_rng(5))[0]
+    m2 = WR.null_regret(p, 2.0, 1, pool, 2.0, 0, 400, np.random.default_rng(5))[0]
+    assert 0 < m1 < m2
+    assert WR.null_regret(path([0.1, 0.2], 1), 2.0, 1, pool, 1.0, 4, 10, rng) == (0.0, 0.0)
+
+
+def test_cluster_weights_resample_whole_clusters():
+    clusters = np.array(["a", "a", "b", "c", "c", "c"])
+    w = WR.cluster_weights(clusters, 50, 0)
+    assert w.shape == (50, 6)
+    assert (w[:, 0] == w[:, 1]).all() and (w[:, 3] == w[:, 4]).all() and (w[:, 3] == w[:, 5]).all()
+    assert ((w[:, 0] + w[:, 2] + w[:, 3]) == 3).all()
+
+
+def test_cluster_bootstrap_is_wider_than_the_possession_bootstrap_when_clusters_differ():
+    rng = np.random.default_rng(6)
+    clusters = np.repeat(np.arange(8), 50)
+    x = rng.normal(0, 1.0, 8)[clusters] + rng.normal(0, 0.1, 400)
+    iv = WR.bootstrap_intervals(x, clusters.astype(str))
+    assert iv["cluster"].hi - iv["cluster"].lo > 3 * (iv["possession"].hi - iv["possession"].lo)
+    assert iv["possession"].lo < iv["possession"].estimate < iv["possession"].hi
+
+
+def test_w2_passes_for_a_timing_aware_passer_and_fails_for_a_timing_blind_one():
+    rng = np.random.default_rng(7)
+    aware = [path(rng.normal(size=10), 0, key=str(i), cluster=str(i % 4)) for i in range(80)]
+    aware = [path(p.ev, int(np.argmax(p.ev)), key=p.key, cluster=p.cluster) for p in aware]
+    blind = [path(p.ev, int(rng.integers(10)), key=p.key, cluster=p.cluster) for p in aware]
+    assert WR.w2(aware, 0)["pass"] and not WR.w2(blind, 0)["pass"]
+
+
+def test_calibration_slope_is_one_for_calibrated_probabilities():
+    rng = np.random.default_rng(8)
+    p = rng.uniform(0.05, 0.95, 20000)
+    y = (rng.uniform(size=p.size) < p).astype(float)
+    s = WR.weighted_calibration_slope(p, y, np.ones((1, p.size)))[0]
+    assert abs(s - 1) < 0.05
+    over = 1 / (1 + np.exp(-2.0 * WR.logit(p)))
+    assert WR.weighted_calibration_slope(over, y, np.ones((1, p.size)))[0] < 0.7
+
+
+def test_w4a_contains_zero_when_calibration_does_not_depend_on_hold_time():
+    rng = np.random.default_rng(9)
+    n = 3000
+    p = rng.uniform(0.1, 0.9, n)
+    y = (rng.uniform(size=n) < p).astype(float)
+    r = WR.w4a(p, y, rng.uniform(0, 5, n), np.repeat(np.arange(30), 100).astype(str))
+    assert r["pass"] and len(r["table"]) == 5
+
+
+def test_support_limits_come_from_the_other_matches():
+    f = pd.DataFrame({"match_id": [1] * 100 + [2] * 100, "x": list(range(100)) + list(range(1000, 1100))})
+    lo, hi = WR.support_limits(f, 1)
+    assert lo["x"] >= 1000
+    flags = WR.out_of_support(pd.DataFrame({"x": [10.0, 1050.0]}), lo, hi)
+    assert flags.tolist() == [True, False]
+
+
+def test_w6_is_not_estimable_with_few_passers_and_positive_for_persistent_passers():
+    rng = np.random.default_rng(10)
+    few = pd.DataFrame({"passer_id": 1, "n_frames": 5, "r_t": rng.normal(size=10)})
+    assert not WR.w6(few)["estimable"]
+    rows = []
+    for pid in range(40):
+        rows += [{"passer_id": pid, "n_frames": 5, "r_t": pid / 10 + rng.normal(0, 0.3)} for _ in range(12)]
+    r = WR.w6(pd.DataFrame(rows))
+    assert r["estimable"] and r["pass"] and r["reliability"] > 0.5
+
+
+def test_nw_compare_passes_for_identical_paths_and_fails_for_shifted_argmax():
+    rng = np.random.default_rng(11)
+    ps = [path(rng.normal(size=12), 3, key=str(i)) for i in range(60)]
+    assert WR.nw_compare(ps, ps, 4)["pass"]
+    moved = [path(np.roll(p.ev, 5), 3, key=p.key) for p in ps]
+    assert not WR.nw_compare(ps, moved, 4)["pass"]
+
+
+def test_frame_subsample_counts_from_t0_and_keeps_the_release():
+    p = path(np.arange(9.0), 3)
+    s = WR.frame_subsample([p], 2, {"a": 100})[0]
+    assert s.frames.tolist() == [100, 102, 103, 104, 106, 108]
