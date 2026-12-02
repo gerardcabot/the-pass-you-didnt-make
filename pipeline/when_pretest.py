@@ -223,7 +223,8 @@ def cmd_verdict(a: argparse.Namespace) -> None:
                  f"{r6['reliability']:+.3f} [{r6['lo']:+.3f}, {r6['hi']:+.3f}] over {r6['n_passers']} passers"
                  if r6["estimable"] else f"not estimable ({r6['n_passers']} passers)", r6["pass"] if r6["estimable"] else "n/e"))
     t0 = rel.drop_duplicates("pkey").set_index("pkey")["t0"].astype(int).to_dict()
-    nw_frames = WR.nw_compare(paths, WR.frame_subsample(paths, P.WHEN_NW_FRAME_STEP.value, t0), k)
+    nw_frames = WR.nw_compare(paths, WR.frame_subsample(paths, P.WHEN_NW_FRAME_STEP.value, t0), k,
+                            frame_tolerance=P.WHEN_NW_FRAME_TOLERANCE.value)
     rows.append((f"NW every {P.WHEN_NW_FRAME_STEP.value}-th frame vs all (argmax identical / within 1 frame / |dR_T|/SD)",
                  f"{nw_frames['argmax_identical']:.3f} / {nw_frames['argmax_within_1']:.3f} / "
                  f"{nw_frames['d_rt_share_sd']:.4f}", nw_frames["pass"]))

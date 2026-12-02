@@ -175,6 +175,17 @@ def test_nw_compare_passes_for_identical_paths_and_fails_for_shifted_argmax():
     assert not WR.nw_compare(ps, moved, 4)["pass"]
 
 
+def test_nw_compare_frame_tolerance_accepts_argmax_one_frame_away_only_when_allowed():
+    rng = np.random.default_rng(12)
+    ps = [path(rng.normal(size=12), 3, key=str(i)) for i in range(60)]
+    near = [path(np.roll(p.ev, 1), 3, key=p.key) for p in ps]
+    within = WR.nw_compare(ps, near, 4, frame_tolerance=1)
+    exact = WR.nw_compare(ps, near, 4, frame_tolerance=0)
+    assert within["argmax_matched"] > exact["argmax_matched"]
+    assert exact["argmax_matched"] == exact["argmax_identical"]
+    assert within["argmax_matched"] == within["argmax_within_1"]
+
+
 def test_frame_subsample_counts_from_t0_and_keeps_the_release():
     p = path(np.arange(9.0), 3)
     s = WR.frame_subsample([p], 2, {"a": 100})[0]

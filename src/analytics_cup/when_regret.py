@@ -399,18 +399,21 @@ def argmax_frame(p: PossessionPath) -> int:
     return int(p.frames[int(np.argmax(p.ev))])
 
 
-def nw_compare(full: list[PossessionPath], other: list[PossessionPath], k: int) -> dict:
-    """NW: possessions in both lists (same keys) with the argmax frame of EV_best(t) identical (and within one frame) and
-    mean |d R_T^k| as a share of SD(R_T^k) of `full`."""
+def nw_compare(full: list[PossessionPath], other: list[PossessionPath], k: int, frame_tolerance: int = 0) -> dict:
+    """NW: possessions in both lists (same keys) with the argmax frame of EV_best(t) within `frame_tolerance` frames
+    (0 = identical; GATE amendment 2: 1 for the frame-step check) and mean |d R_T^k| as a share of SD(R_T^k) of `full`."""
     o = {p.key: p for p in other}
     pairs = [(p, o[p.key]) for p in full if p.key in o]
-    same = np.mean([argmax_frame(a) == argmax_frame(b) for a, b in pairs])
-    near = np.mean([abs(argmax_frame(a) - argmax_frame(b)) <= 1 for a, b in pairs])
+    gaps = np.array([abs(argmax_frame(a) - argmax_frame(b)) for a, b in pairs])
+    same = float(np.mean(gaps == 0))
+    near = float(np.mean(gaps <= 1))
+    matched = float(np.mean(gaps <= frame_tolerance))
     ra = np.array([timing_regret(a, k) for a, _ in pairs])
     rb = np.array([timing_regret(b, k) for _, b in pairs])
     share = float(np.abs(ra - rb).mean() / ra.std())
-    return {"n": len(pairs), "argmax_identical": float(same), "argmax_within_1": float(near), "d_rt_share_sd": share,
-            "pass": bool(same >= P.WHEN_NW_ARGMAX_SHARE.value and share < P.WHEN_NW_DR_SD_SHARE.value)}
+    return {"n": len(pairs), "argmax_identical": same, "argmax_within_1": near, "argmax_matched": matched,
+            "frame_tolerance": frame_tolerance, "d_rt_share_sd": share,
+            "pass": bool(matched >= P.WHEN_NW_ARGMAX_SHARE.value and share < P.WHEN_NW_DR_SD_SHARE.value)}
 
 
 def frame_subsample(paths: list[PossessionPath], step: int, t0: dict[str, int]) -> list[PossessionPath]:

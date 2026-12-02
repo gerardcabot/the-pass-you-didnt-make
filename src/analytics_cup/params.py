@@ -2093,6 +2093,7 @@ WHEN_SPLITS = Param(200, "NUMERIC", "W6: random half-splits averaged inside the 
 WHEN_NW_FRAME_STEP = Param(2, "REGLA", "NW: every 2nd candidate frame against every frame")
 WHEN_NW_Q_NODES = Param(14, "REGLA", "NW: STEP3_V9_Q_NODES = 14 against 28")
 WHEN_NW_ARGMAX_SHARE = Param(0.95, "REGLA", "NW: share of possessions whose argmax frame is identical (GATE section 3)")
+WHEN_NW_FRAME_TOLERANCE = Param(1, "REGLA", "NW frame step: argmax frames within this many frames count as matched; with every 2nd frame dropped an identical argmax is impossible when the full-resolution argmax is a dropped frame, and 1 frame is the coarse grid resolution (GATE amendment 2, 2026-12-02); the Q-node check keeps 0")
 WHEN_NW_DR_SD_SHARE = Param(0.02, "REGLA", "NW: mean |d R_T| as a share of SD(R_T) (GATE section 3)")
 WHEN_NW_SUBSET = Param(300, "NUMERIC", "NW: possessions of the first pretest match re-scored with Q = 14")
 WHEN_CHUNK_RELEASES = Param(1000, "NUMERIC", "hypothetical releases scored per Mode 2 batch (peak memory: measured, see "
