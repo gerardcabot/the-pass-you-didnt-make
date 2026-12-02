@@ -109,7 +109,13 @@ def prepare(only_matches=None):
     o = o.merge(bf[KEY + ["traj_obs", "max_z"]], on=KEY, how="left")
     o["lofted_obs"] = (o["traj_obs"] == "lofted").astype(int)
     o["oidx"] = np.arange(len(o), dtype=np.int64)
-    # trajectory-prior features (pass frame only; parameter-free geometry)
+    o = receiver_point_features(o, PA)
+    return p, PA, o, ballp, bf, cls, btab, bd
+
+
+def receiver_point_features(o, PA):
+    """Trajectory-prior features of the receiving point o[x, y] (pass frame only; parameter-free geometry); aim
+    options call it with the aim point in x, y."""
     pi_ = o["pidx"].to_numpy()
     bx, by = o["bx"].to_numpy(), o["by"].to_numpy()
     rx, ry = o["x"].to_numpy(), o["y"].to_numpy()
@@ -123,7 +129,7 @@ def prepare(only_matches=None):
     o["log_dist"] = np.log(np.maximum(o["dist"].to_numpy(), 0.5))
     o["fwd_cos"] = (rx - bx) / np.maximum(np.hypot(rx - bx, ry - by), EPS)
     o["rec_x"], o["rec_abs_y"] = rx, np.abs(ry)
-    return p, PA, o, ballp, bf, cls, btab, bd
+    return o
 
 
 def reach_line(o, q=P.V3_REACH_QUANTILE.value):

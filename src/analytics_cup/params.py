@@ -632,16 +632,22 @@ WHERE_Q_LATE = Param(0.99, "REGLA", "aim feasibility: receiver lateness (P's arr
                                     "sensitivity 0.95 / 0.995 / none")
 WHERE_Q_LATE_SENS = Param((0.95, 0.995), "REGLA", "sensitivity levels of WHERE_Q_LATE")
 WHERE_KERNEL_RHO = Param({"lo": 0.5, "mid": 0.7071067811865476, "up": 1.0}, "REGLA",
-                         "execution kernel sd = rho x q core sd; sigma not identified (pretest 3), bracket lo / mid / up; "
-                         "scoring kernel mid")
+                         "execution kernel of an aim option = the v1.0 destination kernel q (core and tail) centred on "
+                         "the aim with its scales x rho; sigma not identified (pretest 3), bracket lo / mid / up; up = "
+                         "the v1.0 q; scoring kernel mid; the teammate reference is scored at the same rho")
 WHERE_SCORING_KERNEL = Param("mid", "REGLA", "kernel of the reported where-term")
-WHERE_BATCH_AIMS = Param(2000, "NUMERIC", "max aim evaluations per batch (memory bound)")
-WHERE_GH_NODES = Param(7, "NUMERIC", "Gauss-Hermite nodes per axis of the kernel average")
-WHERE_BOX_MARGIN_SIGMAS = Param(3.0, "NUMERIC", "aim-box margin in upper-kernel sigmas")
-WHERE_H_FRAC = Param(0.5, "NUMERIC", "aim spacing = this x min q core sd, clipped to WHERE_H_BOUNDS")
-WHERE_H_BOUNDS = Param((0.25, 1.5), "NUMERIC", "aim spacing bounds (m)")
-WHERE_MAX_NODES = Param(9000, "NUMERIC", "max lattice nodes per pass; above it the spacing is enlarged")
-WHERE_COARSE_M = Param(2.0, "NUMERIC", "coarse grid spacing (m) that sizes the aim box")
+WHERE_BATCH_AIMS = Param(2000, "NUMERIC", "max aim option rows per scoring chunk (memory bound)")
+WHERE_AIM_H_M = Param(2.0, "NUMERIC", "aim lattice spacing (m) of the feasibility screen and of the fine aims; GATE "
+                                      "sensitivity h vs h/2")
+WHERE_AIM_COARSE_STEP = Param(2, "NUMERIC", "coarse aims = every 2nd fine lattice node per axis, all fully scored")
+WHERE_AIM_REFINE_TOP = Param(5, "NUMERIC", "coarse best aims per kernel and feasibility variant whose fine neighbours "
+                                           "(within one coarse step) are fully scored; argmax over coarse + fine")
+WHERE_AIM_RECEIVER = Param("best_placed", "REGLA", "receiver of an aim point: the eligible teammate (non-offside or "
+                                                   "chosen) with the largest raw physical control probability at the "
+                                                   "point (fold physics, no turn delay, point destination); the pretest-3 "
+                                                   "zone rule")
+WHERE_AIM_V_RULE = Param("full", "REGLA", "V states of an aim option from the full record's expected destination, "
+                                          "flight time and trajectory class, the v1.0 rule of every non-chosen option")
 WHERE_SEED = Param(20261202, "REGLA", "bootstrap / null seed")
 WHERE_PRETEST_MATCHES = Param((1925299, 2007721, 2015213, 1874553), "REGLA",
                               "seeded pretest matches of the WHEN + WHERE GATE (section 2)")

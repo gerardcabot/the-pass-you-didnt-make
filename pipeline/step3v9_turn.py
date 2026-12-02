@@ -413,11 +413,12 @@ def _wrap_predict_chunk():
     v4._predict4 = chunk
 
 
-def opt_predict(r, frame, ctx, theta, platt, row_nodes):
+def opt_predict(r, frame, ctx, theta, platt, row_nodes, dest=None):
     """option P exactly as step3v4 fit_job4 preds['o_te']: v4.predict4 (= v6 predict6) then Platt on p_raw; the
-    delay nodes enter through CUR (one chunk so that R['opt'] is the frame row)."""
+    delay nodes enter through CUR (one chunk so that R['opt'] is the frame row). dest: destination nodes of the fit
+    record (default) or another destination object of the same record (aim options)."""
     v4, v3 = _qc.v4, _qc.v3
-    dest = v4.dest_of_fit(r, ctx)
+    dest = v4.dest_of_fit(r, ctx) if dest is None else dest
     _wrap_predict_chunk()
     frame = frame.reset_index(drop=True)
     CUR["nodes"], CUR["calls"] = row_nodes, 0

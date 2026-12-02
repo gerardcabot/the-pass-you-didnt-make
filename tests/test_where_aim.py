@@ -1,60 +1,66 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+import pytest
 
+import step3v4_pass_success as v4
 import where_aim as W
 
-
-def sigma_fn(T: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    return np.full_like(T, 1.5, dtype=float), np.full_like(T, 1.0, dtype=float)
-
-
-def lattice() -> W.Lattice:
-    return W.make_lattice((0.0, 0.0), (1.0, 0.0), np.array([0.0, 30.0]), np.array([-10.0, 10.0]), 0.5, 6.0, 20000)[0]
+ROOT = Path(__file__).resolve().parents[1]
+SCRATCH_ENV, BUNDLE_ENV = "AC_WHERE_SCRATCH", "AC_WHERE_BUNDLE"
+QTH = {tr: dict(kappa=0.4, a_al=0.2, a_pe=-0.3, b_T=0.5, b_s=0.05, b_h=0.3, tau=0.9, omega=-1.5)
+       for tr in ("ground", "lofted")}
+BALLP = {"flight": {"ground": (0.44, 16.4), "lofted": (0.68, 20.5)}}
 
 
-def test_kernel_weights_sum_to_one_and_constant_surface_is_constant():
-    lat = lattice()
-    k = W.Kernel(1.0, sigma_fn, 7)
-    assert abs(k.gw.sum() - 1.0) < 1e-12
-    surf = W.Surface(lat, dict(EV=np.full(lat.shape, 0.37)))
-    al, cr = np.array([5.0, 20.0]), np.array([0.0, 3.0])
-    out = W.kernel_average(surf, k, al, cr, np.array([1.0, 2.0]), ("EV",), 2000)
-    assert np.allclose(out["EV"], 0.37)
+def option_frame(n: int, seed: int = 0) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    return pd.DataFrame(dict(x=rng.uniform(-45, 45, n), y=rng.uniform(-30, 30, n), vx=rng.normal(0, 3, n),
+                             vy=rng.normal(0, 3, n), bx=rng.uniform(-40, 40, n), by=rng.uniform(-25, 25, n),
+                             is_header=rng.integers(0, 2, n).astype(float), pitch_L=105.0, pitch_W=68.0))
 
 
-def test_kernel_average_of_linear_surface_is_value_at_aim():
-    lat = lattice()
-    a, _ = np.meshgrid(lat.al_ax, lat.cr_ax, indexing="ij")
-    surf = W.Surface(lat, dict(EV=0.01 * a))
-    k = W.Kernel(0.5, sigma_fn, 7)
-    out = W.kernel_average(surf, k, np.array([10.0]), np.array([0.0]), np.array([1.0]), ("EV",), 2000)
-    assert abs(out["EV"][0] - 0.1) < 1e-9
+@pytest.fixture
+def ball_axes(monkeypatch: pytest.MonkeyPatch) -> None:
+    def axes(x, y, vx, vy, bx, by):
+        d = np.maximum(np.hypot(bx - x, by - y), 1e-9)
+        return (bx - x) / d, (by - y) / d, np.hypot(vx, vy)
+    monkeypatch.setattr(v4, "q_axes", axes)
 
 
-def test_batches_do_not_change_result():
-    lat = lattice()
-    a, c = np.meshgrid(lat.al_ax, lat.cr_ax, indexing="ij")
-    surf = W.Surface(lat, dict(EV=np.sin(a / 3) * np.cos(c / 2)))
-    k = W.Kernel(1.0, sigma_fn, 7)
-    rng = np.random.default_rng(0)
-    al, cr = rng.uniform(0, 30, 300), rng.uniform(-8, 8, 300)
-    T = np.ones(300)
-    one = W.kernel_average(surf, k, al, cr, T, ("EV",), 100000)["EV"]
-    many = W.kernel_average(surf, k, al, cr, T, ("EV",), 100)["EV"]
-    assert np.allclose(one, many)
+def test_aim_nodes_at_the_q_centre_reproduce_the_v1_nodes(ball_axes):
+    fr = option_frame(40)
+    F = v4.q_inputs(fr)
+    centres = {tr: v4.q_geometry(QTH[tr], F, BALLP["flight"][tr])[:3] for tr in QTH}
+    a = v4.q_nodes(fr, QTH, BALLP, list(QTH))
+    b = v4.q_nodes(fr, QTH, BALLP, list(QTH), centres=centres, q_scale=np.ones(len(fr)))
+    assert a.keys() == b.keys()
+    for k in a:
+        assert np.array_equal(a[k], b[k]), k
 
 
-def test_edge_mask_and_feasible_region():
+def test_aim_kernel_scale_shrinks_node_offsets_around_the_aim(ball_axes):
+    fr = option_frame(10, 1)
+    ax, ay = np.full(10, 5.0), np.full(10, -3.0)
+    T = {tr: BALLP["flight"][tr][0] + np.hypot(ax - fr["bx"], ay - fr["by"]).to_numpy() / BALLP["flight"][tr][1]
+         for tr in QTH}
+    centres = {tr: (ax, ay, T[tr]) for tr in QTH}
+    one = v4.q_nodes(fr, QTH, BALLP, ["ground"], centres=centres, q_scale=np.ones(10))
+    half = v4.q_nodes(fr, QTH, BALLP, ["ground"], centres=centres, q_scale=np.full(10, 0.5))
+    assert np.allclose(half["tx"] - 5.0, 0.5 * (one["tx"] - 5.0))
+    assert np.allclose(half["ty"] + 3.0, 0.5 * (one["ty"] + 3.0))
+    assert np.allclose(np.bincount(one["opt"], one["w"]), 1.0)
+
+
+def test_edge_mask():
     f = np.zeros((7, 7), bool)
     f[2:5, 2:5] = True
     e = W.edge_mask(f)
     assert e.sum() == 8 and not e[3, 3]
-    reach = np.ones((2, 2), bool)
-    p_rec = np.array([[0.5, 1e-6], [0.5, 0.5]])
-    p_oth = np.array([[0.1, 0.0], [0.9, 0.1]])
-    late = np.array([[0.0, 0.0], [0.0, 5.0]])
-    assert W.feasible_region(reach, p_rec, p_oth, 1e-4).tolist() == [[True, False], [False, True]]
-    assert W.feasible_region(reach, p_rec, p_oth, 1e-4, late, 1.0).tolist() == [[True, False], [False, False]]
 
 
 def test_lateness_and_lomo_threshold_leave_the_match_out():
@@ -64,18 +70,7 @@ def test_lateness_and_lomo_threshold_leave_the_match_out():
     m = np.r_[np.ones(50), np.full(50, 2)]
     q = W.lomo_quantiles(v, m, 0.99)
     assert q[1] == 100.0 and q[2] == 0.0
-
-
-def test_evaluate_aims_prefers_high_value_inside_feasible_region():
-    lat = lattice()
-    a, c = np.meshgrid(lat.al_ax, lat.cr_ax, indexing="ij")
-    ev = np.where(np.abs(c) < 1, a / 30.0, 0.0)
-    ones = np.ones(lat.shape)
-    p_rec = np.where(a < 20, 0.5, 0.0)
-    out = W.evaluate_aims(lat, ev, ones * 0.5, p_rec, np.zeros(lat.shape), ones.astype(bool), ones, np.zeros(lat.shape),
-                          dict(mid=W.Kernel(0.7, sigma_fn, 7)), 1e-4, None, 2000)
-    assert out["status"] == "ok" and out["mid_aim_x"] < 20.5 and out["mid_aim_x"] > 10
-    assert W.where_term(out["mid_ev_aim"], 0.2) == out["mid_ev_aim"] - 0.2
+    assert W.where_term(0.3, 0.2) == 0.3 - 0.2
 
 
 def test_batch_files_are_keyed_by_match_and_event_and_written_atomically(tmp_path):
@@ -111,3 +106,17 @@ def test_split_half_reliability_high_for_stable_passers_nan_when_few():
     v = np.repeat(rng.normal(size=40), 12) + 0.1 * rng.normal(size=480)
     assert W.split_half_reliability(pas, v, 0, 6, 30) > 0.9
     assert np.isnan(W.split_half_reliability(pas[:120], v[:120], 0, 6, 30))
+
+
+@pytest.mark.skipif(not (os.environ.get(SCRATCH_ENV) and os.environ.get(BUNDLE_ENV)),
+                    reason=f"{SCRATCH_ENV} (a COPY of <run>/mode2_raw/<match>) and {BUNDLE_ENV} (<run>/cache/model_bundle) not set")
+def test_aims_at_teammate_destinations_reproduce_the_v1_option_ev(tmp_path):
+    s = Path(os.environ[SCRATCH_ENV])
+    env = dict(os.environ, OUTPUT_DIR=str(s / "outputs"), CACHE_DIR=str(s / "outputs" / "cache"),
+               OPENDATA_DIR=str(s / "opendata"), POSE_DERIVED_DIR=str(s / "outputs" / "cache" / "pose_derived"),
+               PYTHONPATH=os.pathsep.join(str(ROOT / d) for d in ("pipeline/lib", "pipeline", "src")))
+    subprocess.run([sys.executable, str(ROOT / "pipeline" / "where_pretest.py"), "--stage", "accept", "--out", str(tmp_path),
+                    "--bundle", os.environ[BUNDLE_ENV], "--limit", "20", "--chunk", "64"], env=env, check=True, cwd=ROOT)
+    d = pd.concat([pd.read_parquet(p) for p in (tmp_path / "accept").glob("*.parquet")])
+    assert len(d) >= 100
+    assert float(d["d_ev"].abs().max()) < 1e-9
