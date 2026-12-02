@@ -626,6 +626,25 @@ V8_SURF_N_PASS = Param(250, "REGLA", "pre-test sample: executed passes, equal pe
 V8_SURF_N_GRID = Param(20, "REGLA", "passes of the grid-stability subset")
 V8_SURF_SEED = Param(20261019, "REGLA", "sample seed")
 V8_SURF_BOOT_B = Param(1000, "NUMERIC", "match-bootstrap replicates")
+WHERE_EPS_P = Param(1e-4, "NUMERIC", "aim feasibility: receiver raw control probability >= this (checked at half, GATE N1)")
+WHERE_Q_LATE = Param(0.99, "REGLA", "aim feasibility: receiver lateness (P's arrival minus ball arrival) <= this quantile of "
+                                    "the lateness at real completed receptions, leave-one-match-out (GATE amendment 1); "
+                                    "sensitivity 0.95 / 0.995 / none")
+WHERE_Q_LATE_SENS = Param((0.95, 0.995), "REGLA", "sensitivity levels of WHERE_Q_LATE")
+WHERE_KERNEL_RHO = Param({"lo": 0.5, "mid": 0.7071067811865476, "up": 1.0}, "REGLA",
+                         "execution kernel sd = rho x q core sd; sigma not identified (pretest 3), bracket lo / mid / up; "
+                         "scoring kernel mid")
+WHERE_SCORING_KERNEL = Param("mid", "REGLA", "kernel of the reported where-term")
+WHERE_BATCH_AIMS = Param(2000, "NUMERIC", "max aim evaluations per batch (memory bound)")
+WHERE_GH_NODES = Param(7, "NUMERIC", "Gauss-Hermite nodes per axis of the kernel average")
+WHERE_BOX_MARGIN_SIGMAS = Param(3.0, "NUMERIC", "aim-box margin in upper-kernel sigmas")
+WHERE_H_FRAC = Param(0.5, "NUMERIC", "aim spacing = this x min q core sd, clipped to WHERE_H_BOUNDS")
+WHERE_H_BOUNDS = Param((0.25, 1.5), "NUMERIC", "aim spacing bounds (m)")
+WHERE_MAX_NODES = Param(9000, "NUMERIC", "max lattice nodes per pass; above it the spacing is enlarged")
+WHERE_COARSE_M = Param(2.0, "NUMERIC", "coarse grid spacing (m) that sizes the aim box")
+WHERE_SEED = Param(20261202, "REGLA", "bootstrap / null seed")
+WHERE_PRETEST_MATCHES = Param((1925299, 2007721, 2015213, 1874553), "REGLA",
+                              "seeded pretest matches of the WHEN + WHERE GATE (section 2)")
 V8_SURF_SPACE_CUTS = Param((5.0, 10.0), "REGLA", "descriptive cut points (m) of s3 distances")
 V8_SURF_GRID_TOL = Param((0.10, 0.02), "REGLA", "grid stability: mean |dEV_best| < 10 % of mean |EV_surf - EV_C7|; "
                                                 "mean |dp| < 0.02")
