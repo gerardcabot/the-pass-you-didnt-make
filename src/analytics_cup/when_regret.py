@@ -46,12 +46,18 @@ class PossessionPath:
                               self.t_release, self.ev_chosen)
 
 
+def possession_key(match_id: int, possession: str) -> str:
+    """Event ids repeat across matches, so a possession is identified by its match and its event id."""
+    return f"{int(match_id)}:{possession}"
+
+
 def build_paths(releases: pd.DataFrame) -> list[PossessionPath]:
     """PossessionPath per possession of `releases` (columns possession, match_id, period, passer_id, frame, t_release,
     ev_best, ev_chosen, one row per scored release); the cluster is match_id_period. Possessions whose real release
     frame was not scored are dropped."""
     out = []
-    for key, g in releases.sort_values("frame").groupby("possession", sort=False):
+    for (mid, poss), g in releases.sort_values("frame").groupby(["match_id", "possession"], sort=False):
+        key = possession_key(mid, poss)
         t_r = int(g["t_release"].iloc[0])
         frames = g["frame"].to_numpy(int)
         if t_r not in frames:

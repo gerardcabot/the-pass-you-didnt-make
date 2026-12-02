@@ -58,7 +58,7 @@ def test_build_paths_clusters_by_match_and_period_and_drops_unscored_releases():
                         "frame": [10, 11, 20, 21], "t_release": [11, 11, 22, 22], "ev_best": [0.1, 0.2, 0.3, 0.1],
                         "ev_chosen": [0.0, 0.15, 0.0, 0.0]})
     ps = WR.build_paths(rel)
-    assert [p.key for p in ps] == ["a"] and ps[0].cluster == "5_1" and ps[0].ev_chosen == 0.15
+    assert [p.key for p in ps] == ["5:a"] and ps[0].cluster == "5_1" and ps[0].ev_chosen == 0.15
 
 
 def test_learned_bandwidth_is_the_largest_for_pure_noise_and_smaller_for_structure():
@@ -179,3 +179,23 @@ def test_frame_subsample_counts_from_t0_and_keeps_the_release():
     p = path(np.arange(9.0), 3)
     s = WR.frame_subsample([p], 2, {"a": 100})[0]
     assert s.frames.tolist() == [100, 102, 103, 104, 106, 108]
+
+
+def test_possessions_with_the_same_event_id_in_two_matches_stay_separate():
+    rel = pd.DataFrame({"possession": ["8_1"] * 4, "match_id": [1, 1, 2, 2], "period": 1, "passer_id": 9,
+                        "frame": [10, 11, 500, 501], "t_release": [11, 11, 501, 501], "ev_best": [0.1, 0.2, 0.3, 0.1],
+                        "ev_chosen": [0.0, 0.15, 0.0, 0.05]})
+    ps = WR.build_paths(rel)
+    assert sorted(p.match_id for p in ps) == [1, 2] and len({p.key for p in ps}) == 2
+    assert {p.match_id: p.t_release for p in ps} == {1: 11, 2: 501}
+
+
+def test_nw_compare_pairs_possessions_by_match_and_event_id():
+    rel = pd.DataFrame({"possession": ["8_1"] * 4, "match_id": [1, 1, 2, 2], "period": 1, "passer_id": 9,
+                        "frame": [10, 11, 10, 11], "t_release": 11, "ev_best": [0.9, 0.1, 0.1, 0.9],
+                        "ev_chosen": 0.0})
+    full = WR.build_paths(rel)
+    swapped = WR.build_paths(rel.assign(ev_best=[0.1, 0.9, 0.9, 0.1]))
+    r = WR.nw_compare(full, swapped, 0)
+    assert r["n"] == 2 and r["argmax_identical"] == 0.0
+    assert WR.nw_compare(full, full, 0)["argmax_identical"] == 1.0

@@ -85,7 +85,8 @@ def score_match(run: Path, bundle: N.Bundle, mid: int, out: Path, limit: int | N
         cands = WRel.candidate_frames(ta, pm, dist_max, z_max)
         del ta, passes
         gc.collect()
-        cands.to_parquet(cf, index=False)
+        cands.to_parquet(cf.with_suffix(".tmp"), index=False)
+        os.replace(cf.with_suffix(".tmp"), cf)
         (d / "limits.json").write_text(json.dumps({"dist_max": dist_max, "z_max": z_max}), encoding="utf-8")
     events = load_events(mid)
     batches = WRel.batches(cands, P.WHEN_CHUNK_RELEASES.value)
@@ -103,7 +104,8 @@ def score_match(run: Path, bundle: N.Bundle, mid: int, out: Path, limit: int | N
         feats = release_features(w / "scratch" / "outputs" / "cache", comps[N.model_folds(bundle, mid)[0]])
         tab = N.evaluate_components(bundle, mid, comps)
         rows = release_rows(tab, feats, b)
-        rows.to_parquet(f, index=False)
+        rows.to_parquet(f.with_suffix(".tmp"), index=False)
+        os.replace(f.with_suffix(".tmp"), f)
         print(f"  batch {i + 1}/{len(batches)}: {len(b)} releases, {len(rows)} scored, {time.time() - t1:.0f} s, "
               f"peak RSS so far {peak_gb():.2f} GB", flush=True)
         del comps, tab, feats, rows
@@ -126,7 +128,10 @@ def cmd_score(a: argparse.Namespace) -> None:
 
 def load_releases(out: Path, mids: list[int]) -> pd.DataFrame:
     parts = [pd.read_parquet(f) for m in mids for f in sorted((out / str(m)).glob("batch_*.parquet"))]
-    return pd.concat(parts, ignore_index=True)
+    rel = pd.concat(parts, ignore_index=True)
+    rel["possession"] = rel["possession"].astype(str)
+    rel["pkey"] = [WR.possession_key(m, e) for m, e in zip(rel["match_id"], rel["possession"])]
+    return rel
 
 
 def orientation_check(run: Path, rel: pd.DataFrame, paths: list[WR.PossessionPath]) -> dict:
@@ -141,8 +146,8 @@ def orientation_check(run: Path, rel: pd.DataFrame, paths: list[WR.PossessionPat
     o["err"] = np.abs(np.angle(np.exp(1j * (o["pred_lomo"] - o["torso_n"])))) * 180 / np.pi
     m = r.merge(o, left_on=["frame", "passer_id"], right_on=["frame", "player_id"], how="inner")
     m["at_release"] = m["frame"] == m["t_release"]
-    a = m[m["at_release"]].groupby("possession")["err"].mean()
-    b = m[~m["at_release"] & np.isfinite(m["err"])].groupby("possession")["err"].mean()
+    a = m[m["at_release"]].groupby("pkey")["err"].mean()
+    b = m[~m["at_release"] & np.isfinite(m["err"])].groupby("pkey")["err"].mean()
     d = (b - a).dropna()
     if len(d) < 2:
         return {"estimable": False, "pass": True}
@@ -160,7 +165,7 @@ def cmd_verdict(a: argparse.Namespace) -> None:
     mids = [int(x) for x in a.matches.split(",")] if a.matches else list(P.WHEN_PRETEST_MATCHES.value)
     rel = load_releases(out, mids)
     k = P.WHEN_K_FRAMES.value
-    paths = WR.build_paths(rel.assign(possession=rel["possession"].astype(str)))
+    paths = WR.build_paths(rel)
     cl = np.array([p.cluster for p in paths])
     print(f"possessions {len(paths)}, releases {len(rel)}, clusters {len(set(cl))}; conditional on a pass being played; "
           f"k = {k} frames")
@@ -181,11 +186,11 @@ def cmd_verdict(a: argparse.Namespace) -> None:
     tab.to_csv(out / "possession_table.csv", index=False)
     w3k0 = float(w3[(w3["k"] == 0) & (w3["shift"] == 0)]["mean_r_t"].iloc[0])
     rows.append(("W3 R_T(k=0), k-curve in w3_curve.csv", f"{w3k0:+.5f}", "reported"))
-    rr = rel[rel["frame"] == rel["t_release"]].drop_duplicates("possession")
+    rr = rel[rel["frame"] == rel["t_release"]].drop_duplicates("pkey")
     kc = {p.key: p.cluster for p in paths}
-    rr = rr[rr["possession"].isin(kc)]
+    rr = rr[rr["pkey"].isin(kc)]
     r4a = WR.w4a(rr["p_chosen"].to_numpy(float), rr["success"].to_numpy(float), (rr["t_release"] - rr["t0"]).to_numpy(float),
-                 np.array([kc[x] for x in rr["possession"]]))
+                 np.array([kc[x] for x in rr["pkey"]]))
     r4a["table"].to_csv(out / "w4a_strata.csv", index=False)
     rows.append(("W4a C7 calibration by hold-time stratum", f"{int(r4a['table']['contains_0'].sum())}/"
                  f"{len(r4a['table'])} strata contain 0", r4a["pass"]))
@@ -198,7 +203,7 @@ def cmd_verdict(a: argparse.Namespace) -> None:
         oos = WR.out_of_support(rm[FEATURES], lo, hi)
         off = (rm["frame"] != rm["t_release"]).to_numpy()
         shares.append((int((oos & off).sum()), int(off.sum())))
-        for key, frame, bad in zip(rm["possession"], rm["frame"], oos & off):
+        for key, frame, bad in zip(rm["pkey"], rm["frame"], oos & off):
             keep_all.setdefault(key, {})[frame] = not bad
     n_out, n_off = np.sum(shares, axis=0)
     reduced = [p.subset(np.array([keep_all[p.key][f] if f in keep_all.get(p.key, {}) else True for f in p.frames]))
@@ -217,7 +222,7 @@ def cmd_verdict(a: argparse.Namespace) -> None:
     rows.append(("W6 per-passer reliability",
                  f"{r6['reliability']:+.3f} [{r6['lo']:+.3f}, {r6['hi']:+.3f}] over {r6['n_passers']} passers"
                  if r6["estimable"] else f"not estimable ({r6['n_passers']} passers)", r6["pass"] if r6["estimable"] else "n/e"))
-    t0 = rel.drop_duplicates("possession").set_index("possession")["t0"].astype(int).to_dict()
+    t0 = rel.drop_duplicates("pkey").set_index("pkey")["t0"].astype(int).to_dict()
     nw_frames = WR.nw_compare(paths, WR.frame_subsample(paths, P.WHEN_NW_FRAME_STEP.value, t0), k)
     rows.append((f"NW every {P.WHEN_NW_FRAME_STEP.value}-th frame vs all (argmax identical / within 1 frame / |dR_T|/SD)",
                  f"{nw_frames['argmax_identical']:.3f} / {nw_frames['argmax_within_1']:.3f} / "
@@ -225,7 +230,7 @@ def cmd_verdict(a: argparse.Namespace) -> None:
     nw_pass = nw_frames["pass"]
     if a.q14:
         rq = load_releases(Path(a.q14), [int(x) for x in a.q14_matches.split(",")])
-        pq = WR.build_paths(rq.assign(possession=rq["possession"].astype(str)))
+        pq = WR.build_paths(rq)
         nw_q = WR.nw_compare(paths, pq, k)
         rows.append((f"NW Q={P.WHEN_NW_Q_NODES.value} vs {P.STEP3_V9_Q_NODES.value} (same three numbers, n={nw_q['n']})",
                      f"{nw_q['argmax_identical']:.3f} / {nw_q['argmax_within_1']:.3f} / {nw_q['d_rt_share_sd']:.4f}",
