@@ -205,3 +205,71 @@ def test_release_prior_and_screen_on_a_real_pass():
                PYTHONPATH=os.pathsep.join(str(ROOT / d) for d in ("pipeline/lib", "pipeline", "src")))
     r = subprocess.run([sys.executable, "-c", REAL_SLICE_CHECK], env=env, cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-3000:]
+
+
+def placebo_frame() -> pd.DataFrame:
+    return pd.DataFrame(dict(match_id=[1, 1, 1, 1, 2, 2], team_id=[7, 7, 7, 8, 7, 7],
+                             x_att=[10.0, 12.0, 30.0, 10.5, 10.0, 11.0], abs_y=[5.0, 7.0, 5.0, 5.0, 5.0, 4.0],
+                             passer_id=[100, 101, 102, 103, 100, 104], player_id=[200, 201, 202, 203, 200, 200]))
+
+
+def test_placebo_pairs_respect_match_team_tolerance_and_distinct_players():
+    import where_pretest as WP
+    d = placebo_frame()
+    assert WP.placebo_pairs(d, 5.0, 0).tolist() == [1, 0, -1, -1, -1, -1]
+    assert WP.placebo_pairs(d, 1.0, 0).tolist() == [-1] * 6
+    big = pd.concat([placebo_frame().assign(passer_id=lambda t: t["passer_id"] + 10 * i,
+                                            player_id=lambda t: t["player_id"] + 10 * i) for i in range(5)],
+                    ignore_index=True)
+    assert WP.placebo_pairs(big, 5.0, 0).tolist() == WP.placebo_pairs(big, 5.0, 0).tolist()
+
+
+def test_k1_prime_difference_is_real_minus_placebo_and_skips_unmatched():
+    import where_pretest as WP
+    d = placebo_frame().assign(on_mid_where_term=[0.5, 0.2, 0.9, 0.1, 0.3, 0.4], on_mid_ev_aim=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+                               ev_best_team_mid=[0.5, 1.5, 2.5, 3.5, 4.5, 5.5])
+    j = np.array([1, 0, -1, -1, -1, -1])
+    x, cl = WP.k1_prime_diff(d, j, "mid", placebo_teammate=False)
+    assert np.allclose(x, [0.3, -0.3]) and cl.tolist() == ["1", "1"]
+    x, _ = WP.k1_prime_diff(d, j, "mid", placebo_teammate=True)
+    assert np.allclose(x, [1.0 - 1.5, 2.0 - 0.5])
+
+
+def test_k1_prime_rows_report_every_kernel_and_tolerance():
+    import where_pretest as WP
+    rng = np.random.default_rng(3)
+    n = 240
+    d = pd.DataFrame(dict(match_id=np.repeat(np.arange(6), n // 6), team_id=1, x_att=rng.uniform(0, 4, n),
+                          abs_y=rng.uniform(0, 4, n), passer_id=np.arange(n), player_id=np.arange(n) + 1000))
+    for k in ("lo", "mid", "up"):
+        d[f"on_{k}_ev_aim"] = rng.normal(0.03, 0.01, n)
+        d[f"ev_best_team_{k}"] = d[f"on_{k}_ev_aim"] - 0.01
+        d[f"on_{k}_where_term"] = 0.01 + rng.normal(0, 1e-3, n)
+    rows = {(r[0], r[1]): r for r in WP.k1_prime_rows(d, 0)}
+    for k in ("lo", "mid", "up"):
+        crit, kern, est, lo, hi, n_, ok = rows[("K1'_real_minus_placebo", k)]
+        assert ok == (lo > 0 or hi < 0) and n_ > 0
+    assert ("K1'_real_minus_placebo_tol3", "mid") in rows and ("K1'_real_minus_placebo_tol8", "mid") in rows
+    assert ("K1'_placebo_teammate", "mid") in rows
+
+
+def test_k2a_prime_needs_slope_and_calibration_in_the_large():
+    import where_pretest as WP
+    rng = np.random.default_rng(4)
+    n = 6000
+    p = rng.uniform(0.05, 0.95, n)
+    y = (rng.uniform(size=n) < p).astype(float)
+    good = pd.DataFrame(dict(match_id=np.repeat(np.arange(12), n // 12), succ=y, p_aim=p, p_c7=p))
+    r = {x[0]: x for x in WP.k2a_prime_rows(good, 0)}
+    assert r["K2a'"][6]
+    bad = good.assign(p_aim=np.clip(p + 0.15, 0, 0.99))
+    r = {x[0]: x for x in WP.k2a_prime_rows(bad, 0)}
+    assert not r["K2a'_citl_mean_succ_minus_p"][6] and not r["K2a'"][6]
+
+
+def test_where_verdict_requires_every_gating_criterion():
+    import where_pretest as WP
+    ok = {c: True for c in WP.GATING}
+    assert WP.where_verdict(ok) == "GO"
+    assert WP.where_verdict({**ok, "K2a'": False}) == "NO-GO"
+    assert WP.where_verdict({c: v for c, v in ok.items() if c != "K2b"}) == "INCOMPLETE"

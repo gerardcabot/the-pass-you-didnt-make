@@ -524,3 +524,43 @@ def pass_aims(M: Match, keys: pd.DataFrame, rec_xy: tuple[float, float], rmax: f
     nodes = pd.DataFrame([(k, n, ev, p) for k, s in scored.items() for n, (ev, p) in s.items()],
                          columns=["kernel", "node", "ev", "p_success"])
     return out, nodes
+
+
+def observed_destinations(M: Match) -> pd.DataFrame:
+    """Executed passes of the option set with their observed destination D: the reception point if completed, else
+    the start of the next event (pass end point); passes without either are left out."""
+    e = M.ex[M.ex["is_receiver"].astype(bool)].merge(option_rows(M)[KEYS].drop_duplicates(), on=KEYS)
+    e = e.merge(s_eid(M.ctx["rc"][KEYS + ["x_rec_event", "y_rec_event"]]).drop_duplicates(KEYS), on=KEYS, how="left")
+    nx = s_eid(pd.read_parquet(CC / "step3v5_next_possession.parquet", columns=KEYS + ["n1_x", "n1_y"]))
+    e = e.merge(nx.drop_duplicates(KEYS), on=KEYS, how="left")
+    done = (e["succ"] == 1) & e["x_rec_event"].notna()
+    e["Dx"] = np.where(done, e["x_rec_event"], e["n1_x"])
+    e["Dy"] = np.where(done, e["y_rec_event"], e["n1_y"])
+    return e[e["Dx"].notna() & e["Dy"].notna() & e["succ"].notna()].drop_duplicates(KEYS).sort_values(KEYS) \
+        .reset_index(drop=True)
+
+
+def observed_destination_aims(M: Match, limit: int, seed: int) -> pd.DataFrame:
+    """K2a' rows (GATE amendment 3): every executed pass scored as an aim option centred at its observed destination D,
+    best-placed receiver, rho = 1; with the C7 P of the chosen v1.0 option for the reported dLL."""
+    e = observed_destinations(M)
+    if limit:
+        e = e.iloc[np.sort(np.random.default_rng(seed).choice(len(e), min(limit, len(e)), replace=False))] \
+            .reset_index(drop=True)
+    parts, info = [], []
+    for i in range(len(e)):
+        row = e.iloc[[i]]
+        rows = option_rows(M, row)
+        Dx, Dy = row["Dx"].to_numpy(float), row["Dy"].to_numpy(float)
+        sc = screen(M, rows, Dx, Dy)
+        parts.append(lattice_aims(M, rows, Dx, Dy, sc["recv"], 1.0, 0))
+        info.append(dict(recv=int(sc["recv"][0]), p_raw=float(sc["p"][0]), lofted=bool(sc["lofted"][0])))
+    if not parts:
+        return pd.DataFrame(columns=KEYS + ["succ", "Dx", "Dy", "p_aim", "p_c7"])
+    f = with_oidx(M, pd.concat(parts, ignore_index=True))
+    sc = score_chunked(M, f, P.WHERE_BATCH_AIMS.value)
+    v1 = v10_table(M)
+    c7 = v1[v1["chosen"].astype(bool)][KEYS + ["p_success"]].rename(columns={"p_success": "p_c7"})
+    out = e[KEYS + ["player_id", "succ", "Dx", "Dy"]].join(pd.DataFrame(info))
+    out["p_aim"] = sc["p_success"].to_numpy(float)
+    return out.merge(c7, on=KEYS, how="left")

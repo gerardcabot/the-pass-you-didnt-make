@@ -636,7 +636,7 @@ WHERE_KERNEL_RHO = Param({"lo": 0.5, "mid": 0.7071067811865476, "up": 1.0}, "REG
                          "the aim with its scales x rho; sigma not identified (pretest 3), bracket lo / mid / up; up = "
                          "the v1.0 q; scoring kernel mid; the teammate reference is scored at the same rho")
 WHERE_SCORING_KERNEL = Param("mid", "REGLA", "kernel of the reported where-term")
-WHERE_BATCH_AIMS = Param(2000, "NUMERIC", "max aim option rows per scoring chunk (memory bound)")
+WHERE_BATCH_AIMS = Param(1000, "NUMERIC", "max aim option rows per scoring chunk (memory bound: < 3 GB per process)")
 WHERE_AIM_H_M = Param(2.0, "NUMERIC", "aim lattice spacing (m) of the feasibility screen and of the fine aims; GATE "
                                       "sensitivity h vs h/2")
 WHERE_AIM_COARSE_STEP = Param(2, "NUMERIC", "coarse aims = every 2nd fine lattice node per axis, all fully scored")
@@ -649,6 +649,9 @@ WHERE_AIM_RECEIVER = Param("best_placed", "REGLA", "receiver of an aim point: th
 WHERE_AIM_V_RULE = Param("full", "REGLA", "V states of an aim option from the full record's expected destination, "
                                           "flight time and trajectory class, the v1.0 rule of every non-chosen option")
 WHERE_SEED = Param(20261202, "REGLA", "bootstrap / null seed")
+WHERE_K1_MATCH_TOL_M = Param(5.0, "REGLA", "K1' placebo state (GATE amendment 3): matched frame within this distance in "
+                                           "ball x (attacking direction) and in |ball y|")
+WHERE_K1_MATCH_TOL_SENS = Param((3.0, 8.0), "REGLA", "K1' match tolerance sensitivity (reported)")
 WHERE_PRETEST_MATCHES = Param((1925299, 2007721, 2015213, 1874553), "REGLA",
                               "seeded pretest matches of the WHEN + WHERE GATE (section 2)")
 V8_SURF_SPACE_CUTS = Param((5.0, 10.0), "REGLA", "descriptive cut points (m) of s3 distances")

@@ -1,5 +1,5 @@
 """WHERE pretest: best kernel-averaged aim option vs best teammate option (GATE: when_where_2026-12-02, section 4 +
-amendment 1). Aims are extra rows of the v1.0 option table, scored by where_options with the API Mode 2 code path.
+amendments 1 and 3). Aims are extra rows of the v1.0 option table, scored by where_options with the API Mode 2 code path.
 
 Per-match stages (process environment = a COPY of the match's Mode 2 scratch, see where_options):
   --stage realised  completed passes with a reception point: travel distance and receiver lateness
@@ -9,9 +9,13 @@ Per-match stages (process environment = a COPY of the match's Mode 2 scratch, se
   --stage aims      per pass: aim lattice, kernel bracket, feasibility variants, where-term, D feasibility
                     -> <out>/aims/m<match>_e<event>_fcontact_b0.parquet (one atomic file per pass; resumable)
                     needs the realised files of every match: R_max = run quantile, q_late = leave-one-match-out
+  --stage k2a       K2a': every executed pass scored as an aim at its observed destination (best-placed receiver,
+                    rho = 1) -> <out>/k2a/m<match>.parquet
 Run-level stages:
-  --stage layer     K2 node-layer refit (process environment = the run folder)
-  --stage summary   gate statistics from the per-pass files (K3, K3b, K5, N1, where-term, K4, acceptance)
+  --stage layer     old K2 node-layer refit, reported only (process environment = the run folder)
+  --stage summary   gate statistics and verdict (K1' placebo state, K2a', K2b, K3, K3b, K5, N1, where-term, K4,
+                    acceptance) -> where_summary.parquet, where_verdict.parquet. K1' placebo states are drawn among
+                    the scored passes of the aims stage.
 """
 import argparse
 import json
@@ -97,7 +101,7 @@ def stage_aims(a: argparse.Namespace) -> None:
     folder, nfold = a.out / "aims", a.out / "aim_nodes"
     folder.mkdir(parents=True, exist_ok=True)
     nfold.mkdir(parents=True, exist_ok=True)
-    passer = WO.s_eid(pd.read_parquet(WO.CC / "step1c_passes.parquet", columns=KEY + ["player_id"]))
+    passer = WO.s_eid(pd.read_parquet(WO.CC / "step1c_passes.parquet", columns=KEY + ["player_id", "team_id", "attack_sign"]))
     passer = passer.rename(columns={"player_id": "passer_id"}).drop_duplicates(KEY)
     smp = pass_list(WO, M, a.limit, P.WHERE_SEED.value)
     done = 0
@@ -111,11 +115,22 @@ def stage_aims(a: argparse.Namespace) -> None:
         out, nodes = WO.pass_aims(M, row, (float(row["x_rec_event"].iloc[0]), float(row["y_rec_event"].iloc[0])),
                                   rmax, q_late, q_sens)
         out["cpu_s"] = time.process_time() - t
-        out["passer_id"] = passer.merge(row[KEY], on=KEY)["passer_id"].iloc[0]
+        ps = passer.merge(row[KEY], on=KEY).iloc[0]
+        out.update(passer_id=ps["passer_id"], team_id=ps["team_id"],
+                   x_att=float(row["bx"].iloc[0]) * float(ps["attack_sign"]), abs_y=abs(float(row["by"].iloc[0])))
         W.atomic_write_parquet(nodes.assign(match_id=M.match_id, event_id=out["event_id"]),
                                W.batch_path(nfold, M.match_id, out["event_id"], None, 0))
         W.atomic_write_parquet(pd.DataFrame([out]), path)
     log(f"match {M.match_id}: {len(smp)} passes, {done} already done")
+
+
+def stage_k2a(a: argparse.Namespace) -> None:
+    WO, M = load(a)
+    t = time.time()
+    d = WO.observed_destination_aims(M, a.limit, P.WHERE_SEED.value)
+    (a.out / "k2a").mkdir(parents=True, exist_ok=True)
+    W.atomic_write_parquet(d, a.out / "k2a" / f"m{M.match_id}.parquet")
+    log(f"match {M.match_id}: {len(d)} executed passes scored at their observed destination in {time.time() - t:.0f} s")
 
 
 def layer_setup() -> dict:
@@ -244,56 +259,177 @@ def k5_rows(d: pd.DataFrame, seed: int) -> list[tuple]:
     """K5 over every pass, those without any feasible lattice aim included (they count as they are, usually
     failures)."""
     cl = d["match_id"].astype(str).to_numpy()
-    rows = [(f"K5_D_feasible_{v}", "", *cluster_boot(d[f"D_feas_{v}"].astype(float).to_numpy(), cl, 2000, seed), len(d))
-            for v in ("on", "off")]
-    rows.append(("K5_D_best_placed", "", *cluster_boot(d["D_best_placed"].astype(float).to_numpy(), cl, 2000, seed), len(d)))
-    rows.append(("K5_n_passes_no_feasible_aim", "", float((d["off_status"] != "ok").sum()), np.nan, np.nan, len(d)))
+    fe = d["D_feas_on"].astype(float).to_numpy()
+    r_on = cluster_boot(fe, cl, 2000, seed)
+    rows = [("K5_D_feasible_on", "", *r_on, len(d), bool(r_on[0] >= 0.95 and r_on[1] >= 0.90)),
+            ("K5_D_feasible_off", "", *cluster_boot(d["D_feas_off"].astype(float).to_numpy(), cl, 2000, seed), len(d), None)]
+    rows.append(("K5_D_best_placed", "", *cluster_boot(d["D_best_placed"].astype(float).to_numpy(), cl, 2000, seed), len(d),
+                 None))
+    rows.append(("K5_n_passes_no_feasible_aim", "", float((d["off_status"] != "ok").sum()), np.nan, np.nan, len(d), None))
     return rows
+
+
+GATING = ("K1'", "K2a'", "K2b", "K3", "K5", "N1")
+
+
+def where_verdict(passed: dict[str, bool | None]) -> str:
+    """WHERE decision of GATE section 4 as amended (amendment 3): GO iff every gating criterion passes; K3b, K4 and the
+    old node-layer K2a are reported only."""
+    if any(passed.get(c) is None for c in GATING):
+        return "INCOMPLETE"
+    return "GO" if all(bool(passed[c]) for c in GATING) else "NO-GO"
+
+
+def placebo_pairs(d: pd.DataFrame, tol: float, seed: int) -> np.ndarray:
+    """K1' placebo state per pass i (GATE amendment 3): a uniformly drawn other pass state j of the same match and team
+    in possession, ball x (attacking direction) and |ball y| within tol, different passer and different receiver;
+    -1 when none. Rows are drawn in the order given (the caller sorts by match and event)."""
+    rng = np.random.default_rng(seed)
+    m, t = d["match_id"].to_numpy(), d["team_id"].to_numpy()
+    x, y = d["x_att"].to_numpy(float), d["abs_y"].to_numpy(float)
+    pa, rc = d["passer_id"].to_numpy(), d["player_id"].to_numpy()
+    out = np.full(len(d), -1, dtype=np.int64)
+    for i in range(len(d)):
+        c = np.flatnonzero((m == m[i]) & (t == t[i]) & (np.abs(x - x[i]) <= tol) & (np.abs(y - y[i]) <= tol)
+                           & (pa != pa[i]) & (rc != rc[i]))
+        if len(c):
+            out[i] = int(rng.choice(c))
+    return out
+
+
+def k1_prime_diff(d: pd.DataFrame, j: np.ndarray, kern: str, placebo_teammate: bool) -> tuple[np.ndarray, np.ndarray]:
+    """R_W(i) - R_W(j(i)) per matched pass; with placebo_teammate the reported variant R_W with the teammate reference of
+    the placebo state (best aim EV(i) - best teammate EV(j(i)))."""
+    i = np.flatnonzero(j >= 0)
+    jj = j[i]
+    if placebo_teammate:
+        x = d[f"on_{kern}_ev_aim"].to_numpy(float)[i] - d[f"ev_best_team_{kern}"].to_numpy(float)[jj]
+    else:
+        rw = d[f"on_{kern}_where_term"].to_numpy(float)
+        x = rw[i] - rw[jj]
+    ok = np.isfinite(x)
+    return x[ok], d["match_id"].astype(str).to_numpy()[i][ok]
+
+
+def k1_prime_rows(d: pd.DataFrame, seed: int) -> list[tuple]:
+    """K1' (gating, main tolerance, every kernel: the match-cluster 95 % CI of mean(R_W(i) - R_W(j(i))) excludes 0),
+    the tolerance sensitivity and the placebo-teammate variant (reported)."""
+    rows = []
+    tol = P.WHERE_K1_MATCH_TOL_M.value
+    for t, suffix in [(tol, "")] + [(s, f"_tol{s:g}") for s in P.WHERE_K1_MATCH_TOL_SENS.value]:
+        j = placebo_pairs(d, t, seed)
+        rows.append((f"K1'_n_unmatched{suffix}", "", float((j < 0).sum()), np.nan, np.nan, len(d), None))
+        for k in RHO:
+            for variant, pt in ((f"K1'_real_minus_placebo{suffix}", False), (f"K1'_placebo_teammate{suffix}", True)):
+                if pt and suffix:
+                    continue
+                x, cl = k1_prime_diff(d, j, k, pt)
+                if not len(x):
+                    rows.append((variant, k, np.nan, np.nan, np.nan, 0, None if (pt or suffix) else False))
+                    continue
+                r = cluster_boot(x, cl, 2000, seed)
+                rows.append((variant, k, *r, len(x), None if pt else bool(r[1] > 0 or r[2] < 0)))
+    return rows
+
+
+def k2a_prime_rows(d: pd.DataFrame, seed: int) -> list[tuple]:
+    """K2a' (GATE amendment 3): P of the aim at the observed destination vs succ; pass iff the calibration-slope CI
+    overlaps [0.9, 1.1] and the CI of mean(succ - P) contains 0; dLL vs the C7 receiver option reported only."""
+    d = d.dropna(subset=["p_aim", "succ"]).reset_index(drop=True)
+    y, p = d["succ"].to_numpy(float), d["p_aim"].to_numpy(float)
+    cl = d["match_id"].astype(str).to_numpy()
+    rs = W.cluster_bootstrap(lambda i: W.logistic_slope(p[i], y[i]), cl, 2000, seed)
+    rc = cluster_boot(y - p, cl, 2000, seed)
+    s_ok, c_ok = bool(rs[1] <= 1.1 and rs[2] >= 0.9), bool(rc[1] <= 0 <= rc[2])
+    rows = [("K2a'_slope", "", *rs, len(d), s_ok), ("K2a'_citl_mean_succ_minus_p", "", *rc, len(d), c_ok),
+            ("K2a'", "", np.nan, np.nan, np.nan, len(d), s_ok and c_ok)]
+    m = d.dropna(subset=["p_c7"])
+    if len(m):
+        dll = W.log_loss(m["succ"].to_numpy(float), m["p_aim"].to_numpy(float)) - \
+            W.log_loss(m["succ"].to_numpy(float), m["p_c7"].to_numpy(float))
+        rows.append(("K2a'_dLL_aim_minus_C7_reported", "", *cluster_boot(dll, m["match_id"].astype(str).to_numpy(), 2000, seed),
+                     len(m), None))
+    return rows
+
+
+def gate_flags(rows: list[tuple], k2: pd.DataFrame | None) -> dict[str, bool | None]:
+    t = pd.DataFrame(rows, columns=["criterion", "kernel", "estimate", "lo95", "hi95", "n", "pass"])
+
+    def flag(crit: str, kernels: tuple[str, ...] = ("",)) -> bool | None:
+        s = t[(t["criterion"] == crit) & t["kernel"].isin(kernels)]
+        if len(s) < len(kernels) or s["pass"].isna().any():
+            return None
+        return bool(s["pass"].astype(bool).all())
+    ks = tuple(RHO)
+    k2b = None
+    if k2 is not None:
+        s = k2[k2["criterion"] == "K2b_slope_observed_trajectory"]
+        k2b = bool(s["pass"].iloc[0]) if len(s) else None
+    return {"K1'": flag("K1'_real_minus_placebo", ks), "K2a'": flag("K2a'"), "K2b": k2b, "K3": flag("K3_edge_on", ks),
+            "K5": flag("K5_D_feasible_on"), "N1": flag("N1")}
 
 
 def stage_summary(a: argparse.Namespace) -> None:
     d_all = pd.concat([pd.read_parquet(p) for p in sorted((a.out / "aims").glob("*.parquet"))], ignore_index=True)
+    d_all = d_all.sort_values(KEY).reset_index(drop=True)
     seed = P.WHERE_SEED.value
     d = d_all[d_all["off_status"] == "ok"].reset_index(drop=True)
     cl = d["match_id"].astype(str).to_numpy()
     rows = [("accept_max_abs_dEV_teammate_aims_rho1", "up", float(d_all["accept_max_abs_dev"].max()), np.nan, np.nan,
-             len(d_all))]
+             len(d_all), None)]
+    rows += k1_prime_rows(d_all, seed)
     for kn in RHO:
         for var in ("on", "off"):
             ok = d[f"{var}_status"] == "ok"
             x = (d.loc[ok, f"{var}_{kn}_aim_edge"].astype(float) - d.loc[ok, f"{var}_edge_share_feasible"]).to_numpy()
-            rows.append((f"K3_edge_{var}", kn, *cluster_boot(x, cl[ok.to_numpy()], 2000, seed), len(x)))
+            r = cluster_boot(x, cl[ok.to_numpy()], 2000, seed)
+            rows.append((f"K3_edge_{var}", kn, *r, len(x), bool(r[1] <= 0) if var == "on" else None))
         x = ((d[f"off_{kn}_aim_late"] > d["q_late"]).astype(float) - (1 - P.WHERE_Q_LATE.value)).to_numpy()
-        rows.append(("K3b_late_share_minus_expected", kn, *cluster_boot(x, cl, 2000, seed), len(x)))
+        r = cluster_boot(x, cl, 2000, seed)
+        rows.append(("K3b_late_share_minus_expected", kn, *r, len(x), None))
         ok = (d["on_status"] == "ok").to_numpy()
         for nm, col in (("where_term", "where_term"), ("where_term_vs_v1", "where_term_v1")):
             x = d.loc[ok, f"on_{kn}_{col}"].to_numpy(float)
-            rows.append((nm, kn, *cluster_boot(x, cl[ok], 2000, seed), len(x)))
+            rows.append((nm, kn, *cluster_boot(x, cl[ok], 2000, seed), len(x), None))
     rows += k5_rows(d_all, seed)
     kern = P.WHERE_SCORING_KERNEL.value
     ok = ((d["on_status"] == "ok") & (d["half_status"] == "ok")).to_numpy()
     same = (d.loc[ok, f"on_{kern}_aim_idx"] == d.loc[ok, f"half_{kern}_aim_idx"]).astype(float).to_numpy()
-    rows.append(("N1_argmax_same_half_eps", kern, *cluster_boot(same, cl[ok], 2000, seed), int(ok.sum())))
+    r_same = cluster_boot(same, cl[ok], 2000, seed)
+    rows.append(("N1_argmax_same_half_eps", kern, *r_same, int(ok.sum()), None))
     dev = np.abs(d.loc[ok, f"on_{kern}_ev_aim"] - d.loc[ok, f"half_{kern}_ev_aim"])
-    rows.append(("N1_mean_abs_dEV_over_SD", kern, float(dev.mean() / d.loc[ok, f"on_{kern}_ev_aim"].std()), np.nan, np.nan,
-                 int(ok.sum())))
-    rows += k4_summary(d, kern)
-    out = pd.DataFrame(rows, columns=["criterion", "kernel", "estimate", "lo95", "hi95", "n"])
+    rel = float(dev.mean() / d.loc[ok, f"on_{kern}_ev_aim"].std())
+    rows.append(("N1_mean_abs_dEV_over_SD", kern, rel, np.nan, np.nan, int(ok.sum()), None))
+    rows.append(("N1", "", np.nan, np.nan, np.nan, int(ok.sum()), bool(r_same[0] >= 0.95 and rel < 0.02)))
+    k2a_files = sorted((a.out / "k2a").glob("*.parquet"))
+    if k2a_files:
+        rows += k2a_prime_rows(pd.concat([pd.read_parquet(p) for p in k2a_files], ignore_index=True), seed)
+    k2 = pd.read_parquet(a.out / "where_k2.parquet") if (a.out / "where_k2.parquet").exists() else None
+    if k2 is not None:
+        for _, r in k2.iterrows():
+            rows.append((f"{r['criterion']}_node_layer", "", r["estimate"], r["lo95"], r["hi95"], int(r["n"]),
+                         bool(r["pass"]) if r["criterion"].startswith("K2b") else None))
+    rows += [(*r, None) for r in k4_summary(d, kern)]
+    out = pd.DataFrame(rows, columns=["criterion", "kernel", "estimate", "lo95", "hi95", "n", "pass"])
+    flags = gate_flags(rows, k2)
+    verdict = pd.DataFrame([(c, flags[c]) for c in GATING] + [("WHERE", where_verdict(flags))], columns=["criterion", "pass"])
     W.atomic_write_parquet(out, a.out / "where_summary.parquet")
+    W.atomic_write_parquet(verdict.astype({"pass": str}), a.out / "where_verdict.parquet")
     print(out.to_string(index=False))
+    print(verdict.to_string(index=False))
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage", choices=["realised", "accept", "aims", "layer", "summary"], required=True)
+    ap.add_argument("--stage", choices=["realised", "accept", "aims", "k2a", "layer", "summary"], required=True)
     ap.add_argument("--out", type=Path, required=True, help="WHERE work folder (never the run folder)")
     ap.add_argument("--bundle", default=None, help="model bundle of the run (per-match stages)")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--chunk", type=int, default=P.WHERE_BATCH_AIMS.value, help="option rows per scoring chunk (accept)")
     a = ap.parse_args()
-    if a.stage in ("realised", "accept", "aims") and not a.bundle:
+    if a.stage in ("realised", "accept", "aims", "k2a") and not a.bundle:
         raise SystemExit("--bundle is required for the per-match stages")
-    {"realised": stage_realised, "accept": stage_accept, "aims": stage_aims, "layer": stage_layer,
+    {"realised": stage_realised, "accept": stage_accept, "aims": stage_aims, "k2a": stage_k2a, "layer": stage_layer,
      "summary": stage_summary}[a.stage](a)
 
 
