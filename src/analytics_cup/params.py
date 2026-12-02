@@ -2044,7 +2044,64 @@ API_NEWMATCH_DRIVER = Param("newmatch_inputs.py", "REGLA",
 API_NEWMATCH_COMPONENTS = Param("newmatch_components_f{fold}.parquet", "REGLA",
                                 "component table of the scratch match for one fold's models, written by "
                                 "API_NEWMATCH_DRIVER under <scratch OUTPUT_DIR>/cache")
+API_NEWMATCH_F_INPUTS = Param("newmatch_f_inputs.parquet", "REGLA",
+                              "per-option inputs of f (step5_feasibility.kern columns) of the scratch match, written by "
+                              "API_NEWMATCH_DRIVER under <scratch OUTPUT_DIR>/cache (diagnostic; the WHEN pretest's W4b)")
 API_BUNDLE_CUT_KEY = Param("traj_cut", "REGLA",
                            "entry of the bundle's step-3 context holding the run's trajectory cut (m, the GMM cut of "
                            "step3v2 classify_trajectories on every pass of the run), used by step3v2 ball_physics when "
                            "FROZEN is set to label the trajectories of a new match")
+
+# ============================================================================================ WHEN pretest (timing regret)
+# Pre-registered in football/when_where_2026-12-02/GATE.md (section 1 definitions, section 3 criteria).
+WHEN_CLONE_SEP = Param("~", "NUMERIC", "separator in the event_id of a hypothetical release (<possession event_id>~<frame>); "
+                                      "step3v9_turn.option_seed keys the orientation draws on the part before it, so the "
+                                      "releases of one possession share their random numbers")
+WHEN_CONTACT_RULE = Param("event_frame", "REGLA", "step1c contact rule (AC_CONTACT_RULE) of the hypothetical releases: the "
+                                                 "contact frame is read from the events file column WHEN_CONTACT_COLUMN, "
+                                                 "no search around frame_end")
+WHEN_CONTACT_COLUMN = Param("when_contact_frame", "NUMERIC", "events-file column holding the release frame of a "
+                                                            "hypothetical release")
+WHEN_Q_CTRL = Param(0.95, "REGLA", "quantile of passer-ball distance and of ball height at the real contact frames that "
+                                  "bounds a controlled frame; sensitivity 0.90 / 0.99; the value applied to a match is "
+                                  "taken from the other matches (leave-one-match-out)")
+WHEN_Q_CTRL_SENSITIVITY = Param((0.90, 0.99), "REGLA", "GATE section 6 sensitivity values of WHEN_Q_CTRL")
+WHEN_K_FRAMES = Param(4, "REGLA", "release tolerance k (frames, 0.4 s): tracking is smoothed non-causally by +-300-400 ms "
+                                  "(skillcorner_data_timing_facts), so the release frame is blurred by up to 4 frames")
+WHEN_K_GRID = Param((0, 1, 2, 3, 4), "REGLA", "k values of the R_T(k) curve (W3)")
+WHEN_SHIFTS = Param((-4, -3, -2, -1, 0, 1, 2, 3, 4), "REGLA", "release-frame shifts s of the time-shift placebo (W3), frames")
+WHEN_NULL_DRAWS = Param(200, "NUMERIC", "noise-null draws per possession (W1)")
+WHEN_NULL_SCALES = Param((1.0, 2.0), "REGLA", "residual-scale bracket of the noise null: x1 primary, x2 because the smoother "
+                                              "absorbs part of the noise")
+WHEN_SMOOTH_BANDWIDTHS = Param((0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0), "NUMERIC",
+                               "candidate Gaussian-kernel bandwidths (frames) of the EV_best(t) smoother; the value is "
+                               "LEARNED by leave-one-frame-out CV on the other matches")
+WHEN_MIN_SMOOTH_FRAMES = Param(3, "NUMERIC", "fewest frames of a possession whose path is smoothed (leave-one-frame-out "
+                                             "needs two others)")
+WHEN_ACF_MAX_LAG = Param(12, "NUMERIC", "largest lag (frames) searched for the first lag whose residual ACF interval "
+                                       "contains 0 (block length of the null)")
+WHEN_BOOT_B = Param(2000, "REGLA", "cluster bootstrap replicates (GATE section 2)")
+WHEN_BOOT_SEED = Param(20261202, "REGLA", "seed of every bootstrap and null draw of the WHEN pretest (GATE section 2)")
+WHEN_CI_LEVEL = Param(0.95, "REGLA", "interval level of the pretest (GATE section 2)")
+WHEN_HOLD_STRATA = Param(5, "REGLA", "quantile strata (quintiles) of the hold time tR - t0 in W4a; cut points LEARNED from "
+                                     "the real releases")
+WHEN_SUPPORT_Q = Param((0.005, 0.995), "REGLA", "per-feature support of f at contact frames (W4b), LEARNED quantiles of "
+                                              "the other matches' contact frames")
+WHEN_MIN_PASSERS = Param(30, "REGLA", "W6: fewest passers with enough possessions for the reliability to be estimable")
+WHEN_MIN_POSS_PER_PASSER = Param(6, "REGLA", "W6: fewest possessions with more than one candidate frame per passer")
+WHEN_SPLITS = Param(200, "NUMERIC", "W6: random half-splits averaged inside the split-half reliability")
+WHEN_NW_FRAME_STEP = Param(2, "REGLA", "NW: every 2nd candidate frame against every frame")
+WHEN_NW_Q_NODES = Param(14, "REGLA", "NW: STEP3_V9_Q_NODES = 14 against 28")
+WHEN_NW_ARGMAX_SHARE = Param(0.95, "REGLA", "NW: share of possessions whose argmax frame is identical (GATE section 3)")
+WHEN_NW_DR_SD_SHARE = Param(0.02, "REGLA", "NW: mean |d R_T| as a share of SD(R_T) (GATE section 3)")
+WHEN_NW_SUBSET = Param(300, "NUMERIC", "NW: possessions of the first pretest match re-scored with Q = 14")
+WHEN_CHUNK_RELEASES = Param(1000, "NUMERIC", "hypothetical releases scored per Mode 2 batch (peak memory: measured, see "
+                                             "football/when_where_2026-12-02/when_pretest_command.md)")
+WHEN_PRETEST_MATCHES = Param((1925299, 2007721, 2015213, 1874553), "REGLA", "seeded pretest matches (GATE section 2)")
+WHEN_POSE_MATCH = Param(1925299, "REGLA", "pretest match with pose ground truth (W5)")
+WHEN_Q_NODES_ENV = Param("AC_WHEN_Q_NODES", "NUMERIC", "environment variable that overrides STEP3_V9_Q_NODES in a process "
+                                                      "(NW only)")
+
+if os.environ.get(WHEN_Q_NODES_ENV.value):
+    STEP3_V9_Q_NODES = replace(STEP3_V9_Q_NODES, value=int(os.environ[WHEN_Q_NODES_ENV.value]),
+                               why=STEP3_V9_Q_NODES.why + " [WHEN NW override]")

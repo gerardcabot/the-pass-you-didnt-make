@@ -242,10 +242,14 @@ def option_table():
     return op.merge(pc, on=["match_id", "event_id"], how="left")
 
 
+def base_event_id(event_id: str) -> str:
+    return str(event_id).split(P.WHEN_CLONE_SEP.value)[0]
+
+
 def option_seed(seed: int, match_id: int, event_id: str, player_id: int) -> list[int]:
     """Entropy of the orientation draws of one option (params.STEP3_V9_SEED): the same draws for the option alone, in
     its match, in a full run or in API Mode 2."""
-    return [int(seed), int(match_id), zlib.crc32(str(event_id).encode("utf-8")), int(player_id)]
+    return [int(seed), int(match_id), zlib.crc32(base_event_id(event_id).encode("utf-8")), int(player_id)]
 
 
 def orientation_draws(op: pd.DataFrame, rows: np.ndarray, seed: int, m_draws: int, w: np.ndarray, k1: np.ndarray,

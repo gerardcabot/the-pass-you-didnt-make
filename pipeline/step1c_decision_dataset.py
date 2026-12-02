@@ -166,6 +166,8 @@ def contact_rule():
         return rule, float(nz.loc[nz["series"] == "D", "tolerance_m"].iloc[0])
     if rule == "impulse":
         return rule, np.nan
+    if rule == "event_frame":
+        return rule, 0.0
     raise ValueError(rule)
 
 
@@ -181,7 +183,9 @@ def per_match(args):
     n_f = len(ta.frame)
     fr = np.arange(n_f)[:, None]
     last_det = np.maximum.accumulate(np.where(ta.detected, fr, -1), axis=0)
-    pp = ev[(ev["event_type"] == "player_possession") & (ev["end_type"] == "pass")][s1.PP_COLS].copy()
+    forced = contact_rule()[0] == "event_frame"
+    pp = ev[(ev["event_type"] == "player_possession") & (ev["end_type"] == "pass")][
+        s1.PP_COLS + ([P.WHEN_CONTACT_COLUMN.value] if forced else [])].copy()
     pp["match_id"] = mid
     # ---- passer-ball distance around frame_end
     fe = pp["frame_end"].to_numpy(int)
@@ -205,6 +209,10 @@ def per_match(args):
         off, edge = contact_impulse(A, (fs - fe).astype(float), one_t, P.STEP1C_CONTACT_WINDOW.value,
                                     P.STEP1C_CONTACT_MULTI_FROM_START.value)
         tsplit = np.zeros(len(off), bool)
+    if rule == "event_frame":
+        off = (pp.pop(P.WHEN_CONTACT_COLUMN.value).to_numpy(int) - fe).astype(float)
+        tsplit = np.zeros(len(off), bool)
+        edge = np.zeros(len(off), bool)
     no_data = ~np.isfinite(off)
     for cls in (True, False):  # LEARNED fallback: match median of the touch class
         m = one_t == cls
