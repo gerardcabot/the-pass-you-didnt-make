@@ -119,11 +119,10 @@ def point_centres(M: Match, rows: pd.DataFrame, ax: np.ndarray, ay: np.ndarray) 
     return out
 
 
-def aim_frame(M: Match, rows: pd.DataFrame, ax: np.ndarray, ay: np.ndarray, pc: dict, vc: dict, v_fold: np.ndarray,
-              scale: np.ndarray, first_oidx: int) -> pd.DataFrame:
-    """Option rows `rows` (of M.o) turned into aim rows: anchor geometry recomputed, centres and scale attached, a new
-    oidx per row (first_oidx, first_oidx + 1, ...)."""
-    v3 = M.modules["v3"]
+def anchor_geometry(M: Match, rows: pd.DataFrame, ax: np.ndarray, ay: np.ndarray) -> pd.DataFrame:
+    """Option rows `rows` with the receiving point moved to (ax, ay): x, y, dist and angle from the passer, and every
+    point feature of the trajectory prior (log_dist, lane_log_opp, fwd_cos, rec_x, rec_abs_y); the other prior features
+    (is_header, one_touch, press_log_dist) are pass-level."""
     f = rows.reset_index(drop=True).copy()
     f["x"] = np.asarray(ax).astype(f["x"].dtype)
     f["y"] = np.asarray(ay).astype(f["y"].dtype)
@@ -131,7 +130,14 @@ def aim_frame(M: Match, rows: pd.DataFrame, ax: np.ndarray, ay: np.ndarray, pc: 
     dx, dy = f["x"] - pp["passer_x"].to_numpy(), f["y"] - pp["passer_y"].to_numpy()
     f["dist"] = np.hypot(dx, dy)
     f["angle"] = np.degrees(np.arctan2(dy, dx))
-    f = v3.receiver_point_features(f, M.ctx["PA"])
+    return M.modules["v3"].receiver_point_features(f, M.ctx["PA"])
+
+
+def aim_frame(M: Match, rows: pd.DataFrame, ax: np.ndarray, ay: np.ndarray, pc: dict, vc: dict, v_fold: np.ndarray,
+              scale: np.ndarray, first_oidx: int) -> pd.DataFrame:
+    """Option rows `rows` (of M.o) turned into aim rows: anchor geometry recomputed, centres and scale attached, a new
+    oidx per row (first_oidx, first_oidx + 1, ...)."""
+    f = anchor_geometry(M, rows, ax, ay)
     f["oidx"] = first_oidx + np.arange(len(f), dtype=np.int64)
     for s, c in (("pc", pc), ("vc", vc)):
         for tr in TRAJS:
@@ -321,11 +327,8 @@ def receiver_control(M: Match, row: pd.DataFrame, px: np.ndarray, py: np.ndarray
 def release_prior(M: Match, row: pd.DataFrame, px: np.ndarray, py: np.ndarray) -> np.ndarray:
     """Trajectory prior pi_lofted (fold record) of a pass aimed at (px, py): known at release (point geometry and
     pass-level features only)."""
-    v3 = M.modules["v3"]
-    f = row.loc[row.index.repeat(len(px))].reset_index(drop=True)
-    f["x"] = np.asarray(px).astype(f["x"].dtype)
-    f["y"] = np.asarray(py).astype(f["y"].dtype)
-    return v3.traj_prior_apply(M.r_fold["pim"], v3.receiver_point_features(f, M.ctx["PA"]))
+    f = row.loc[row.index.repeat(len(px))]
+    return M.modules["v3"].traj_prior_apply(M.r_fold["pim"], anchor_geometry(M, f, px, py))
 
 
 def lateness(M: Match, row: pd.DataFrame, cols: np.ndarray, px: np.ndarray, py: np.ndarray,

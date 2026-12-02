@@ -162,3 +162,46 @@ def test_k5_counts_passes_without_a_feasible_aim_as_failures():
     rows = {r[0]: r for r in WP.k5_rows(d, 0)}
     assert rows["K5_D_feasible_on"][2] == 0.75 and rows["K5_D_feasible_on"][5] == 4
     assert rows["K5_n_passes_no_feasible_aim"][2] == 1
+
+
+REAL_SLICE_CHECK = """
+import os, sys
+import numpy as np
+import where_options as WO
+M = WO.load_match(os.environ["AC_WHERE_BUNDLE"])
+v3 = M.modules["v3"]
+cp = WO.completed_passes(M).merge(WO.option_rows(M)[WO.KEYS].drop_duplicates(), on=WO.KEYS)
+row = cp.iloc[[0]]
+rows = WO.option_rows(M, row)
+first = rows.iloc[[0]]
+pi_v1 = v3.traj_prior_apply(M.r_fold["pim"], rows)
+pi_aim = np.array([WO.release_prior(M, first, rows["x"].to_numpy()[[j]], rows["y"].to_numpy()[[j]])[0]
+                   for j in range(len(rows))])
+assert np.allclose(pi_aim, pi_v1, rtol=0, atol=1e-12), (pi_aim, pi_v1)
+bx, by = float(first["bx"].iloc[0]), float(first["by"].iloc[0])
+near = WO.release_prior(M, first, np.array([bx + 5.0, bx + 40.0]), np.array([by, by]))
+assert abs(near[0] - near[1]) > 1e-6, near
+X, Y = np.array([bx + 5.0, bx + 20.0, 0.0]), np.array([by, by + 8.0, 0.0])
+sc = WO.screen(M, rows, X, Y)
+assert set(sc) >= {"recv", "p", "late", "lofted", "pi"} and np.all((sc["p"] >= 0) & (sc["p"] <= 1))
+elig = ~rows["offside"].astype(bool) | rows["is_receiver"].astype(bool)
+assert set(sc["recv"]) <= set(rows.loc[elig, "player_id"])
+assert np.allclose(sc["pi"], WO.release_prior(M, first, X, Y))
+D = (float(row["x_rec_event"].iloc[0]), float(row["y_rec_event"].iloc[0]))
+out, nodes = WO.pass_aims(M, row, D, 50.0, 3.0, {0.95: 1.5})
+assert out["accept_max_abs_dev"] < 1e-9 and out["off_status"] == "ok" and len(nodes)
+sD = WO.screen(M, rows, np.array([D[0]]), np.array([D[1]]))
+assert out["D_praw"] == float(sD["p"][0]) and out["D_late"] == float(sD["late"][0])
+print("ok")
+"""
+
+
+@pytest.mark.skipif(not (os.environ.get(SCRATCH_ENV) and os.environ.get(BUNDLE_ENV)),
+                    reason=f"{SCRATCH_ENV} and {BUNDLE_ENV} not set")
+def test_release_prior_and_screen_on_a_real_pass():
+    s = Path(os.environ[SCRATCH_ENV])
+    env = dict(os.environ, OUTPUT_DIR=str(s / "outputs"), CACHE_DIR=str(s / "outputs" / "cache"),
+               OPENDATA_DIR=str(s / "opendata"), POSE_DERIVED_DIR=str(s / "outputs" / "cache" / "pose_derived"),
+               PYTHONPATH=os.pathsep.join(str(ROOT / d) for d in ("pipeline/lib", "pipeline", "src")))
+    r = subprocess.run([sys.executable, "-c", REAL_SLICE_CHECK], env=env, cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-3000:]
