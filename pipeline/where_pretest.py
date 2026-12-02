@@ -240,12 +240,24 @@ def k4_summary(d: pd.DataFrame, kern: str) -> list[tuple]:
     return [("K4_split_half_reliability_where_term", kern, *r, int(m["passer_id"].nunique()))]
 
 
-def stage_summary(a: argparse.Namespace) -> None:
-    d = pd.concat([pd.read_parquet(p) for p in sorted((a.out / "aims").glob("*.parquet"))], ignore_index=True)
-    d = d[d["off_status"] == "ok"].reset_index(drop=True)
+def k5_rows(d: pd.DataFrame, seed: int) -> list[tuple]:
+    """K5 over every pass, those without any feasible lattice aim included (they count as they are, usually
+    failures)."""
     cl = d["match_id"].astype(str).to_numpy()
+    rows = [(f"K5_D_feasible_{v}", "", *cluster_boot(d[f"D_feas_{v}"].astype(float).to_numpy(), cl, 2000, seed), len(d))
+            for v in ("on", "off")]
+    rows.append(("K5_D_best_placed", "", *cluster_boot(d["D_best_placed"].astype(float).to_numpy(), cl, 2000, seed), len(d)))
+    rows.append(("K5_n_passes_no_feasible_aim", "", float((d["off_status"] != "ok").sum()), np.nan, np.nan, len(d)))
+    return rows
+
+
+def stage_summary(a: argparse.Namespace) -> None:
+    d_all = pd.concat([pd.read_parquet(p) for p in sorted((a.out / "aims").glob("*.parquet"))], ignore_index=True)
     seed = P.WHERE_SEED.value
-    rows = [("accept_max_abs_dEV_teammate_aims_rho1", "up", float(d["accept_max_abs_dev"].max()), np.nan, np.nan, len(d))]
+    d = d_all[d_all["off_status"] == "ok"].reset_index(drop=True)
+    cl = d["match_id"].astype(str).to_numpy()
+    rows = [("accept_max_abs_dEV_teammate_aims_rho1", "up", float(d_all["accept_max_abs_dev"].max()), np.nan, np.nan,
+             len(d_all))]
     for kn in RHO:
         for var in ("on", "off"):
             ok = d[f"{var}_status"] == "ok"
@@ -257,9 +269,7 @@ def stage_summary(a: argparse.Namespace) -> None:
         for nm, col in (("where_term", "where_term"), ("where_term_vs_v1", "where_term_v1")):
             x = d.loc[ok, f"on_{kn}_{col}"].to_numpy(float)
             rows.append((nm, kn, *cluster_boot(x, cl[ok], 2000, seed), len(x)))
-    for v in ("on", "off"):
-        rows.append((f"K5_D_feasible_{v}", "", *cluster_boot(d[f"D_feas_{v}"].astype(float).to_numpy(), cl, 2000, seed), len(d)))
-    rows.append(("K5_D_best_placed", "", *cluster_boot(d["D_best_placed"].astype(float).to_numpy(), cl, 2000, seed), len(d)))
+    rows += k5_rows(d_all, seed)
     kern = P.WHERE_SCORING_KERNEL.value
     ok = ((d["on_status"] == "ok") & (d["half_status"] == "ok")).to_numpy()
     same = (d.loc[ok, f"on_{kern}_aim_idx"] == d.loc[ok, f"half_{kern}_aim_idx"]).astype(float).to_numpy()

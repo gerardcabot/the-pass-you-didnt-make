@@ -299,45 +299,64 @@ def simulate_points(M: Match, R: dict) -> np.ndarray:
     return pj
 
 
-def executed_flight(M: Match, row: pd.DataFrame) -> tuple[str, float, float]:
-    tr = str(row["traj_obs"].iloc[0])
-    tr = tr if tr in TRAJS else "ground"
+def ball_time(M: Match, row: pd.DataFrame, px: np.ndarray, py: np.ndarray, tr: str) -> np.ndarray:
     t0, vb = M.ctx["ballp"]["flight"][tr]
-    return tr, t0, vb
+    return t0 + np.hypot(np.asarray(px, float) - float(row["bx"].iloc[0]), np.asarray(py, float) - float(row["by"].iloc[0])) / vb
 
 
-def player_control(M: Match, row: pd.DataFrame, px: np.ndarray, py: np.ndarray) -> np.ndarray:
-    """(n, 22) raw control probability of every player slot of the pass state at the point destinations (px, py),
-    flight of the executed trajectory class; NaN for players not simulated (defenders, passer, not gathered)."""
-    v3 = M.modules["v3"]
-    tr, t0, vb = executed_flight(M, row)
+def receiver_control(M: Match, row: pd.DataFrame, px: np.ndarray, py: np.ndarray, tr: str) -> np.ndarray:
+    """Raw physical control probability of the receiver of option row `row` at the point destinations (px, py),
+    trajectory class tr (fold physics, no turn delay, point destination). The receiver is gathered as column 0 with the
+    K - 1 players nearest the ball segment, exactly as in the v1.0 option rows."""
     n = len(px)
-    bx, by = float(row["bx"].iloc[0]), float(row["by"].iloc[0])
     dest = dict(opt=np.zeros(n, np.int64), traj=np.full(n, 1 if tr == "lofted" else 0, np.int8),
-                tx=np.asarray(px, float), ty=np.asarray(py, float), T=t0 + np.hypot(px - bx, py - by) / vb,
+                tx=np.asarray(px, float), ty=np.asarray(py, float), T=ball_time(M, row, px, py, tr),
                 is_feet=np.zeros(n, bool))
-    R = v3.build_R(row.reset_index(drop=True), dest, M.ctx["PA"], [tr])
-    pj = simulate_points(M, R)
-    pidx = int(row["pidx"].iloc[0])
-    X, Y = M.ctx["PA"]["x"][pidx], M.ctx["PA"]["y"][pidx]
-    hit = (R["g_x"][:, :, None] == X[None, None, :]) & (R["g_y"][:, :, None] == Y[None, None, :])
-    slot = np.where(hit.any(2), hit.argmax(2), -1)
-    out = np.full((n, X.shape[0]), np.nan)
-    rr, kk = np.nonzero((slot >= 0) & (pj >= 0))
-    out[R["dest"][rr], slot[rr, kk]] = pj[rr, kk]
+    R = M.modules["v3"].build_R(row.reset_index(drop=True), dest, M.ctx["PA"], [tr])
+    out = np.empty(n)
+    out[R["dest"]] = np.maximum(simulate_points(M, R)[:, 0], 0.0)
     return out
 
 
-def lateness(M: Match, row: pd.DataFrame, cols: np.ndarray, px: np.ndarray, py: np.ndarray) -> np.ndarray:
-    """Receiver arrival (P's arrival clock, fold t_react / v_max) minus ball arrival (executed trajectory class) at
-    (px, py) for the receivers in PA columns cols (GATE amendment 1)."""
+def release_prior(M: Match, row: pd.DataFrame, px: np.ndarray, py: np.ndarray) -> np.ndarray:
+    """Trajectory prior pi_lofted (fold record) of a pass aimed at (px, py): known at release (point geometry and
+    pass-level features only)."""
+    v3 = M.modules["v3"]
+    f = row.loc[row.index.repeat(len(px))].reset_index(drop=True)
+    f["x"] = np.asarray(px).astype(f["x"].dtype)
+    f["y"] = np.asarray(py).astype(f["y"].dtype)
+    return v3.traj_prior_apply(M.r_fold["pim"], v3.receiver_point_features(f, M.ctx["PA"]))
+
+
+def lateness(M: Match, row: pd.DataFrame, cols: np.ndarray, px: np.ndarray, py: np.ndarray,
+             lofted: np.ndarray) -> np.ndarray:
+    """Receiver arrival (P's arrival clock, fold t_react / v_max) minus ball arrival at (px, py) for the receivers in PA
+    columns cols, ball flight of the release-known trajectory class `lofted` per point (GATE amendment 1)."""
     import where_aim as W
     PA, pidx, par = M.ctx["PA"], int(row["pidx"].iloc[0]), M.r_fold["par"]
-    _, t0, vb = executed_flight(M, row)
-    bx, by = float(row["bx"].iloc[0]), float(row["by"].iloc[0])
     vx, vy = np.nan_to_num(PA["vx"][pidx, cols].astype(float)), np.nan_to_num(PA["vy"][pidx, cols].astype(float))
+    tb = np.where(lofted, ball_time(M, row, px, py, "lofted"), ball_time(M, row, px, py, "ground"))
     return W.receiver_lateness(par["t_react"], par["v_max"], PA["x"][pidx, cols].astype(float),
-                               PA["y"][pidx, cols].astype(float), vx, vy, px, py, t0 + np.hypot(px - bx, py - by) / vb)
+                               PA["y"][pidx, cols].astype(float), vx, vy, px, py, tb)
+
+
+def screen(M: Match, rows: pd.DataFrame, X: np.ndarray, Y: np.ndarray) -> dict[str, np.ndarray]:
+    """Best-placed receiver at every point. Candidates: every v1.0 option of the pass (non-offside or chosen), each
+    simulated as the receiver of its own option row. Per candidate, P = mixture of the ground and lofted raw control
+    with the release prior pi (v1.0 aggregation); the receiver is the argmax (ties: smallest player id); its
+    trajectory class (v1.0 rule pi p_lofted > (1 - pi) p_ground) sets the ball flight of its lateness."""
+    import where_aim as W
+    X, Y = np.asarray(X, float), np.asarray(Y, float)
+    cand = rows[W.option_mask(rows)].reset_index(drop=True)
+    pi = release_prior(M, cand.iloc[[0]], X, Y)
+    pg = np.column_stack([receiver_control(M, cand.iloc[[j]], X, Y, "ground") for j in range(len(cand))])
+    pl = np.column_stack([receiver_control(M, cand.iloc[[j]], X, Y, "lofted") for j in range(len(cand))])
+    pm = W.mix_p(pi[:, None], pg, pl)
+    ids, cols = cand["player_id"].to_numpy(), cand["col"].to_numpy(int)
+    j = W.best_placed(pm, ids)
+    r = np.arange(len(X))
+    lof = W.lofted_class(pi, pg[r, j], pl[r, j])
+    return dict(recv=ids[j], p=pm[r, j], late=lateness(M, cand, cols[j], X, Y, lof), lofted=lof, pi=pi)
 
 
 def completed_passes(M: Match) -> pd.DataFrame:
@@ -347,16 +366,19 @@ def completed_passes(M: Match) -> pd.DataFrame:
 
 def realised(M: Match) -> pd.DataFrame:
     """Completed executed passes with a reception point: travel distance from the ball and receiver lateness at the
-    reception point (inputs of the learned R_max and q_late)."""
+    reception point with the release-known trajectory class (inputs of the learned R_max and q_late)."""
+    import where_aim as W
     e = completed_passes(M)
     e = e[e["is_receiver"].astype(bool)].reset_index(drop=True)
     rows = []
     for i in range(len(e)):
         row = e.iloc[[i]]
         Dx, Dy = row["x_rec_event"].to_numpy(float), row["y_rec_event"].to_numpy(float)
+        lof = W.lofted_class(release_prior(M, row, Dx, Dy), receiver_control(M, row, Dx, Dy, "ground"),
+                             receiver_control(M, row, Dx, Dy, "lofted"))
         rows.append(dict(match_id=int(row["match_id"].iloc[0]), event_id=str(row["event_id"].iloc[0]), fold=M.fold,
                          travel=float(np.hypot(Dx[0] - float(row["bx"].iloc[0]), Dy[0] - float(row["by"].iloc[0]))),
-                         late=float(lateness(M, row, row["col"].to_numpy(int), Dx, Dy)[0])))
+                         late=float(lateness(M, row, row["col"].to_numpy(int), Dx, Dy, lof)[0])))
     return pd.DataFrame(rows)
 
 
@@ -391,17 +413,6 @@ def with_oidx(M: Match, f: pd.DataFrame) -> pd.DataFrame:
     return f
 
 
-def screen(M: Match, rows: pd.DataFrame, X: np.ndarray, Y: np.ndarray) -> dict[str, np.ndarray]:
-    """Best-placed eligible receiver (non-offside or chosen) at every point: player id, raw control probability,
-    lateness."""
-    one = rows.iloc[[0]]
-    elig = rows[~rows["offside"].astype(bool) | rows["is_receiver"].astype(bool)].reset_index(drop=True)
-    cols = elig["col"].to_numpy(int)
-    pe = np.nan_to_num(player_control(M, one, X, Y)[:, cols], nan=0.0)
-    j = pe.argmax(1)
-    return dict(recv=elig["player_id"].to_numpy()[j], p=pe[np.arange(len(X)), j], late=lateness(M, one, cols[j], X, Y))
-
-
 def refine_nodes(n: int, shp: tuple[int, int], step: int) -> np.ndarray:
     i0, j0 = np.unravel_index(n, shp)
     a = np.arange(max(i0 - step + 1, 0), min(i0 + step, shp[0]))
@@ -426,9 +437,8 @@ def pass_aims(M: Match, keys: pd.DataFrame, rec_xy: tuple[float, float], rmax: f
     shp = GX.shape
     X, Y = GX.ravel(), GY.ravel()
     sc = screen(M, rows, X, Y)
-    reach = np.hypot(X - bx, Y - by) <= rmax
     var = variants(q_late, q_sens)
-    feas = {v: reach & (sc["p"] >= e) & (sc["late"] <= (np.inf if ql is None else ql)) for v, (e, ql) in var.items()}
+    feas = {v: W.feasible(X, Y, sc["p"], sc["late"], bx, by, L, Wd, rmax, e, ql) for v, (e, ql) in var.items()}
     ii, jj = np.unravel_index(np.arange(X.size), shp)
     coarse = np.logical_or.reduce(list(feas.values())) & (ii % step == 0) & (jj % step == 0)
     for fv in feas.values():
@@ -456,14 +466,17 @@ def pass_aims(M: Match, keys: pd.DataFrame, rec_xy: tuple[float, float], rmax: f
     tm = run({k: cn for k in rho},
              [teammate_aims(M, rows, r, 0).assign(_k=k, _node=-1, _kind="team") for k, r in rho.items()])
     v1 = v10_table(M).merge(s_eid(keys[KEYS].drop_duplicates()), on=KEYS)
-    ev_best_v1 = float(v1["ev"].max())
+    ev_best_v1 = W.best_option_ev(v1["ev"].to_numpy(), v1["is_option"].to_numpy(bool))
+    tm = tm.merge(s_eid(rows[OKEYS + ["offside", "is_receiver"]]), on=OKEYS, how="left", validate="many_to_one")
+    tm_opt = W.option_mask(tm)
     up = tm[tm["_k"] == "up"].merge(v1[OKEYS + ["ev"]], on=OKEYS, suffixes=("", "_v1"))
     out: dict = dict(match_id=int(one["match_id"].iloc[0]), event_id=str(one["event_id"].iloc[0]), fold=M.fold,
                      player_id=int(rows.loc[rows["is_receiver"].astype(bool), "player_id"].iloc[0]),
                      ev_best_v1=ev_best_v1, accept_max_abs_dev=float(np.abs(up["ev"] - up["ev_v1"]).max()),
                      n_nodes=int(X.size), n_coarse=int(coarse.sum()), h=h, q_late=q_late, rmax=rmax)
     for k in rho:
-        out[f"ev_best_team_{k}"] = float(tm.loc[tm["_k"] == k, "ev"].max())
+        kk = (tm["_k"] == k).to_numpy()
+        out[f"ev_best_team_{k}"] = W.best_option_ev(tm.loc[kk, "ev"].to_numpy(), tm_opt[kk])
 
     want: dict[str, set[int]] = {k: set() for k in rho}
     for v in var:
@@ -493,17 +506,17 @@ def pass_aims(M: Match, keys: pd.DataFrame, rec_xy: tuple[float, float], rmax: f
                         f"{v}_{k}_aim_y": float(Y[n]), f"{v}_{k}_aim_edge": bool(edge[n]),
                         f"{v}_{k}_aim_late": float(sc["late"][n]), f"{v}_{k}_aim_praw": float(sc["p"][n]),
                         f"{v}_{k}_aim_p": scored[k][n][1], f"{v}_{k}_aim_recv": int(sc["recv"][n]),
+                        f"{v}_{k}_aim_lofted": bool(sc["lofted"][n]),
                         f"{v}_{k}_where_term": W.where_term(float(evs.max()), out[f"ev_best_team_{k}"]),
                         f"{v}_{k}_where_term_v1": W.where_term(float(evs.max()), ev_best_v1)})
 
     Dx, Dy = np.array([rec_xy[0]]), np.array([rec_xy[1]])
-    rec = rows[rows["is_receiver"].astype(bool)]
-    pD = float(np.nan_to_num(player_control(M, one, Dx, Dy)[0, int(rec["col"].iloc[0])], nan=0.0))
-    lD = float(lateness(M, one, rec["col"].to_numpy(int), Dx, Dy)[0])
-    inr = bool(abs(Dx[0]) <= L / 2 and abs(Dy[0]) <= Wd / 2 and np.hypot(Dx[0] - bx, Dy[0] - by) <= rmax)
-    eps = P.WHERE_EPS_P.value
-    out.update(D_late=lD, D_praw=pD, D_best_placed=bool(screen(M, rows, Dx, Dy)["recv"][0] == rec["player_id"].iloc[0]),
-               D_feas_off=bool(inr and pD >= eps), D_feas_on=bool(inr and pD >= eps and lD <= q_late))
+    sD = screen(M, rows, Dx, Dy)
+    rec_id = rows.loc[rows["is_receiver"].astype(bool), "player_id"].iloc[0]
+    out.update(D_late=float(sD["late"][0]), D_praw=float(sD["p"][0]), D_lofted=bool(sD["lofted"][0]),
+               D_best_placed=bool(sD["recv"][0] == rec_id),
+               **{f"D_feas_{v}": bool(W.feasible(Dx, Dy, sD["p"], sD["late"], bx, by, L, Wd, rmax, e, ql)[0])
+                  for v, (e, ql) in var.items()})
     out.update({f"n_scored_{k}": len(s) for k, s in scored.items()})
     nodes = pd.DataFrame([(k, n, ev, p) for k, s in scored.items() for n, (ev, p) in s.items()],
                          columns=["kernel", "node", "ev", "p_success"])

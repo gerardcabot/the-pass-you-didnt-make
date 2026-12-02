@@ -52,6 +52,41 @@ def edge_mask(feasible: np.ndarray) -> np.ndarray:
     return feasible & ~inner
 
 
+def option_mask(t: pd.DataFrame) -> np.ndarray:
+    """v1.0 option set (newmatch_inputs: is_option = not offside or chosen)."""
+    return (~t["offside"].astype(bool) | t["is_receiver"].astype(bool)).to_numpy(bool)
+
+
+def best_option_ev(ev: np.ndarray, option: np.ndarray) -> float:
+    return float(np.max(np.where(np.asarray(option, bool), np.asarray(ev, float), -np.inf)))
+
+
+def best_placed(p: np.ndarray, ids: np.ndarray) -> np.ndarray:
+    """Column of the largest p per row; ties go to the smallest player id, whatever the column order."""
+    order = np.argsort(np.asarray(ids), kind="stable")
+    return order[np.argmax(np.asarray(p)[:, order], axis=1)]
+
+
+def lofted_class(pi: np.ndarray, p_ground: np.ndarray, p_lofted: np.ndarray) -> np.ndarray:
+    """v1.0 trajectory class of an option, known at release: lofted iff pi p_lofted > (1 - pi) p_ground."""
+    return np.asarray(pi) * np.asarray(p_lofted) > (1 - np.asarray(pi)) * np.asarray(p_ground)
+
+
+def mix_p(pi: np.ndarray, p_ground: np.ndarray, p_lofted: np.ndarray) -> np.ndarray:
+    """v1.0 trajectory aggregation of P: mixture with the trajectory prior pi."""
+    return (1 - np.asarray(pi)) * np.asarray(p_ground) + np.asarray(pi) * np.asarray(p_lofted)
+
+
+def feasible(X: np.ndarray, Y: np.ndarray, p: np.ndarray, late: np.ndarray, bx: float, by: float, L: float, Wd: float,
+             rmax: float, eps: float, q_late: float | None) -> np.ndarray:
+    """Aim feasibility F at points (X, Y) given the best-placed receiver's p and lateness there: in the pitch, within
+    R_max of the ball, p >= eps and (unless q_late is None) lateness <= q_late. The same rule for lattice aims and
+    for the real destination (K5)."""
+    X, Y = np.asarray(X, float), np.asarray(Y, float)
+    ok = (np.abs(X) <= L / 2) & (np.abs(Y) <= Wd / 2) & (np.hypot(X - bx, Y - by) <= rmax) & (np.asarray(p) >= eps)
+    return ok & (np.asarray(late) <= q_late) if q_late is not None else ok
+
+
 def where_term(best_aim_ev: float, best_teammate_ev: float) -> float:
     return float(best_aim_ev - best_teammate_ev)
 

@@ -56,6 +56,38 @@ def test_aim_kernel_scale_shrinks_node_offsets_around_the_aim(ball_axes):
     assert np.allclose(np.bincount(one["opt"], one["w"]), 1.0)
 
 
+def test_teammate_benchmark_ignores_offside_non_options():
+    t = pd.DataFrame(dict(ev=[0.9, 0.2, 0.5, 0.7], offside=[True, False, True, False],
+                          is_receiver=[False, False, True, False]))
+    assert W.option_mask(t).tolist() == [False, True, True, True]
+    assert W.best_option_ev(t["ev"].to_numpy(), W.option_mask(t)) == 0.7
+
+
+def test_best_placed_receiver_does_not_depend_on_candidate_order():
+    p = np.array([[0.2, 0.5, 0.5], [0.0, 0.0, 0.0], [0.3, 0.1, 0.2]])
+    ids = np.array([30, 20, 10])
+    j = W.best_placed(p, ids)
+    assert ids[j].tolist() == [10, 10, 30]
+    perm = np.array([2, 0, 1])
+    jp = W.best_placed(p[:, perm], ids[perm])
+    assert ids[perm][jp].tolist() == ids[j].tolist()
+
+
+def test_trajectory_class_uses_the_release_prior_not_the_observed_class():
+    pi, pg, pl = np.array([0.3, 0.3, 0.8]), np.array([0.5, 0.1, 0.5]), np.array([0.9, 0.5, 0.2])
+    assert W.lofted_class(pi, pg, pl).tolist() == [False, True, True]
+    assert np.allclose(W.mix_p(pi, pg, pl), (1 - pi) * pg + pi * pl)
+
+
+def test_feasibility_of_the_real_destination_is_the_lattice_rule():
+    X, Y = np.array([0.0, 60.0, 10.0, 10.0, 10.0]), np.array([0.0, 0.0, 0.0, 0.0, 40.0])
+    p, late = np.array([0.5, 0.5, 1e-6, 0.5, 0.5]), np.array([0.0, 0.0, 0.0, 9.0, 0.0])
+    f = W.feasible(X, Y, p, late, bx=0.0, by=0.0, L=105.0, Wd=68.0, rmax=50.0, eps=1e-4, q_late=1.0)
+    assert f.tolist() == [True, False, False, False, False]
+    off = W.feasible(X, Y, p, late, bx=0.0, by=0.0, L=105.0, Wd=68.0, rmax=50.0, eps=1e-4, q_late=None)
+    assert off.tolist() == [True, False, False, True, False]
+
+
 def test_edge_mask():
     f = np.zeros((7, 7), bool)
     f[2:5, 2:5] = True
@@ -120,3 +152,13 @@ def test_aims_at_teammate_destinations_reproduce_the_v1_option_ev(tmp_path):
     d = pd.concat([pd.read_parquet(p) for p in (tmp_path / "accept").glob("*.parquet")])
     assert len(d) >= 100
     assert float(d["d_ev"].abs().max()) < 1e-9
+
+
+def test_k5_counts_passes_without_a_feasible_aim_as_failures():
+    import where_pretest as WP
+    d = pd.DataFrame(dict(match_id=[1, 1, 2, 2], off_status=["ok", "no_feasible", "ok", "ok"],
+                          D_feas_on=[True, False, True, True], D_feas_off=[True, False, True, True],
+                          D_best_placed=[True, False, True, True]))
+    rows = {r[0]: r for r in WP.k5_rows(d, 0)}
+    assert rows["K5_D_feasible_on"][2] == 0.75 and rows["K5_D_feasible_on"][5] == 4
+    assert rows["K5_n_passes_no_feasible_aim"][2] == 1
