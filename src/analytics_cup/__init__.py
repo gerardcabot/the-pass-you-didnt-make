@@ -7,6 +7,7 @@ from typing import Any
 
 _EXPORTS = {"evaluate_pass": "evaluate", "evaluate_possession": "evaluate", "plot_pass": "evaluate",
             "animate_pass": "animate", "animation_plan": "animate",
+            "review_pass": "review", "sample_review_cases": "review",
             "BASE_COLUMNS": "evaluate", "PASS_COLUMNS": "evaluate", "OPTION_COLUMNS": "evaluate",
             "DIMENSIONS": "dimensions", "Dimension": "dimensions",
             "register_dimension": "dimensions", "dimension_table": "dimensions",
