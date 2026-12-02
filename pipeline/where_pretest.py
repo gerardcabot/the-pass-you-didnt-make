@@ -361,12 +361,18 @@ def gate_flags(rows: list[tuple], k2: pd.DataFrame | None) -> dict[str, bool | N
             return None
         return bool(s["pass"].astype(bool).all())
     ks = tuple(RHO)
-    k2b = None
-    if k2 is not None:
-        s = k2[k2["criterion"] == "K2b_slope_observed_trajectory"]
-        k2b = bool(s["pass"].iloc[0]) if len(s) else None
-    return {"K1'": flag("K1'_real_minus_placebo", ks), "K2a'": flag("K2a'"), "K2b": k2b, "K3": flag("K3_edge_on", ks),
-            "K5": flag("K5_D_feasible_on"), "N1": flag("N1")}
+    return {"K1'": flag("K1'_real_minus_placebo", ks), "K2a'": flag("K2a'"), "K2b": flag("K2b"),
+            "K3": flag("K3_edge_on", ks), "K5": flag("K5_D_feasible_on"), "N1": flag("N1")}
+
+
+def k2b_rows(d: pd.DataFrame, seed: int) -> list[tuple]:
+    """K2b on the C7 layer that scores the aims: calibration slope of the chosen option's C7 P built from its
+    observed-trajectory q integral (fold record, layer and Platt as v1.0); pass iff the match-cluster 95 % CI
+    overlaps [0.9, 1.1]."""
+    d = d.dropna(subset=["p_c7_obs", "succ"]).reset_index(drop=True)
+    y, p = d["succ"].to_numpy(float), d["p_c7_obs"].to_numpy(float)
+    r = W.cluster_bootstrap(lambda i: W.logistic_slope(p[i], y[i]), d["match_id"].astype(str).to_numpy(), 2000, seed)
+    return [("K2b", "", *r, len(d), bool(r[1] <= 1.1 and r[2] >= 0.9))]
 
 
 def stage_summary(a: argparse.Namespace) -> None:
@@ -403,12 +409,13 @@ def stage_summary(a: argparse.Namespace) -> None:
     rows.append(("N1", "", np.nan, np.nan, np.nan, int(ok.sum()), bool(r_same[0] >= 0.95 and rel < 0.02)))
     k2a_files = sorted((a.out / "k2a").glob("*.parquet"))
     if k2a_files:
-        rows += k2a_prime_rows(pd.concat([pd.read_parquet(p) for p in k2a_files], ignore_index=True), seed)
+        k2a = pd.concat([pd.read_parquet(p) for p in k2a_files], ignore_index=True)
+        rows += k2a_prime_rows(k2a, seed) + k2b_rows(k2a, seed)
     k2 = pd.read_parquet(a.out / "where_k2.parquet") if (a.out / "where_k2.parquet").exists() else None
     if k2 is not None:
         for _, r in k2.iterrows():
-            rows.append((f"{r['criterion']}_node_layer", "", r["estimate"], r["lo95"], r["hi95"], int(r["n"]),
-                         bool(r["pass"]) if r["criterion"].startswith("K2b") else None))
+            rows.append((f"{r['criterion']}_node_layer_reported", "", r["estimate"], r["lo95"], r["hi95"], int(r["n"]),
+                         None))
     rows += [(*r, None) for r in k4_summary(d, kern)]
     out = pd.DataFrame(rows, columns=["criterion", "kernel", "estimate", "lo95", "hi95", "n", "pass"])
     flags = gate_flags(rows, k2)

@@ -563,4 +563,27 @@ def observed_destination_aims(M: Match, limit: int, seed: int) -> pd.DataFrame:
     c7 = v1[v1["chosen"].astype(bool)][KEYS + ["p_success"]].rename(columns={"p_success": "p_c7"})
     out = e[KEYS + ["player_id", "succ", "Dx", "Dy"]].join(pd.DataFrame(info))
     out["p_aim"] = sc["p_success"].to_numpy(float)
-    return out.merge(c7, on=KEYS, how="left")
+    ch = option_rows(M, e)
+    ch = ch[ch["is_receiver"].astype(bool) & ch["traj_obs"].isin(TRAJS)].reset_index(drop=True)
+    obs = s_eid(ch[KEYS]).assign(p_c7_obs=c7_observed_trajectory(M, ch))
+    return out.merge(c7, on=KEYS, how="left").merge(obs, on=KEYS, how="left")
+
+
+def c7_observed_trajectory(M: Match, frame: pd.DataFrame) -> np.ndarray:
+    """K2b: calibrated C7 P (fold record: v6 layer and Platt of v1.0, no turn delay as in the inherited K2b) with the
+    q-integrated raw P of the observed trajectory class in place of the pi mixture."""
+    import where_aim as W
+    v4, v6 = M.modules["v4"], M.modules["qc"].v6
+    base = v6._predict5
+
+    def observed(fr: pd.DataFrame, *a: object, **k: object) -> pd.DataFrame:
+        res = base(fr, *a, **k)
+        res["p_raw"] = W.observed_trajectory_raw(res["p_ground_raw"].to_numpy(), res["p_lofted_raw"].to_numpy(),
+                                                 fr["traj_obs"].to_numpy())
+        return res
+    v6._predict5 = observed
+    try:
+        pr = v4.predict_cal(frame.reset_index(drop=True), v4.dest_of_fit(M.r_fold, M.ctx), M.r_fold, M.ctx)
+    finally:
+        v6._predict5 = base
+    return pr["p_cal"].to_numpy(float)

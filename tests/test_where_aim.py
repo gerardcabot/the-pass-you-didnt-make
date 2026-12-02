@@ -192,6 +192,9 @@ out, nodes = WO.pass_aims(M, row, D, 50.0, 3.0, {0.95: 1.5})
 assert out["accept_max_abs_dev"] < 1e-9 and out["off_status"] == "ok" and len(nodes)
 sD = WO.screen(M, rows, np.array([D[0]]), np.array([D[1]]))
 assert out["D_praw"] == float(sD["p"][0]) and out["D_late"] == float(sD["late"][0])
+k2 = WO.observed_destination_aims(M, 12, 0)
+assert len(k2) and k2["p_c7_obs"].between(0, 1).all() and k2["p_c7"].between(0, 1).all()
+assert (k2["p_c7_obs"] - k2["p_c7"]).abs().max() > 1e-6
 print("ok")
 """
 
@@ -265,6 +268,29 @@ def test_k2a_prime_needs_slope_and_calibration_in_the_large():
     bad = good.assign(p_aim=np.clip(p + 0.15, 0, 0.99))
     r = {x[0]: x for x in WP.k2a_prime_rows(bad, 0)}
     assert not r["K2a'_citl_mean_succ_minus_p"][6] and not r["K2a'"][6]
+
+
+def test_observed_trajectory_component_picks_the_observed_class():
+    pg, pl = np.array([0.2, 0.3, 0.4]), np.array([0.7, 0.8, 0.9])
+    assert W.observed_trajectory_raw(pg, pl, np.array(["ground", "lofted", "ground"])).tolist() == [0.2, 0.8, 0.4]
+
+
+def test_k2b_is_computed_on_the_c7_layer_and_gates_from_it_not_from_the_node_layer():
+    import where_pretest as WP
+    rng = np.random.default_rng(5)
+    n = 6000
+    p = rng.uniform(0.05, 0.95, n)
+    y = (rng.uniform(size=n) < p).astype(float)
+    d = pd.DataFrame(dict(match_id=np.repeat(np.arange(12), n // 12), succ=y, p_c7_obs=p))
+    r = {x[0]: x for x in WP.k2b_rows(d, 0)}
+    assert r["K2b"][6]
+    z = np.log(p / (1 - p))
+    over = d.assign(p_c7_obs=1 / (1 + np.exp(-2 * z)))
+    assert not {x[0]: x for x in WP.k2b_rows(over, 0)}["K2b"][6]
+    node_pass = pd.DataFrame(dict(criterion=["K2b_slope_observed_trajectory"], pass_=[True])).rename(columns={"pass_": "pass"})
+    rows = WP.k2b_rows(over, 0)
+    assert WP.gate_flags(rows, node_pass)["K2b"] is False
+    assert WP.gate_flags([], node_pass)["K2b"] is None
 
 
 def test_where_verdict_requires_every_gating_criterion():

@@ -77,6 +77,11 @@ def mix_p(pi: np.ndarray, p_ground: np.ndarray, p_lofted: np.ndarray) -> np.ndar
     return (1 - np.asarray(pi)) * np.asarray(p_ground) + np.asarray(pi) * np.asarray(p_lofted)
 
 
+def observed_trajectory_raw(p_ground: np.ndarray, p_lofted: np.ndarray, traj_obs: np.ndarray) -> np.ndarray:
+    """q-integrated raw P of the observed trajectory class (K2b: the observed-trajectory integral)."""
+    return np.where(np.asarray(traj_obs) == "lofted", np.asarray(p_lofted, float), np.asarray(p_ground, float))
+
+
 def feasible(X: np.ndarray, Y: np.ndarray, p: np.ndarray, late: np.ndarray, bx: float, by: float, L: float, Wd: float,
              rmax: float, eps: float, q_late: float | None) -> np.ndarray:
     """Aim feasibility F at points (X, Y) given the best-placed receiver's p and lateness there: in the pitch, within
