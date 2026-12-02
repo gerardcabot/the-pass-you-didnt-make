@@ -95,6 +95,45 @@ def pass_list(WO: object, M: object, limit: int, seed: int) -> pd.DataFrame:
     return e
 
 
+def placebo_fields(bx: float, by: float, attack_sign: float) -> dict[str, float]:
+    """K1' matching coordinates of a pass state. Ball coordinates are already in the attacking frame (step1c multiplies
+    tracking by attack_sign), so they are used as they are; attack_sign is only recorded."""
+    return dict(x_att=float(bx), abs_y=abs(float(by)), attack_sign=float(attack_sign))
+
+
+def run_problems(aims: pd.DataFrame, k2a: pd.DataFrame | None) -> list[str]:
+    """Why the per-pass files are not one complete pretest run (empty = complete): exactly the pretest matches, every
+    pass of each match's list, no --limit files, R_max constant, q_late constant within a match; same for K2a'."""
+    want = sorted(int(m) for m in P.WHERE_PRETEST_MATCHES.value)
+    out = []
+    need = ["match_id", "event_id", "limit", "n_pass_list", "q_late", "rmax"]
+    if any(c not in aims for c in need):
+        return [f"aims files lack {[c for c in need if c not in aims]} (written before the run record)"]
+    if sorted(aims["match_id"].astype(int).unique()) != want:
+        out.append(f"aims matches {sorted(aims['match_id'].astype(int).unique())} != pretest {want}")
+    if (aims["limit"].fillna(-1) != 0).any():
+        out.append("aims holds --limit smoke files")
+    cnt = aims.groupby("match_id").agg(n=("event_id", "nunique"), want=("n_pass_list", "max"), k=("n_pass_list", "nunique"))
+    if ((cnt["n"] != cnt["want"]) | (cnt["k"] != 1)).any():
+        out.append(f"aims incomplete: {cnt[cnt['n'] != cnt['want']].to_dict('index')}")
+    if aims["rmax"].nunique() != 1:
+        out.append("R_max differs across files")
+    if (aims.groupby("match_id")["q_late"].nunique() != 1).any():
+        out.append("q_late differs within a match")
+    if k2a is None:
+        return out + ["no k2a files"]
+    if any(c not in k2a for c in ("match_id", "event_id", "limit", "n_pass_list")):
+        return out + ["k2a files lack the run record"]
+    if sorted(k2a["match_id"].astype(int).unique()) != want:
+        out.append("k2a matches differ from the pretest matches")
+    if (k2a["limit"].fillna(-1) != 0).any():
+        out.append("k2a holds --limit smoke files")
+    c2 = k2a.groupby("match_id").agg(n=("event_id", "nunique"), want=("n_pass_list", "max"))
+    if (c2["n"] != c2["want"]).any():
+        out.append("k2a incomplete")
+    return out
+
+
 def stage_aims(a: argparse.Namespace) -> None:
     WO, M = load(a)
     rmax, q_late, q_sens = thresholds(a.out, M.match_id)
@@ -104,6 +143,7 @@ def stage_aims(a: argparse.Namespace) -> None:
     passer = WO.s_eid(pd.read_parquet(WO.CC / "step1c_passes.parquet", columns=KEY + ["player_id", "team_id", "attack_sign"]))
     passer = passer.rename(columns={"player_id": "passer_id"}).drop_duplicates(KEY)
     smp = pass_list(WO, M, a.limit, P.WHERE_SEED.value)
+    n_full = len(pass_list(WO, M, 0, P.WHERE_SEED.value))
     done = 0
     for i in range(len(smp)):
         row = smp.iloc[[i]]
@@ -116,8 +156,8 @@ def stage_aims(a: argparse.Namespace) -> None:
                                   rmax, q_late, q_sens)
         out["cpu_s"] = time.process_time() - t
         ps = passer.merge(row[KEY], on=KEY).iloc[0]
-        out.update(passer_id=ps["passer_id"], team_id=ps["team_id"],
-                   x_att=float(row["bx"].iloc[0]) * float(ps["attack_sign"]), abs_y=abs(float(row["by"].iloc[0])))
+        out.update(passer_id=ps["passer_id"], team_id=ps["team_id"], limit=int(a.limit), n_pass_list=n_full,
+                   **placebo_fields(float(row["bx"].iloc[0]), float(row["by"].iloc[0]), float(ps["attack_sign"])))
         W.atomic_write_parquet(nodes.assign(match_id=M.match_id, event_id=out["event_id"]),
                                W.batch_path(nfold, M.match_id, out["event_id"], None, 0))
         W.atomic_write_parquet(pd.DataFrame([out]), path)
@@ -128,6 +168,7 @@ def stage_k2a(a: argparse.Namespace) -> None:
     WO, M = load(a)
     t = time.time()
     d = WO.observed_destination_aims(M, a.limit, P.WHERE_SEED.value)
+    d["limit"], d["n_pass_list"] = int(a.limit), len(WO.observed_destinations(M))
     (a.out / "k2a").mkdir(parents=True, exist_ok=True)
     W.atomic_write_parquet(d, a.out / "k2a" / f"m{M.match_id}.parquet")
     log(f"match {M.match_id}: {len(d)} executed passes scored at their observed destination in {time.time() - t:.0f} s")
@@ -408,9 +449,11 @@ def stage_summary(a: argparse.Namespace) -> None:
     rows.append(("N1_mean_abs_dEV_over_SD", kern, rel, np.nan, np.nan, int(ok.sum()), None))
     rows.append(("N1", "", np.nan, np.nan, np.nan, int(ok.sum()), bool(r_same[0] >= 0.95 and rel < 0.02)))
     k2a_files = sorted((a.out / "k2a").glob("*.parquet"))
-    if k2a_files:
-        k2a = pd.concat([pd.read_parquet(p) for p in k2a_files], ignore_index=True)
-        rows += k2a_prime_rows(k2a, seed) + k2b_rows(k2a, seed)
+    k2a = pd.concat([pd.read_parquet(p) for p in k2a_files], ignore_index=True) if k2a_files else None
+    if k2a is not None and {"p_aim", "succ"} <= set(k2a):
+        rows += k2a_prime_rows(k2a, seed)
+    if k2a is not None and {"p_c7_obs", "succ"} <= set(k2a):
+        rows += k2b_rows(k2a, seed)
     k2 = pd.read_parquet(a.out / "where_k2.parquet") if (a.out / "where_k2.parquet").exists() else None
     if k2 is not None:
         for _, r in k2.iterrows():
@@ -419,7 +462,10 @@ def stage_summary(a: argparse.Namespace) -> None:
     rows += [(*r, None) for r in k4_summary(d, kern)]
     out = pd.DataFrame(rows, columns=["criterion", "kernel", "estimate", "lo95", "hi95", "n", "pass"])
     flags = gate_flags(rows, k2)
-    verdict = pd.DataFrame([(c, flags[c]) for c in GATING] + [("WHERE", where_verdict(flags))], columns=["criterion", "pass"])
+    problems = run_problems(d_all, k2a)
+    final = where_verdict(flags) if not problems else "INCOMPLETE"
+    verdict = pd.DataFrame([(c, flags[c]) for c in GATING] + [("run_complete", "; ".join(problems) or True),
+                                                              ("WHERE", final)], columns=["criterion", "pass"])
     W.atomic_write_parquet(out, a.out / "where_summary.parquet")
     W.atomic_write_parquet(verdict.astype({"pass": str}), a.out / "where_verdict.parquet")
     print(out.to_string(index=False))

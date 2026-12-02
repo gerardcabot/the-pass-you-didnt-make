@@ -227,6 +227,43 @@ def test_placebo_pairs_respect_match_team_tolerance_and_distinct_players():
     assert WP.placebo_pairs(big, 5.0, 0).tolist() == WP.placebo_pairs(big, 5.0, 0).tolist()
 
 
+def test_placebo_coordinates_are_already_attack_normalised():
+    import where_pretest as WP
+    a, b = WP.placebo_fields(30.0, 4.0, 1.0), WP.placebo_fields(-30.0, 4.0, -1.0)
+    d = pd.DataFrame([dict(match_id=1, team_id=7, passer_id=1, player_id=2, **a),
+                      dict(match_id=1, team_id=7, passer_id=3, player_id=4, **b)])
+    assert WP.placebo_pairs(d, 5.0, 0).tolist() == [-1, -1]
+    c = WP.placebo_fields(28.0, -3.0, -1.0)
+    d = pd.DataFrame([dict(match_id=1, team_id=7, passer_id=1, player_id=2, **a),
+                      dict(match_id=1, team_id=7, passer_id=3, player_id=4, **c)])
+    assert WP.placebo_pairs(d, 5.0, 0).tolist() == [1, 0]
+
+
+def complete_run() -> tuple[pd.DataFrame, pd.DataFrame]:
+    from analytics_cup import params as P
+    ms = list(P.WHERE_PRETEST_MATCHES.value)
+    aims = pd.DataFrame([dict(match_id=m, event_id=f"8_{i}", limit=0, n_pass_list=2, q_late=1.0 + k, rmax=50.0)
+                         for k, m in enumerate(ms) for i in range(2)])
+    k2a = pd.DataFrame([dict(match_id=m, event_id=f"8_{i}", limit=0, n_pass_list=3) for m in ms for i in range(3)])
+    return aims, k2a
+
+
+def test_summary_refuses_partial_or_smoke_runs():
+    import where_pretest as WP
+    aims, k2a = complete_run()
+    assert WP.run_problems(aims, k2a) == []
+    assert WP.run_problems(aims.iloc[:-1], k2a)
+    assert WP.run_problems(aims[aims["match_id"] != aims["match_id"].iloc[0]], k2a)
+    assert WP.run_problems(aims.assign(limit=np.where(np.arange(len(aims)) == 0, 3, 0)), k2a)
+    assert WP.run_problems(aims.assign(rmax=np.r_[49.0, np.full(len(aims) - 1, 50.0)]), k2a)
+    q = aims["q_late"].to_numpy().copy()
+    q[0] += 0.1
+    assert WP.run_problems(aims.assign(q_late=q), k2a)
+    assert WP.run_problems(aims, k2a.iloc[:-1])
+    assert WP.run_problems(aims, None)
+    assert WP.run_problems(aims.drop(columns=["limit"]), k2a)
+
+
 def test_k1_prime_difference_is_real_minus_placebo_and_skips_unmatched():
     import where_pretest as WP
     d = placebo_frame().assign(on_mid_where_term=[0.5, 0.2, 0.9, 0.1, 0.3, 0.4], on_mid_ev_aim=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
