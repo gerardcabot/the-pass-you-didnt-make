@@ -86,3 +86,28 @@ def test_batch_files_are_keyed_by_match_and_event_and_written_atomically(tmp_pat
     W.atomic_write_parquet(pd.DataFrame(dict(match_id=[222], event_id=["8_595"], v=[2.0])), p2)
     assert p1.exists() and p2.exists() and not list(tmp_path.glob("*.tmp"))
     assert pd.read_parquet(p1)["v"].iloc[0] == 1.0 and pd.read_parquet(p2)["v"].iloc[0] == 2.0
+
+
+def test_logistic_slope_recovers_calibrated_and_overconfident_p():
+    rng = np.random.default_rng(1)
+    p = rng.uniform(0.05, 0.95, 20000)
+    y = (rng.uniform(size=p.size) < p).astype(float)
+    assert abs(W.logistic_slope(p, y) - 1.0) < 0.06
+    z = np.log(p / (1 - p))
+    over = 1 / (1 + np.exp(-2 * z))
+    assert W.logistic_slope(over, y) < 0.6
+
+
+def test_cluster_bootstrap_resamples_whole_clusters():
+    x = np.r_[np.zeros(50), np.ones(50)]
+    cl = np.r_[np.zeros(50), np.ones(50)]
+    est, lo, hi = W.cluster_bootstrap(lambda i: float(x[i].mean()), cl, 500, 0)
+    assert est == 0.5 and lo == 0.0 and hi == 1.0
+
+
+def test_split_half_reliability_high_for_stable_passers_nan_when_few():
+    rng = np.random.default_rng(2)
+    pas = np.repeat(np.arange(40), 12)
+    v = np.repeat(rng.normal(size=40), 12) + 0.1 * rng.normal(size=480)
+    assert W.split_half_reliability(pas, v, 0, 6, 30) > 0.9
+    assert np.isnan(W.split_half_reliability(pas[:120], v[:120], 0, 6, 30))

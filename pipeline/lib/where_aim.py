@@ -166,3 +166,47 @@ def evaluate_aims(lat: Lattice, ev: np.ndarray, p: np.ndarray, p_rec: np.ndarray
                     f"{name}_aim_late": float(lateness.ravel()[j]), f"{name}_aim_pexec": float(ex["P"][jj]),
                     f"{name}_aim_idx": j})
     return out
+
+
+def log_loss(y: np.ndarray, p: np.ndarray) -> np.ndarray:
+    p = np.clip(np.asarray(p, float), 1e-6, 1 - 1e-6)
+    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+def logistic_slope(p: np.ndarray, y: np.ndarray) -> float:
+    from scipy.optimize import minimize
+    z = np.log(np.clip(p, 1e-6, 1 - 1e-6) / (1 - np.clip(p, 1e-6, 1 - 1e-6)))
+
+    def nll(ab: np.ndarray) -> tuple[float, np.ndarray]:
+        q = 1 / (1 + np.exp(-(ab[0] + ab[1] * z)))
+        return float(log_loss(y, q).sum()), np.array([(q - y).sum(), ((q - y) * z).sum()])
+    return float(minimize(nll, np.array([0.0, 1.0]), jac=True, method="L-BFGS-B").x[1])
+
+
+def cluster_bootstrap(stat: Callable[[np.ndarray], float], clusters: np.ndarray, b: int, seed: int) -> tuple[float, float, float]:
+    rng = np.random.default_rng(seed)
+    c = np.asarray(clusters)
+    u = np.unique(c)
+    members = [np.flatnonzero(c == k) for k in u]
+    est = np.empty(b)
+    for i in range(b):
+        pick = rng.integers(0, len(u), len(u))
+        est[i] = stat(np.concatenate([members[k] for k in pick]))
+    return float(stat(np.arange(len(c)))), float(np.nanquantile(est, 0.025)), float(np.nanquantile(est, 0.975))
+
+
+def split_half_reliability(passers: np.ndarray, values: np.ndarray, seed: int, min_n: int, min_passers: int) -> float:
+    rng = np.random.default_rng(seed)
+    a, b = [], []
+    for p in np.unique(passers):
+        v = np.asarray(values)[passers == p]
+        if len(v) < min_n:
+            continue
+        perm = rng.permutation(len(v))
+        h = len(v) // 2
+        a.append(v[perm[:h]].mean())
+        b.append(v[perm[h:2 * h]].mean())
+    if len(a) < min_passers:
+        return float("nan")
+    r = float(np.corrcoef(a, b)[0, 1])
+    return 2 * r / (1 + r)

@@ -169,7 +169,7 @@ def setup() -> dict:
     opt = pd.read_parquet(Path(s8.CC) / "step5v9_option_outputs.parquet", columns=KEY + ["player_id", "f", "EV_ev", "is_option"])
     fo = pd.read_parquet(Path(s8.CC) / "step5v9_final_option_values.parquet", columns=KEY + ["player_id", "V_feas"])
     opt = opt.merge(fo, on=KEY + ["player_id"], how="left")
-    return dict(fits=fits, ex=ex, ctx=ctx, folds=folds, rc=rc, rmax=rmax, q_main=q_main, q_sens=q_sens, v1=opt,
+    return dict(fits=fits, o=o, ex=ex, ctx=ctx, folds=folds, rc=rc, rmax=rmax, q_main=q_main, q_sens=q_sens, v1=opt,
                 lat_quantiles={q: float(np.nanquantile(lat[ok], q)) for q in (0.5, 0.9, 0.95, 0.99, 0.995)})
 
 
@@ -238,9 +238,9 @@ def teammate_ev_v1(S: dict, mid: int, eid: str) -> tuple[float, float]:
     return float(d["EV_ev"].max()), float(d["EV_ev"].mean())
 
 
-def teammate_ev_node(op_all: pd.DataFrame, S: dict, VS: VII, th_layer: np.ndarray | None, r: dict, frame: int | None) -> float:
+def option_footing(op_all: pd.DataFrame, S: dict, VS: VII, th_layer: np.ndarray | None, r: dict, frame: int | None) -> pd.DataFrame:
     v1 = S["v1"]
-    best = -np.inf
+    rows = []
     for j in range(len(op_all)):
         oj = op_all.iloc[[j]].reset_index(drop=True)
         k = v1[(v1["match_id"] == oj["match_id"].iloc[0]) & (v1["event_id"] == oj["event_id"].iloc[0])
@@ -249,12 +249,12 @@ def teammate_ev_node(op_all: pd.DataFrame, S: dict, VS: VII, th_layer: np.ndarra
             continue
         g = quantile_geometry(oj, r, S)
         e = eval_points(oj, np.array([g["cx"]]), np.array([g["cy"]]), r, S, th_layer)
-        L = float(oj["pitch_L"].iloc[0])
-        vs, vl = VS.values(oj, frame, np.array([[g["cx"], g["cy"]]]), e["T"], e["acc"], np.ones(1, bool), L)
+        vs, vl = VS.values(oj, frame, np.array([[g["cx"], g["cy"]]]), e["T"], e["acc"], np.ones(1, bool), float(oj["pitch_L"].iloc[0]))
         fj = float(k["f"].iloc[0])
         vne = float(k["V_feas"].iloc[0]) if np.isfinite(k["V_feas"].iloc[0]) else 0.0
-        best = max(best, fj * float(e["p"][0] * np.nan_to_num(vs[0]) + (1 - e["p"][0]) * vl[0]) + (1 - fj) * vne)
-    return float(best)
+        node = fj * float(e["p"][0] * np.nan_to_num(vs[0]) + (1 - e["p"][0]) * vl[0]) + (1 - fj) * vne
+        rows.append(dict(player_id=oj["player_id"].iloc[0], ev_node=node, ev_v1=float(k["EV_ev"].iloc[0])))
+    return pd.DataFrame(rows)
 
 
 def lattice_pass(row: pd.Series, S: dict, VS: VII, th_by_fold: dict, frame: int | None, eps_scale: float = 1.0) -> dict:
@@ -315,14 +315,20 @@ def lattice_pass(row: pd.Series, S: dict, VS: VII, th_by_fold: dict, frame: int 
     rec = S["v1"][(S["v1"]["match_id"] == mid) & (S["v1"]["event_id"] == eid) & (S["v1"]["player_id"] == op["player_id"].iloc[0])]
     f_rec = float(rec["f"].iloc[0]) if len(rec) else 1.0
     v_ne = float(rec["V_feas"].iloc[0]) if len(rec) and np.isfinite(rec["V_feas"].iloc[0]) else 0.0
+    oa = S["o"][(S["o"]["match_id"] == mid) & (S["o"]["event_id"] == eid)].copy()
+    oa["traj_obs"], oa["fold"], oa["succ"] = op["traj_obs"].iloc[0], f, 0
+    foot = option_footing(oa.reset_index(drop=True), S, VS, th_layer, r, frame)
+    me = foot[foot["player_id"] == op["player_id"].iloc[0]]
+    delta = float(me["ev_v1"].iloc[0] - me["ev_node"].iloc[0]) if len(me) else 0.0
     ev_node = np.where(inp, Pp * np.nan_to_num(Vs) + (1 - Pp) * Vl, Vl)
-    ev = f_rec * ev_node + (1 - f_rec) * v_ne
+    ev = f_rec * ev_node + (1 - f_rec) * v_ne + delta
     qx, qy = x0 + float(np.nan_to_num(op["vx"].iloc[0])) * par["t_react"], y0 + float(np.nan_to_num(op["vy"].iloc[0])) * par["t_react"]
     late = par["t_react"] + np.hypot(X - qx, Y - qy) / par["v_max"] - Ta
     q_main = S["q_main"][mid]
     ev_best_v1, ev_mean_v1 = teammate_ev_v1(S, mid, eid)
-    ev_best_node = teammate_ev_node(S["ex"][(S["ex"]["match_id"] == mid) & (S["ex"]["event_id"] == eid)].reset_index(drop=True), S, VS, th_layer, r, frame)
-    out.update(ev_best_node=ev_best_node, status="ok", h=h, capped=capped, n_nodes=int(X.size), f_rec=f_rec, ev_best_v1=ev_best_v1,
+    out.update(foot_max_abs_dev=float((foot['ev_node'] - foot['ev_v1']).abs().max()) if len(foot) else np.nan,
+               foot_mean_abs_dev=float((foot['ev_node'] - foot['ev_v1']).abs().mean()) if len(foot) else np.nan,
+               foot_delta=delta, status="ok", h=h, capped=capped, n_nodes=int(X.size), f_rec=f_rec, ev_best_v1=ev_best_v1,
                ev_mean_v1=ev_mean_v1, q_late=q_main, n_in_pitch=int(inp.sum()))
     variants = {"on": (eps, q_main), "off": (eps, None), "half": (eps * 0.5, q_main)}
     for q_s, qm in S["q_sens"].items():
@@ -335,7 +341,6 @@ def lattice_pass(row: pd.Series, S: dict, VS: VII, th_by_fold: dict, frame: int 
         for kn in (kern if vname in ("on", "off", "half") else ("mid",)):
             if f"{kn}_ev_aim" in res:
                 out[f"{vname}_{kn}_where_term"] = W.where_term(res[f"{kn}_ev_aim"], ev_best_v1)
-                out[f"{vname}_{kn}_where_term_node"] = W.where_term(res[f"{kn}_ev_aim"], ev_best_node)
     Dx, Dy = float(row["x_rec_event"]), float(row["y_rec_event"])
     e = eval_points(op, np.array([Dx]), np.array([Dy]), r, S, th_layer)
     TD = t0 + np.hypot(Dx - bx, Dy - by) / vb
@@ -401,7 +406,10 @@ def stage_layer(a: argparse.Namespace) -> None:
     for f in S["folds"]:
         r = S["fits"][("C", "cv5", f)]
         th = np.asarray(r["theta"], float)
-        e = ex[ex["fold"] == f].reset_index(drop=True).copy()
+        e = ex[ex["fold"] == f].copy()
+        if a.limit:
+            e = e[e.set_index(KEY).index.isin(e.drop_duplicates(KEY).head(a.limit).set_index(KEY).index)]
+        e = e.reset_index(drop=True)
         e["succ"] = e["succ"].fillna(0)
         ft = make_ft(e, v4.dest_of_fit(r, S["ctx"])(e), r, S)
         ch = np.asarray(ft.chunks(dict(r["par"])), float)
@@ -445,8 +453,12 @@ def stage_layer(a: argparse.Namespace) -> None:
         res.loc[foldp == f, "p_node_obs"] = obj(rr.x, np.ones(n))[2][foldp == f]
         ths[int(f)] = dict(th_obs=rr.x.tolist())
         log(f"layer refit fold {f}: nll {rr.fun:.5f} converged {rr.success}")
+    c7 = pd.read_parquet(Path(s8.CC) / "step3v7_option_psuccess.parquet", columns=KEY + ["player_id", "is_receiver", "p"])
+    c7 = c7[c7["is_receiver"].astype(bool)].rename(columns={"p": "p_c7"}).drop(columns=["is_receiver"]).drop_duplicates(KEY + ["player_id"])
+    res = res.merge(c7, on=KEY + ["player_id"], how="left")
     WOUT.mkdir(parents=True, exist_ok=True)
     W.atomic_write_parquet(res, WOUT / "where_layer_passes.parquet")
+    k2_summary(res)
     tmp = WOUT / "where_layer.json.tmp"
     tmp.write_text(json.dumps(ths))
     tmp.replace(WOUT / "where_layer.json")
@@ -460,6 +472,36 @@ def cluster_boot(x: np.ndarray, clusters: np.ndarray, b: int, seed: int) -> tupl
     idx = rng.integers(0, len(u), (b, len(u)))
     est = sums[idx].sum(1) / cnt[idx].sum(1)
     return float(x.mean()), float(np.quantile(est, 0.025)), float(np.quantile(est, 0.975))
+
+
+def k2_summary(res: pd.DataFrame) -> pd.DataFrame:
+    d = res.dropna(subset=["p_node_obs", "p_c7"]).reset_index(drop=True)
+    y = d["succ"].to_numpy(float)
+    cl = d["match_id"].astype(str).to_numpy()
+    dll = W.log_loss(y, d["p_node_obs"].to_numpy()) - W.log_loss(y, d["p_c7"].to_numpy())
+    b = 2000
+    r1 = W.cluster_bootstrap(lambda i: float(dll[i].mean()), cl, b, P.WHERE_SEED.value)
+    pn = d["p_node_obs"].to_numpy()
+    r2 = W.cluster_bootstrap(lambda i: W.logistic_slope(pn[i], y[i]), cl, b, P.WHERE_SEED.value)
+    out = pd.DataFrame([("K2a_dLL_node_minus_C7", *r1, bool(r1[1] <= 0), len(d)),
+                        ("K2b_slope_observed_trajectory", *r2, bool(r2[1] <= 1.1 and r2[2] >= 0.9), len(d))],
+                       columns=["criterion", "estimate", "lo95", "hi95", "pass", "n"])
+    WOUT.mkdir(parents=True, exist_ok=True)
+    W.atomic_write_parquet(out, WOUT / "where_k2.parquet")
+    print(out.to_string(index=False))
+    return out
+
+
+def k4_summary(d: pd.DataFrame, passer: pd.DataFrame) -> list[tuple]:
+    m = d.merge(passer, on=KEY, how="left").dropna(subset=["passer_id", "on_mid_where_term"])
+    counts = m["passer_id"].value_counts()
+    keep = counts[counts >= 6].index
+    m = m[m["passer_id"].isin(keep)]
+    if m["passer_id"].nunique() < 30:
+        return [("K4_split_half_reliability_where_term", "", np.nan, np.nan, np.nan, int(m["passer_id"].nunique()))]
+    pid, val = m["passer_id"].to_numpy(), m["on_mid_where_term"].to_numpy()
+    r = W.cluster_bootstrap(lambda i: W.split_half_reliability(pid[i], val[i], P.WHERE_SEED.value, 6, 2), pid, 2000, P.WHERE_SEED.value)
+    return [("K4_split_half_reliability_where_term", "", *r, int(m["passer_id"].nunique()))]
 
 
 def stage_summary(a: argparse.Namespace) -> None:
@@ -476,7 +518,7 @@ def stage_summary(a: argparse.Namespace) -> None:
                 rows.append((nm, kn, *cluster_boot(x, d["cluster"].to_numpy(), 2000, P.WHERE_SEED.value), len(x)))
         x = ((d[f"off_{kn}_aim_late"] > ql).astype(float) - (1 - P.WHERE_Q_LATE.value)).to_numpy()
         rows.append(("K3b_late_share_minus_expected", kn, *cluster_boot(x, d["cluster"].to_numpy(), 2000, P.WHERE_SEED.value), len(x)))
-        for nm, col in (("where_term_vs_v1_best", "where_term"), ("where_term_same_footing", "where_term_node")):
+        for nm, col in (("where_term", "where_term"),):
             x = d[f"on_{kn}_{col}"].to_numpy()
             rows.append((nm, kn, *cluster_boot(x, d["cluster"].to_numpy(), 2000, P.WHERE_SEED.value), len(x)))
     rows.append(("K5_D_feasible_on", "", *cluster_boot(d["D_feas_on"].astype(float).to_numpy(), d["cluster"].to_numpy(), 2000, P.WHERE_SEED.value), len(d)))
@@ -484,6 +526,8 @@ def stage_summary(a: argparse.Namespace) -> None:
     same = (d["on_mid_aim_idx"] == d["half_mid_aim_idx"]).astype(float).to_numpy()
     rows.append(("N1_argmax_same_half_eps", "mid", *cluster_boot(same, d["cluster"].to_numpy(), 2000, P.WHERE_SEED.value), len(d)))
     rows.append(("N1_mean_abs_dEV_over_SD", "mid", float(np.mean(np.abs(d["on_mid_ev_aim"] - d["half_mid_ev_aim"])) / d["on_mid_ev_aim"].std()), np.nan, np.nan, len(d)))
+    po = pd.read_parquet(Path(s8.CC) / "step5v9_pass_outputs.parquet", columns=KEY + ["passer_id"])
+    rows += k4_summary(d, po)
     out = pd.DataFrame(rows, columns=["criterion", "kernel", "estimate", "lo95", "hi95", "n"])
     W.atomic_write_parquet(out, WOUT / "where_summary.parquet")
     print(out.to_string(index=False))
