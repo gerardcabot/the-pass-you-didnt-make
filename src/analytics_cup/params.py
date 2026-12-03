@@ -2103,6 +2103,25 @@ WHEN_POSE_MATCH = Param(1925299, "REGLA", "pretest match with pose ground truth 
 WHEN_Q_NODES_ENV = Param("AC_WHEN_Q_NODES", "NUMERIC", "environment variable that overrides STEP3_V9_Q_NODES in a process "
                                                       "(NW only)")
 
+# ===================================================================================== WHEN pretest v2 (GATE_v2, 2026-12-03)
+# Pre-registered in football/when_where_2026-12-02/when_v2/GATE_v2.md; reasons in when_v2/diagnosis.md.
+WHEN_NULL_LOO_RESIDUALS = Param(True, "REGLA", "noise null (W1) built from leave-one-frame-out residuals of EV_best(t): "
+                                               "at the learned bandwidth (0.5-0.75 frames on the v1 pretest) the in-sample "
+                                               "smooth nearly interpolates the path, so in-sample residuals were ~5x too "
+                                               "small and the v1 null mean was 1e-5 against R_T 1.6e-3; sensitivity False "
+                                               "(v1 null) reported")
+WHEN_W4A_SIMS = Param(1000, "NUMERIC", "W4a v2: outcome draws from the pooled recalibrated P that give the null "
+                                       "distribution of the hold-stratum likelihood-ratio statistic")
+WHEN_W5_BLOCK_FRAMES = Param(3000, "REGLA", "W5 v2: cluster = (period, 5-min block of the release frame, 10 fps) for the "
+                                            "bootstrap inside the one pose match; the v1 (match, period) clusters gave 2 "
+                                            "clusters, whose bootstrap interval is the range of the two period means")
+WHEN_W5_BLOCK_SENSITIVITY = Param((1200, 6000), "REGLA", "W5 v2: 2-min and 10-min blocks, reported")
+WHEN_V2_SEED = Param(20261203, "REGLA", "seed of the v2 match draw (GATE_v2 section 2)")
+WHEN_V2_PRETEST_MATCHES = Param((1996435, 1899585, 2006229, 2010085), "REGLA",
+                                "v2 pretest matches drawn with WHEN_V2_SEED from the 15 matches not in the v1 pretest and "
+                                "not 2013725 (GATE_v2 section 2)")
+WHEN_V2_POSE_MATCH = Param(1996435, "REGLA", "v2 pretest match with pose ground truth (W5); the only pose match left")
+
 if os.environ.get(WHEN_Q_NODES_ENV.value):
     STEP3_V9_Q_NODES = replace(STEP3_V9_Q_NODES, value=int(os.environ[WHEN_Q_NODES_ENV.value]),
                                why=STEP3_V9_Q_NODES.why + " [WHEN NW override]")

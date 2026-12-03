@@ -125,12 +125,24 @@ def learn_bandwidth(paths: list[PossessionPath], grid: tuple[float, ...] | None 
     return float(grid[int(np.argmin(sse))])
 
 
-def residual_series(paths: list[PossessionPath], h: float) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """key -> (frames, residuals of EV_best(t) from its smooth) of the possessions with enough frames."""
+def loo_residuals(frames: np.ndarray, ev: np.ndarray, h: float) -> np.ndarray:
+    """EV minus its leave-one-frame-out smooth: the out-of-sample residual of the cross-validation that learns h (NaN
+    where no other frame carries weight)."""
+    return ev - smooth_path(frames, ev, h, leave_out=True)
+
+
+def residual_series(paths: list[PossessionPath], h: float, leave_out: bool | None = None
+                    ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """key -> (frames, residuals of EV_best(t) from its smooth) of the possessions with enough frames. Residuals are
+    leave-one-frame-out (params.WHEN_NULL_LOO_RESIDUALS): at a small bandwidth the in-sample smooth nearly interpolates
+    the path and its residuals understate the frame-scale noise. Frames without a finite residual are dropped."""
+    leave_out = P.WHEN_NULL_LOO_RESIDUALS.value if leave_out is None else leave_out
     out = {}
     for p in paths:
         if p.n >= P.WHEN_MIN_SMOOTH_FRAMES.value:
-            out[p.key] = (p.frames, p.ev - smooth_path(p.frames, p.ev, h))
+            r = loo_residuals(p.frames, p.ev, h) if leave_out else p.ev - smooth_path(p.frames, p.ev, h)
+            ok = np.isfinite(r)
+            out[p.key] = (p.frames[ok], r[ok])
     return out
 
 
@@ -186,25 +198,25 @@ def null_regret(p: PossessionPath, h: float, block: int, pool: list[np.ndarray],
     return float(r.mean()), float(np.quantile(r, 0.95))
 
 
-def lomo_constants(paths: list[PossessionPath]) -> dict[int, dict]:
+def lomo_constants(paths: list[PossessionPath], leave_out: bool | None = None) -> dict[int, dict]:
     """Per match: bandwidth, block length and the residual pool learned on the other matches' possessions."""
     out = {}
     for m in sorted({p.match_id for p in paths}):
         other = [p for p in paths if p.match_id != m]
         h = learn_bandwidth(other)
-        ser = residual_series(other, h)
-        out[m] = dict(h=h, block=learn_block_length(ser), pool=[r for _, r in ser.values()])
+        ser = residual_series(other, h, leave_out)
+        out[m] = dict(h=h, block=learn_block_length(ser), pool=[r for _, r in ser.values() if len(r)])
     return out
 
 
 def null_table(paths: list[PossessionPath], k: int, scales: tuple[float, ...] | None = None,
-               draws: int | None = None, seed: int | None = None) -> pd.DataFrame:
+               draws: int | None = None, seed: int | None = None, leave_out: bool | None = None) -> pd.DataFrame:
     """Per possession R_T^k and, for every residual scale, the null mean and 95th percentile (columns null_x<scale>,
-    null_q95_x<scale>)."""
+    null_q95_x<scale>); leave_out as residual_series."""
     scales = P.WHEN_NULL_SCALES.value if scales is None else scales
     draws = P.WHEN_NULL_DRAWS.value if draws is None else draws
     rng = np.random.default_rng(P.WHEN_BOOT_SEED.value if seed is None else seed)
-    cons = lomo_constants(paths)
+    cons = lomo_constants(paths, leave_out)
     rows = []
     for p in paths:
         c = cons[p.match_id]
@@ -338,6 +350,78 @@ def w4a(p: np.ndarray, y: np.ndarray, hold: np.ndarray, clusters: np.ndarray) ->
                      "contains_0": bool(lo_s <= 0 <= hi_s and lo_g <= 0 <= hi_g)})
     tab = pd.DataFrame(rows)
     return {"table": tab, "pass": bool(tab["contains_0"].all()), "cuts": cuts}
+
+
+def logistic_fit(x: np.ndarray, Y: np.ndarray, iters: int = 30, chunk: int = 100) -> tuple[np.ndarray, np.ndarray]:
+    """(coefficients (S, d), maximised log-likelihood (S,)) of the logistic model y ~ x for every row y of Y (S, n):
+    batched Newton steps with a tiny ridge, in chunks of rows."""
+    betas, lls = [], []
+    ridge = 1e-8 * np.eye(x.shape[1])
+    for s in range(0, Y.shape[0], chunk):
+        y = Y[s:s + chunk]
+        beta = np.zeros((len(y), x.shape[1]))
+        for _ in range(iters):
+            eta = np.clip(beta @ x.T, -30.0, 30.0)
+            mu = 1.0 / (1.0 + np.exp(-eta))
+            v = np.maximum(mu * (1 - mu), 1e-9)
+            H = np.stack([(x * vi[:, None]).T @ x for vi in v]) + ridge
+            beta = beta + np.linalg.solve(H, ((y - mu) @ x)[..., None])[..., 0]
+        eta = beta @ x.T
+        betas.append(beta)
+        lls.append((y * eta - np.logaddexp(0.0, eta)).sum(1))
+    return np.concatenate(betas), np.concatenate(lls)
+
+
+def logistic_loglik(x: np.ndarray, Y: np.ndarray) -> np.ndarray:
+    return logistic_fit(x, Y)[1]
+
+
+def hold_strata(hold: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(cut points, stratum per release) of the params.WHEN_HOLD_STRATA quantile strata of the hold time."""
+    cuts = np.quantile(hold, np.linspace(0, 1, P.WHEN_HOLD_STRATA.value + 1)[1:-1])
+    return cuts, np.searchsorted(cuts, hold, side="right")
+
+
+def w4a_joint(p: np.ndarray, y: np.ndarray, hold: np.ndarray, sims: int | None = None, seed: int | None = None) -> dict:
+    """W4a v2 (GATE_v2): one joint test of hold-dependent calibration instead of 2 x WHEN_HOLD_STRATA separate
+    intervals. LR = 2 (LL(stratum-specific intercept and slope on logit p) - LL(pooled intercept and slope)); its null
+    distribution is simulated with outcomes drawn from the pooled recalibrated P at the same releases (a P whose
+    calibration does not depend on hold time), so the size is the nominal 1 - WHEN_CI_LEVEL by construction. Pass iff
+    the simulated p-value exceeds it. The table reports per stratum n, the fitted calibration slope and intercept, and
+    mean p - mean y."""
+    sims = P.WHEN_W4A_SIMS.value if sims is None else sims
+    rng = np.random.default_rng(P.WHEN_BOOT_SEED.value if seed is None else seed)
+    cuts, stratum = hold_strata(hold)
+    present = [s for s in range(P.WHEN_HOLD_STRATA.value) if (stratum == s).any()]
+    lp = logit(p)
+    x0 = np.column_stack([np.ones(len(p)), lp])
+    dummies = [(stratum == s).astype(float) for s in present[1:]]
+    x1 = np.column_stack([x0] + dummies + [d * lp for d in dummies])
+    b0, ll0 = logistic_fit(x0, y[None, :])
+    _, ll1 = logistic_fit(x1, y[None, :])
+    lr = float(2 * (ll1[0] - ll0[0]))
+    pc = 1.0 / (1.0 + np.exp(-(x0 @ b0[0])))
+    ys = (rng.uniform(size=(sims, len(p))) < pc[None, :]).astype(float)
+    lr_null = 2 * (logistic_fit(x1, ys)[1] - logistic_fit(x0, ys)[1])
+    p_value = float((1 + np.sum(lr_null >= lr)) / (sims + 1))
+    rows = []
+    for s in present:
+        m = stratum == s
+        b, _ = logistic_fit(x0[m], y[m][None, :])
+        rows.append({"stratum": s, "n": int(m.sum()), "slope": float(b[0, 1]), "intercept": float(b[0, 0]),
+                     "gap": float((p - y)[m].mean())})
+    alpha = 1 - P.WHEN_CI_LEVEL.value
+    return {"table": pd.DataFrame(rows), "lr": lr, "p_value": p_value, "pass": bool(p_value > alpha), "cuts": cuts,
+            "pooled_slope": float(b0[0, 1])}
+
+
+def time_block_clusters(period: np.ndarray, frame: np.ndarray, block_frames: int) -> np.ndarray:
+    """Cluster label <period>_<frame // block_frames> (W5 v2: contiguous blocks of play inside one match)."""
+    return np.array([f"{int(a)}_{int(b) // int(block_frames)}" for a, b in zip(period, frame)])
+
+
+def inside(value: float, iv: Interval) -> bool:
+    return bool(np.isfinite(value) and iv.lo <= value <= iv.hi)
 
 
 def support_limits(features: pd.DataFrame, match_id: int) -> tuple[pd.Series, pd.Series]:

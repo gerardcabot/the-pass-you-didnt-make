@@ -210,3 +210,87 @@ def test_nw_compare_pairs_possessions_by_match_and_event_id():
     r = WR.nw_compare(full, swapped, 0)
     assert r["n"] == 2 and r["argmax_identical"] == 0.0
     assert WR.nw_compare(full, full, 0)["argmax_identical"] == 1.0
+
+
+def test_leave_one_out_residuals_keep_the_full_size_of_an_isolated_spike():
+    frames = np.arange(30)
+    ev = np.zeros(30)
+    ev[15] = 1.0
+    loo = WR.loo_residuals(frames, ev, 0.5)
+    in_sample = ev - WR.smooth_path(frames, ev, 0.5)
+    assert abs(loo[15] - 1.0) < 1e-12
+    assert in_sample[15] < 0.85
+
+
+def test_residual_series_uses_leave_one_out_residuals_by_default():
+    rng = np.random.default_rng(13)
+    p = path(rng.normal(0, 1, 25), 5)
+    got = WR.residual_series([p], 0.5)[p.key][1]
+    assert np.allclose(got, WR.loo_residuals(p.frames, p.ev, 0.5))
+    old = WR.residual_series([p], 0.5, leave_out=False)[p.key][1]
+    assert np.abs(got).mean() > 2 * np.abs(old).mean()
+
+
+def test_null_table_with_leave_one_out_residuals_is_larger_than_the_in_sample_null():
+    rng = np.random.default_rng(17)
+    ps = [path(np.cumsum(rng.normal(0, 0.01, 20)) + rng.normal(0, 0.01, 20), 10, key=str(i), match_id=i % 2)
+          for i in range(40)]
+    loo = WR.null_table(ps, 2, scales=(1.0,), draws=50)
+    old = WR.null_table(ps, 2, scales=(1.0,), draws=50, leave_out=False)
+    assert loo["null_x1"].mean() > old["null_x1"].mean()
+    assert (loo["r_t"] == old["r_t"]).all()
+
+
+def test_residual_series_drops_frames_without_neighbours():
+    p = path([0.1, 0.2, 0.3, 0.9], 1, frames=[10, 11, 12, 200])
+    f, r = WR.residual_series([p], 0.5)[p.key]
+    assert f.tolist() == [10, 11, 12] and np.isfinite(r).all()
+
+
+def test_logistic_loglik_matches_a_direct_newton_fit_row_by_row():
+    import statsmodels.api as sm
+    rng = np.random.default_rng(14)
+    x = np.column_stack([np.ones(800), rng.normal(size=800), rng.integers(0, 2, 800)])
+    Y = (rng.uniform(size=(3, 800)) < 1 / (1 + np.exp(-(0.3 + 0.8 * x[:, 1])))).astype(float)
+    got = WR.logistic_loglik(x, Y)
+    want = [sm.GLM(y, x, family=sm.families.Binomial()).fit().llf for y in Y]
+    assert np.allclose(got, want, atol=1e-6)
+
+
+def hold_data(n: int, stratum0_slope: float, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    p = rng.uniform(0.05, 0.95, n)
+    hold = rng.uniform(0, 5, n)
+    true_logit = np.where(hold < 1, stratum0_slope, 1.0) * WR.logit(p)
+    y = (rng.uniform(size=n) < 1 / (1 + np.exp(-true_logit))).astype(float)
+    return p, y, hold
+
+
+def test_w4a_joint_passes_when_calibration_does_not_depend_on_hold_time():
+    p, y, hold = hold_data(3000, 1.0, 15)
+    r = WR.w4a_joint(p, y, hold, sims=200, seed=1)
+    assert r["pass"] and r["p_value"] > 0.05 and len(r["table"]) == P.WHEN_HOLD_STRATA.value
+
+
+def test_w4a_joint_fails_when_one_hold_stratum_is_miscalibrated():
+    p, y, hold = hold_data(3000, 0.3, 16)
+    r = WR.w4a_joint(p, y, hold, sims=200, seed=1)
+    assert not r["pass"] and r["p_value"] < 0.05
+
+
+def test_w4a_joint_has_its_nominal_size_under_a_calibrated_null():
+    passes = [WR.w4a_joint(*hold_data(1500, 1.0, 100 + i), sims=100, seed=i)["pass"] for i in range(40)]
+    assert np.mean(passes) >= 0.85
+
+
+def test_time_block_clusters_split_by_period_and_block_length():
+    period = np.array([1, 1, 1, 2, 2])
+    frame = np.array([0, 2999, 3000, 0, 2999])
+    lab = WR.time_block_clusters(period, frame, 3000)
+    assert lab[0] == lab[1] != lab[2]
+    assert lab[3] == lab[4] != lab[0]
+
+
+def test_inside_is_true_only_within_the_bounds():
+    iv = WR.Interval(1.0, 0.5, 1.5)
+    assert WR.inside(1.2, iv) and WR.inside(0.5, iv) and not WR.inside(1.6, iv) and not WR.inside(np.nan, iv)
