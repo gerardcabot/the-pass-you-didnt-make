@@ -2165,6 +2165,57 @@ WHEN_V2_PRETEST_MATCHES = Param((1996435, 1899585, 2006229, 2010085), "REGLA",
                                 "not 2013725 (GATE_v2 section 2)")
 WHEN_V2_POSE_MATCH = Param(1996435, "REGLA", "v2 pretest match with pose ground truth (W5); the only pose match left")
 
+# ============================================================== WHEN + WHERE v3 (LCB reference, GATE_when_where_v3.md)
+# Design: football/when_where_2026-12-02/where_v2/design_lcb.md (author decisions of 2026-12-03).
+WW3_POOL = Param((1925299, 2007721, 2015213, 1874553, 1996435, 1899585, 2006229, 2010085), "REGLA",
+                 "burned matches (WHEN v1 + WHERE v1 pretest, WHEN v2 pretest): development, the alpha root, the P_v2 map, "
+                 "the support box and R_max; LOMO inside the pool")
+WW3_VALIDATION = Param((2006363, 2007448, 2011166, 2016236, 1886347, 1927964, 1953632, 1959846, 1986691, 1996436, 2017461),
+                       "REGLA", "the 11 matches with no WHEN or WHERE outcome computed (4 WHERE v2 reserved + 7 untouched); "
+                                "read only in phase B, after the GATE is approved")
+WW3_EXCLUDED = Param((2013725,), "REGLA", "Figure 1 / video case, inspected by the author: no evaluation, no pool layer "
+                                          "(still training data inside the v1.0 folds and the bootstrap multisets)")
+WW3_B = Param(50, "NUMERIC", "match-bootstrap refits per fold (author decision 2026-12-03); checked on the exhaustive "
+                             "subset against B = 25 (LCB-argmax identical >= 95 %, mean |dRef| < 2 % SD(R))")
+WW3_SEED = Param(20261203, "REGLA", "seed of the bootstrap multisets (seed + 1000 fold + replicate) and of the subsets")
+WW3_ALPHA_GRID = Param((0.50, 0.45, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05, 0.025, 0.01), "NUMERIC",
+                       "grid on which CITL(alpha) of the selected-and-played options is evaluated; the root is LEARNED "
+                       "(WW3_LCB_ALPHA); a root at the grid edge is flagged")
+WW3_LCB_ALPHA = Param(None, "LEARNED", "quantile level of the bootstrap distribution of EV_b(o) - EV_b(chosen): the root "
+                                       "of CITL(alpha) = 0 over the selected-and-played options of the pool (stage alpha); "
+                                       "sensitivity: its match-bootstrap 2.5 / 97.5 % quantiles. None until phase A")
+WW3_PRUNE_DELTA = Param(None, "LEARNED", "upper bound of L_pair(o) - (EV(o) - EV(chosen)) over fully scored options of "
+                                         "the pool, used to stop replicate scoring; checked by N-prune. None until phase A")
+WW3_SUBSET_N = Param(20, "REGLA", "seeded possessions per match scored exhaustively (every option of the full space-time "
+                                  "product under every replicate): N-prune, N-B, N-lattice, K1b and the null of H_T / H_W")
+WW3_COARSE_STEP = Param(2, "NUMERIC", "coarse-to-fine lattice of every candidate frame: coarse aims on every 2nd node of "
+                                      "the h = 2 m lattice (WHERE_AIM_COARSE_STEP), fine neighbours of the best coarse "
+                                      "aims; accepted only by N-lattice (refine vs every node, NW criterion) on the "
+                                      "exhaustive subset, else every node is scored")
+WW3_FRAME_STEP_CANDIDATES = Param((2, 3), "NUMERIC", "frame steps tried by the frame-step NW check (every k-th candidate "
+                                                     "frame counted back from the release, release kept)")
+WW3_FRAME_STEP = Param(None, "LEARNED", "largest k of WW3_FRAME_STEP_CANDIDATES whose per-possession argmax frame is "
+                                        "within WHEN_NW_FRAME_TOLERANCE of the every-frame argmax in >= "
+                                        "WHEN_NW_ARGMAX_SHARE of the burned pilot possessions and mean |d Ref| <= "
+                                        "WHEN_NW_DR_SD_SHARE SD(Ref); 1 (every frame) if none passes. None until A0")
+WW3_PILOT_EXHAUSTIVE = Param(5, "NUMERIC", "pilot A0: possessions scored on every feasible node under every pilot "
+                                           "replicate (learned delta, share of options scored after pruning)")
+WW3_TAIL_Q = Param(0.05, "REGLA", "K3-tail: tail mass of the real (played) distribution against which the selected "
+                                  "options are compared; sensitivity 0.01 / 0.10")
+WW3_HOLD_BINS = Param(5, "REGLA", "K3-tail hold-time PIT: window-length bins at these many quantiles (bin edges LEARNED "
+                                  "on the pool)")
+WW3_HOLM_FWER = Param(0.05, "REGLA", "family-wise error of the claims family (H_T, H_W, K1*-T, K1*-W, W2), Holm")
+WW3_AKM_BETA_SHARE = Param(0.1, "REGLA", "AKM hybrid: projection level beta = this share of alpha (the paper's default)")
+WW3_AKM_SIMS = Param(10000, "NUMERIC", "draws of max_j |xi_j| / sigma_j for the AKM projection critical value")
+WW3_WORKERS = Param(3, "NUMERIC", "parallel processes of the refit and scoring stages (author decision 2026-12-03; each "
+                                  "< 4 GB, measured in the pilot)")
+WW3_PILOT_FOLD = Param(4, "REGLA", "pilot A0: refits of this fold (pool test matches 1874553, 1996435)")
+WW3_PILOT_MATCH = Param(1874553, "REGLA", "pilot A0: scored match (burned pool)")
+WW3_PILOT_REPS = Param(20, "NUMERIC", "pilot A0: bootstrap replicates of WW3_PILOT_FOLD (plus the identity replicate 0)")
+WW3_PILOT_POSSESSIONS = Param(50, "NUMERIC", "pilot A0: seeded possessions of WW3_PILOT_MATCH")
+WW3_IDENTITY_TOL = Param(0.02, "NUMERIC", "pilot A0 reproduction check: identity replicate (every training match once) vs "
+                                          "the v1.0 fold record, max relative |d par| (Nelder-Mead tolerance)")
+
 if os.environ.get(WHEN_Q_NODES_ENV.value):
     STEP3_V9_Q_NODES = replace(STEP3_V9_Q_NODES, value=int(os.environ[WHEN_Q_NODES_ENV.value]),
                                why=STEP3_V9_Q_NODES.why + " [WHEN NW override]")
