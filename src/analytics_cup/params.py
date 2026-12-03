@@ -2178,6 +2178,8 @@ WW3_EXCLUDED = Param((2013725,), "REGLA", "Figure 1 / video case, inspected by t
 WW3_B = Param(50, "NUMERIC", "match-bootstrap refits per fold (author decision 2026-12-03); checked on the exhaustive "
                              "subset against B = 25 (LCB-argmax identical >= 95 %, mean |dRef| < 2 % SD(R))")
 WW3_SEED = Param(20261203, "REGLA", "seed of the bootstrap multisets (seed + 1000 fold + replicate) and of the subsets")
+WW3_POOL_BOOT_SEED = Param(20261204, "REGLA", "seed of the pool resampling of the P_v2 map refit (seed + replicate): "
+                                              "a stream apart from the fold multisets of WW3_SEED")
 WW3_ALPHA_GRID = Param((0.50, 0.45, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05, 0.025, 0.01), "NUMERIC",
                        "grid on which CITL(alpha) of the selected-and-played options is evaluated; the root is LEARNED "
                        "(WW3_LCB_ALPHA); a root at the grid edge is flagged")
@@ -2207,6 +2209,9 @@ WW3_HOLD_BINS = Param(5, "REGLA", "K3-tail hold-time PIT: window-length bins at 
 WW3_HOLM_FWER = Param(0.05, "REGLA", "family-wise error of the claims family (H_T, H_W, K1*-T, K1*-W, W2), Holm")
 WW3_AKM_BETA_SHARE = Param(0.1, "REGLA", "AKM hybrid: projection level beta = this share of alpha (the paper's default)")
 WW3_AKM_SIMS = Param(10000, "NUMERIC", "draws of max_j |xi_j| / sigma_j for the AKM projection critical value")
+WW3_AKM_MAX_FLOATS = Param(2 ** 24, "NUMERIC", "AKM projection: draws are made in chunks of at most this many floats "
+                                               "(chunk x K, 128 MB); the K x K eigendecomposition is not chunked, so K "
+                                               "must be the pruned candidate set (a few thousand at most)")
 WW3_WORKERS = Param(3, "NUMERIC", "parallel processes of the refit and scoring stages (author decision 2026-12-03; each "
                                   "< 4 GB, measured in the pilot)")
 WW3_PILOT_FOLD = Param(4, "REGLA", "pilot A0: refits of this fold (pool test matches 1874553, 1996435)")
