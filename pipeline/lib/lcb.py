@@ -86,9 +86,15 @@ def pruned_max(e: np.ndarray, chosen: int, replicates, alpha: float, delta: floa
     return best, arg, np.asarray(done)
 
 
-def learn_delta(L: np.ndarray, gap: np.ndarray) -> float:
-    """Largest observed L_pair - gap over fully scored options (the bound used by prune_stop)."""
-    return float(np.max(np.asarray(L, float) - np.asarray(gap, float)))
+def learn_delta(L: np.ndarray, gap: np.ndarray, chosen: int) -> float:
+    """Largest observed L_pair - gap over the fully scored options other than the chosen one (the bound used by
+    prune_stop; the chosen option is always scored first and has L_pair = gap = 0, so it says nothing about the bound)."""
+    d = np.asarray(L, float) - np.asarray(gap, float)
+    keep = np.ones(len(d), bool)
+    keep[chosen] = False
+    if not keep.any():
+        raise ValueError("no option other than the chosen one")
+    return float(np.max(d[keep]))
 
 
 def citl_curve(succ: np.ndarray, p_sel: np.ndarray) -> float:
@@ -222,16 +228,23 @@ def _invert(target: float, y: float, sd: float, lo: float, hi: float) -> float:
     return (a + b) / 2
 
 
-def akm_projection_c(S: np.ndarray, beta: float, sims: int, seed: int) -> float:
-    """(1 - beta) quantile of max_k |xi_k| / sigma_k, xi ~ N(0, S) (rank-deficient S allowed)."""
+def akm_projection_c(S: np.ndarray, beta: float, sims: int, seed: int, max_floats: int) -> float:
+    """(1 - beta) quantile of max_k |xi_k| / sigma_k, xi ~ N(0, S) (rank-deficient S allowed). The draws are made in
+    chunks of at most max_floats numbers (same stream as one draw), so memory is O(K^2 + max_floats), not O(sims K)."""
     w, Q = np.linalg.eigh((S + S.T) / 2)
-    w = np.clip(w, 0, None)
-    xi = np.random.default_rng(seed).standard_normal((sims, len(w))) * np.sqrt(w) @ Q.T
+    A = np.sqrt(np.clip(w, 0, None)) * Q
     sd = np.sqrt(np.clip(np.diag(S), 1e-300, None))
-    return float(np.quantile(np.max(np.abs(xi) / sd, axis=1), 1 - beta))
+    rng = np.random.default_rng(seed)
+    step = max(1, int(max_floats) // len(w))
+    mx = np.empty(sims)
+    for s in range(0, sims, step):
+        z = rng.standard_normal((min(step, sims - s), len(w)))
+        mx[s:s + len(z)] = np.max(np.abs(z @ A.T) / sd, axis=1)
+    return float(np.quantile(mx, 1 - beta))
 
 
-def akm_winner(y: np.ndarray, S: np.ndarray, alpha: float, beta_share: float, sims: int, seed: int) -> dict[str, float]:
+def akm_winner(y: np.ndarray, S: np.ndarray, alpha: float, beta_share: float, sims: int, seed: int,
+               max_floats: int) -> dict[str, float]:
     """Inference on theta of the winner j = argmax y: conditional median-unbiased estimate, conditional lower bound
     (level 1 - alpha) and the hybrid lower bound (projection at beta = beta_share alpha, conditional at
     (alpha - beta) / (1 - beta) given both events), as in Andrews, Kitagawa and McCloskey (2024)."""
@@ -242,7 +255,7 @@ def akm_winner(y: np.ndarray, S: np.ndarray, alpha: float, beta_share: float, si
     med = _invert(0.5, y[j], sd, lo, hi)
     cond_lb = _invert(1 - alpha, y[j], sd, lo, hi)
     beta = beta_share * alpha
-    c = akm_projection_c(S, beta, sims, seed)
+    c = akm_projection_c(S, beta, sims, seed, max_floats)
     proj_lb = y[j] - c * sd
     a2 = (alpha - beta) / (1 - beta)
     a, b = y[j] - 50 * sd, y[j] + 50 * sd

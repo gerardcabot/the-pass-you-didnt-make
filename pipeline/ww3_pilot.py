@@ -56,6 +56,13 @@ def clone_parts(event_id: str) -> tuple[str, int]:
     return base, int(frame)
 
 
+def pool_controlled_limits(passes: pd.DataFrame, match_id: int) -> tuple[float, float]:
+    """WHEN q_ctrl limits (when_releases.controlled_limits) learned on the burned pool matches other than match_id: no
+    validation or excluded match enters."""
+    from analytics_cup import when_releases as WRel
+    return WRel.controlled_limits(passes[passes["match_id"].isin(P.WW3_POOL.value)], match_id)
+
+
 def stage_build(a: argparse.Namespace) -> None:
     from analytics_cup import newmatch as N
     from analytics_cup import when_releases as WRel
@@ -66,8 +73,8 @@ def stage_build(a: argparse.Namespace) -> None:
         raise SystemExit("the pilot runs on a burned pool match only")
     run, d = Path(a.run), a.work / "rel" / str(a.match)
     d.mkdir(parents=True, exist_ok=True)
-    passes = pd.read_parquet(run / "cache" / "step1c_passes.parquet")
-    dist_max, z_max = WRel.controlled_limits(passes, a.match)
+    passes = pd.read_parquet(run / "cache" / "step1c_passes.parquet", filters=[("match_id", "in", list(P.WW3_POOL.value))])
+    dist_max, z_max = pool_controlled_limits(passes, a.match)
     pm = passes[passes["match_id"] == a.match].sort_values("frame_start")
     n_match = int(pm["event_id"].nunique())
     pm = pm[pm["event_id"].astype(str).isin(pick_possessions(pm["event_id"].to_numpy(), a.n, P.WW3_SEED.value))]
@@ -141,7 +148,9 @@ def stage_points(a: argparse.Namespace) -> None:
 
 
 def option_table(work: Path, tag: str) -> pd.DataFrame:
-    """Every scored option of a points run: possession, frame, option id (kind:node or team:player), ev, chosen flag."""
+    """Every scored option of a points run: possession, frame, option id (kind:node or team:player), ev, chosen flag.
+    option = the v1.0 option set (not an offside teammate, or the chosen one: the played pass is always the
+    comparator, also when its receiver is flagged offside)."""
     nd = pd.concat([pd.read_parquet(p) for p in sorted((work / tag / "nodes").glob("*.parquet"))], ignore_index=True)
     parts = nd["event_id"].map(clone_parts)
     nd["possession"], nd["frame"] = parts.str[0], parts.str[1].astype(int)
@@ -150,7 +159,7 @@ def option_table(work: Path, tag: str) -> pd.DataFrame:
     nd["chosen"] = team & nd["is_receiver"].astype(bool)
     last = nd.groupby("possession")["frame"].transform("max")
     nd["chosen"] &= nd["frame"] == last
-    nd["option"] = ~(team & nd["offside"].astype(bool))
+    nd["option"] = ~(team & nd["offside"].astype(bool)) | nd["chosen"]
     return nd
 
 
@@ -211,9 +220,38 @@ def replicate_matrix(work: Path, point_tag: str, rep_tags: list[str]) -> dict[st
         for c in cols:
             idx = idx.intersection(c.index)
         g = g.loc[idx]
+        ch = np.flatnonzero(g["chosen"].to_numpy())
+        if len(ch) != 1:
+            raise RuntimeError(f"possession {pos}: {len(ch)} chosen rows scored under every replicate, expected 1")
         E = np.column_stack([c.loc[idx].to_numpy(float) for c in cols])
-        out[pos] = (g["ev"].to_numpy(float), E, int(np.flatnonzero(g["chosen"].to_numpy())[0]))
+        out[pos] = (g["ev"].to_numpy(float), E, int(ch[0]))
     return out
+
+
+def prune_check(mats: dict[str, tuple[np.ndarray, np.ndarray, int]], alpha: float) -> tuple[list[dict], float]:
+    """N-prune without circularity: the delta of possession i is learned on the other possessions (leave one possession
+    out) and the pruned max is compared with the exhaustive max on i. Returns the per-possession rows and the delta
+    learned on all possessions (the value phase A would use)."""
+    own = {pos: L.learn_delta(L.paired_lcb(E, c, alpha), e - e[c], c) for pos, (e, E, c) in mats.items() if len(e) > 1}
+    rows = []
+    for pos, (e, E, c) in mats.items():
+        others = [v for q, v in own.items() if q != pos]
+        if not others:
+            continue
+        delta = float(max(others))
+        full, j = L.ref_max(L.paired_lcb(E, c, alpha), np.ones(len(e), bool))
+        pr, jp, done = L.pruned_max(e, c, lambda rows, E=E: E[rows], alpha, delta)
+        rows.append(dict(alpha=alpha, possession=pos, n=len(e), scored=len(done), delta=delta,
+                         same=bool(jp == j and abs(pr - full) < 1e-12)))
+    return rows, float(max(own.values())) if own else np.nan
+
+
+def prune_table(pr: pd.DataFrame, delta_all: dict[float, float]) -> pd.DataFrame:
+    """Per alpha: share of options scored after pruning, share of held-out possessions whose pruned max equals the
+    exhaustive one, the largest held-out delta used and the delta learned on all possessions."""
+    t = pr.groupby("alpha").agg(scored=("scored", "sum"), n=("n", "sum"), same=("same", "mean"),
+                                delta_held_out_max=("delta", "max")).reset_index()
+    return t.assign(share_scored=t["scored"] / t["n"], delta_all=t["alpha"].map(delta_all))
 
 
 def stage_summary(a: argparse.Namespace) -> None:
@@ -240,23 +278,17 @@ def stage_summary(a: argparse.Namespace) -> None:
         rr = pd.concat([pd.read_parquet(p) for t in tags for p in sorted((a.work / t / "rec").glob("*.parquet"))],
                        ignore_index=True)
         ms_rep = float(1000 * rr["wall_s"].sum() / sum(E.size for _, E, _ in mats.values())) if mats else np.nan
-        prune = []
+        prune, delta_all = [], {}
         for alpha in (0.5, 0.25, 0.1, 0.05):
-            deltas = [L.learn_delta(L.paired_lcb(E, c, alpha), e - e[c]) for e, E, c in mats.values()]
-            delta = float(max(deltas))
-            for pos, (e, E, c) in mats.items():
-                full, j = L.ref_max(L.paired_lcb(E, c, alpha), np.ones(len(e), bool))
-                pr, jp, done = L.pruned_max(e, c, lambda rows, E=E: E[rows], alpha, delta)
-                prune.append(dict(alpha=alpha, possession=pos, n=len(e), scored=len(done), delta=delta,
-                                  same=bool(jp == j and abs(pr - full) < 1e-12)))
-        pr = pd.DataFrame(prune)
+            rows, delta_all[alpha] = prune_check(mats, alpha)
+            prune += rows
+        pr = pd.DataFrame(prune, columns=["alpha", "possession", "n", "scored", "delta", "same"])
         out["replicates"] = dict(tags=tags, possessions=len(mats), ms_per_option_replicate=ms_rep,
-                                 by_alpha=pr.groupby("alpha").agg(share_scored=("scored", "sum"), n=("n", "sum"),
-                                                                  same=("same", "mean"), delta=("delta", "first"))
-                                 .assign(share_scored=lambda d: d["share_scored"] / d["n"]).reset_index()
-                                 .to_dict("records"))
+                                 prune_check="leave one possession out: delta learned on the other possessions",
+                                 by_alpha=prune_table(pr, delta_all).to_dict("records"))
         build = json.loads(next((a.work / "rel").glob("*/build.json")).read_text(encoding="utf-8"))
-        share = float(pr.loc[pr["alpha"] == 0.25, "scored"].sum() / pr.loc[pr["alpha"] == 0.25, "n"].sum())
+        sel = pr[pr["alpha"] == 0.25]
+        share = float(sel["scored"].sum() / sel["n"].sum()) if len(sel) else np.nan
         per_pos = (out["point_s_per_possession"] / out["frame_step_learned"]
                    + P.WW3_B.value * share * out["candidates_per_possession"] / out["frame_step_learned"]
                    * ms_rep / 1000)

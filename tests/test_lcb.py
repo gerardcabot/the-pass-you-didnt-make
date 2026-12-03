@@ -3,6 +3,7 @@ import pytest
 
 import lcb as L
 import where_aim as W
+from analytics_cup import params as P
 
 
 def _replicates(rng: np.random.Generator, n: int, b: int, sd_est: float, sd_boot: np.ndarray
@@ -67,7 +68,7 @@ def test_pruned_max_equals_exhaustive_under_the_learned_delta():
         n = 80
         e, E = _replicates(rng, n, 200, 1.0, rng.uniform(0.1, 2.0, n))
         Lp = L.paired_lcb(E, 0, 0.1)
-        delta = L.learn_delta(Lp, e - e[0])
+        delta = L.learn_delta(Lp, e - e[0], 0)
         full, j = L.ref_max(Lp, np.ones(n, bool))
         pr, jp, done = L.pruned_max(e, 0, lambda rows: E[rows], 0.1, delta)
         assert pr == pytest.approx(full) and jp == j
@@ -130,10 +131,27 @@ def test_akm_median_unbiased_and_hybrid_coverage():
     above, cover = 0, 0
     for s in range(sims):
         y = theta + C @ rng.standard_normal(K)
-        r = L.akm_winner(y, S, 0.05, 0.1, 2000, s)
+        r = L.akm_winner(y, S, 0.05, 0.1, 2000, s, P.WW3_AKM_MAX_FLOATS.value)
         t = theta[r["winner"]]
         above += r["median_unbiased"] >= t
         cover += r["hybrid_lb"] <= t
         assert r["hybrid_lb"] >= r["proj_lb"] - 1e-12
     assert abs(above / sims - 0.5) < 0.08
     assert cover / sims >= 0.92
+
+
+def test_learn_delta_ignores_the_chosen_option():
+    Lp = np.array([0.0, -0.2, -0.1])
+    gap = np.zeros(3)
+    assert L.learn_delta(Lp, gap, 0) == pytest.approx(-0.1)
+    with pytest.raises(ValueError):
+        L.learn_delta(np.zeros(1), np.zeros(1), 0)
+
+
+def test_akm_projection_chunks_reproduce_one_draw():
+    rng = np.random.default_rng(10)
+    X = rng.normal(0, 1, (40, 5))
+    S = X @ X.T / 5
+    one = L.akm_projection_c(S, 0.05, 3000, 3, 10 ** 9)
+    assert L.akm_projection_c(S, 0.05, 3000, 3, 40 * 7) == pytest.approx(one)
+    assert L.akm_projection_c(S, 0.05, 3000, 3, 1) == pytest.approx(one)
