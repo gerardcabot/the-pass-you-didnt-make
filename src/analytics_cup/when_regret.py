@@ -209,14 +209,23 @@ def lomo_constants(paths: list[PossessionPath], leave_out: bool | None = None) -
     return out
 
 
+def coarse_constants(cons: dict[int, dict], step: int) -> dict[int, dict]:
+    """Null constants learned at full resolution, expressed for paths that keep every `step`-th frame: the bandwidth is
+    in frame units and is kept; the residual pool is read every `step`-th residual and the block length becomes
+    ceil(block / step) coarse residuals, so the null noise has the same time scale on both grids."""
+    return {m: dict(h=c["h"], block=max(1, int(np.ceil(c["block"] / step))), pool=[r[::step] for r in c["pool"]])
+            for m, c in cons.items()}
+
+
 def null_table(paths: list[PossessionPath], k: int, scales: tuple[float, ...] | None = None,
-               draws: int | None = None, seed: int | None = None, leave_out: bool | None = None) -> pd.DataFrame:
+               draws: int | None = None, seed: int | None = None, leave_out: bool | None = None,
+               constants: dict[int, dict] | None = None) -> pd.DataFrame:
     """Per possession R_T^k and, for every residual scale, the null mean and 95th percentile (columns null_x<scale>,
-    null_q95_x<scale>); leave_out as residual_series."""
+    null_q95_x<scale>); leave_out as residual_series; constants (per match h, block, pool) default to lomo_constants."""
     scales = P.WHEN_NULL_SCALES.value if scales is None else scales
     draws = P.WHEN_NULL_DRAWS.value if draws is None else draws
     rng = np.random.default_rng(P.WHEN_BOOT_SEED.value if seed is None else seed)
-    cons = lomo_constants(paths, leave_out)
+    cons = lomo_constants(paths, leave_out) if constants is None else constants
     rows = []
     for p in paths:
         c = cons[p.match_id]
@@ -441,6 +450,29 @@ def time_block_clusters(period: np.ndarray, frame: np.ndarray, block_frames: int
 
 def inside(value: float, iv: Interval) -> bool:
     return bool(np.isfinite(value) and iv.lo <= value <= iv.hi)
+
+
+def nw_population(full: list[PossessionPath], coarse: list[PossessionPath], k: int, step: int,
+                  draws: int | None = None) -> dict:
+    """NW (b) of GATE_v2: one estimand on two frame grids. Possessions = those with at least WHEN_MIN_SMOOTH_FRAMES
+    frames on both grids; null constants learned leave-one-match-out at full resolution and applied to the coarse paths
+    through coarse_constants. Pass iff the coarse mean R_T^k and the coarse W1 x1 difference lie inside the full-grid
+    cluster_t_interval of the same quantity on the same possessions."""
+    n_min = P.WHEN_MIN_SMOOTH_FRAMES.value
+    keys = {p.key for p in full if p.n >= n_min} & {p.key for p in coarse if p.n >= n_min}
+    f = sorted((p for p in full if p.key in keys), key=lambda p: p.key)
+    c = sorted((p for p in coarse if p.key in keys), key=lambda p: p.key)
+    cons = lomo_constants(f)
+    tf = null_table(f, k, scales=(1.0,), draws=draws, constants=cons)
+    tc = null_table(c, k, scales=(1.0,), draws=draws, constants=coarse_constants(cons, step))
+    cl = np.array([p.cluster for p in f])
+    rt_full = cluster_t_interval(tf["r_t"].to_numpy(), cl)
+    w1_full = cluster_t_interval((tf["r_t"] - tf["null_x1"]).to_numpy(), cl)
+    rt_coarse = float(tc["r_t"].mean())
+    w1_coarse = float((tc["r_t"] - tc["null_x1"]).mean())
+    return {"n": len(f), "rt_full": rt_full, "rt_coarse": rt_coarse, "w1_full": w1_full, "w1_coarse": w1_coarse,
+            "null_full": float(tf["null_x1"].mean()), "null_coarse": float(tc["null_x1"].mean()),
+            "pass": inside(rt_coarse, rt_full) and inside(w1_coarse, w1_full)}
 
 
 def support_limits(features: pd.DataFrame, match_id: int) -> tuple[pd.Series, pd.Series]:

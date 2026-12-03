@@ -259,14 +259,13 @@ def cmd_verdict(a: argparse.Namespace) -> None:
     rows.append((f"NW every {P.WHEN_NW_FRAME_STEP.value}-th frame vs all, per possession (argmax identical / within 1 "
                  f"frame / |dR_T|/SD)", f"{nw_frames['argmax_identical']:.3f} / {nw_frames['argmax_within_1']:.3f} / "
                  f"{nw_frames['d_rt_share_sd']:.4f}", "reported"))
-    tab_c = WR.null_table(coarse, k, scales=(1.0,))
-    rt_iv = WR.bootstrap_intervals(tab["r_t"].to_numpy(), cl)["cluster"]
-    rt_c = float(tab_c["r_t"].mean())
-    w1_c = float((tab_c["r_t"] - tab_c["null_x1"]).mean())
-    nw_pop = WR.inside(rt_c, rt_iv) and WR.inside(w1_c, iv1)
+    nb = WR.nw_population(paths, coarse, k, P.WHEN_NW_FRAME_STEP.value)
     rows.append((f"NW every {P.WHEN_NW_FRAME_STEP.value}-th frame, population (mean R_T^k / W1 x1 difference inside "
-                 f"the every-frame CI)", f"{rt_c:+.5f} in {fmt(rt_iv)}; {w1_c:+.5f} in {fmt(iv1)}", nw_pop))
-    nw_pass = nw_pop
+                 f"the every-frame CI, {nb['n']} possessions with >= {P.WHEN_MIN_SMOOTH_FRAMES.value} frames on both "
+                 f"grids, full-resolution null constants)",
+                 f"{nb['rt_coarse']:+.5f} in {fmt(nb['rt_full'])}; {nb['w1_coarse']:+.5f} in {fmt(nb['w1_full'])}; "
+                 f"null {nb['null_coarse']:.5f} vs {nb['null_full']:.5f}", nb["pass"]))
+    nw_pass = nb["pass"]
     if a.q14:
         rq = load_releases(Path(a.q14), [int(x) for x in a.q14_matches.split(",")])
         pq = WR.build_paths(rq)

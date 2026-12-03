@@ -327,6 +327,33 @@ def test_bootstrap_intervals_gate_on_the_cluster_t_interval():
     assert {"cluster", "cluster_bootstrap", "possession"} <= set(iv)
 
 
+def test_coarse_constants_keep_h_and_rescale_block_and_pool_to_the_step():
+    cons = {1: dict(h=0.5, block=5, pool=[np.arange(10.0)])}
+    c = WR.coarse_constants(cons, 2)
+    assert c[1]["h"] == 0.5 and c[1]["block"] == 3 and c[1]["pool"][0].tolist() == [0.0, 2.0, 4.0, 6.0, 8.0]
+
+
+def four_frame_paths(n: int, seed: int) -> list[WR.PossessionPath]:
+    rng = np.random.default_rng(seed)
+    return [path(np.linspace(0, 1, 4) * rng.normal() + rng.normal(0, 0.05, 4), 3, key=str(i), cluster=str(i % 8),
+                 match_id=i % 4) for i in range(n)]
+
+
+def test_nw_population_compares_the_same_estimand_on_short_paths():
+    ps = four_frame_paths(800, 20)
+    coarse = WR.frame_subsample(ps, 2, {p.key: int(p.frames[0]) for p in ps})
+    r = WR.nw_population(ps, coarse, 1, 2, draws=40)
+    assert r["n"] == 800 and r["null_full"] > 0.005 and r["null_coarse"] > 0.005
+    assert r["pass"]
+    assert abs(r["w1_coarse"] - r["w1_full"].estimate) < 0.5 * (r["w1_full"].hi - r["w1_full"].lo)
+
+
+def test_nw_population_uses_only_possessions_estimable_in_both():
+    ps = four_frame_paths(40, 21) + [path([0.1, 0.9, 0.2], 2, key="short", cluster="0", match_id=0)]
+    coarse = WR.frame_subsample(ps, 2, {p.key: int(p.frames[0]) for p in ps})
+    assert WR.nw_population(ps, coarse, 1, 2, draws=10)["n"] == 40
+
+
 def test_inside_is_true_only_within_the_bounds():
     iv = WR.Interval(1.0, 0.5, 1.5)
     assert WR.inside(1.2, iv) and WR.inside(0.5, iv) and not WR.inside(1.6, iv) and not WR.inside(np.nan, iv)
