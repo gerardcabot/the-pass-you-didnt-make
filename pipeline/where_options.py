@@ -21,6 +21,7 @@ EV = f (P V_s + (1 - P) V_l) + (1 - f) V_ne with the formula of analytics_cup.ne
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -350,16 +351,77 @@ def screen(M: Match, rows: pd.DataFrame, X: np.ndarray, Y: np.ndarray) -> dict[s
     trajectory class (v1.0 rule pi p_lofted > (1 - pi) p_ground) sets the ball flight of its lateness."""
     import where_aim as W
     X, Y = np.asarray(X, float), np.asarray(Y, float)
-    cand = rows[W.option_mask(rows)].reset_index(drop=True)
-    pi = release_prior(M, cand.iloc[[0]], X, Y)
-    pg = np.column_stack([receiver_control(M, cand.iloc[[j]], X, Y, "ground") for j in range(len(cand))])
-    pl = np.column_stack([receiver_control(M, cand.iloc[[j]], X, Y, "lofted") for j in range(len(cand))])
+    cand, pi, pg, pl = candidate_controls(M, rows, X, Y)
     pm = W.mix_p(pi[:, None], pg, pl)
     ids, cols = cand["player_id"].to_numpy(), cand["col"].to_numpy(int)
     j = W.best_placed(pm, ids)
     r = np.arange(len(X))
     lof = W.lofted_class(pi, pg[r, j], pl[r, j])
-    return dict(recv=ids[j], p=pm[r, j], late=lateness(M, cand, cols[j], X, Y, lof), lofted=lof, pi=pi)
+    return dict(recv=ids[j], p=pm[r, j], late=lateness(M, cand, cols[j], X, Y, lof), lofted=lof, pi=pi, j=j)
+
+
+def candidate_controls(M: Match, rows: pd.DataFrame, X: np.ndarray,
+                       Y: np.ndarray) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
+    """Eligible receivers of a pass (v1.0 options) with the release prior pi and their ground / lofted raw control at
+    the points (X, Y): (cand, pi (n,), p_ground (n, k), p_lofted (n, k))."""
+    import where_aim as W
+    cand = rows[W.option_mask(rows)].reset_index(drop=True)
+    pi = release_prior(M, cand.iloc[[0]], X, Y)
+    pg = np.column_stack([receiver_control(M, cand.iloc[[j]], X, Y, "ground") for j in range(len(cand))])
+    pl = np.column_stack([receiver_control(M, cand.iloc[[j]], X, Y, "lofted") for j in range(len(cand))])
+    return cand, pi, pg, pl
+
+
+def arrival_margin(M: Match, rows: pd.DataFrame, cols: np.ndarray, X: np.ndarray, Y: np.ndarray) -> np.ndarray:
+    """First opponent arrival minus arrival of the receiver in PA column cols[i] at (X[i], Y[i]) (P's arrival clock)."""
+    import where_v2 as V2
+    PA, pidx, par = M.ctx["PA"], int(rows["pidx"].iloc[0]), M.r_fold["par"]
+    args = [PA[c][pidx].astype(float) for c in ("x", "y", "vx", "vy")]
+    out = np.empty(len(X))
+    for c in np.unique(cols):
+        i = np.flatnonzero(cols == c)
+        out[i] = V2.defender_margin(par["t_react"], par["v_max"], *args, PA["is_attacker"][pidx], PA["valid"][pidx],
+                                    int(c), np.asarray(X, float)[i], np.asarray(Y, float)[i])
+    return out
+
+
+def centre_offset(M: Match, cand: pd.DataFrame, j: np.ndarray, lofted: np.ndarray, X: np.ndarray,
+                  Y: np.ndarray) -> np.ndarray:
+    """Distance of each point from the v1.0 q-centre (fold record) of its receiver cand.iloc[j], trajectory class
+    `lofted`."""
+    qc = q_centres(M, cand, M.r_fold)
+    cx = np.where(lofted, qc["lofted"][0][j], qc["ground"][0][j])
+    cy = np.where(lofted, qc["lofted"][1][j], qc["ground"][1][j])
+    return np.hypot(np.asarray(X, float) - cx, np.asarray(Y, float) - cy)
+
+
+def point_features(M: Match, rows: pd.DataFrame, X: np.ndarray, Y: np.ndarray) -> dict[str, np.ndarray]:
+    """Best-placed receiver screen (screen) plus the recalibration features of WHERE v2 at the points: offc (distance
+    from the receiver's q-centre) and margin (first opponent arrival minus receiver arrival)."""
+    import where_aim as W
+    X, Y = np.asarray(X, float), np.asarray(Y, float)
+    sc = screen(M, rows, X, Y)
+    cand = rows[W.option_mask(rows)].reset_index(drop=True)
+    cols = cand["col"].to_numpy(int)[sc["j"]]
+    return dict(sc, offc=centre_offset(M, cand, sc["j"], sc["lofted"], X, Y), margin=arrival_margin(M, rows, cols, X, Y))
+
+
+def teammate_features(M: Match, tm: pd.DataFrame) -> pd.DataFrame:
+    """Recalibration features of scored teammate rows tm (OKEYS, col, traj from scoring) at their own v1.0 destination:
+    the fold-record q-centre of the scored trajectory class; offc = 0 by definition."""
+    import where_aim as W
+    out = []
+    for r in range(len(tm)):
+        row = tm.iloc[[r]]
+        tr = str(row["traj"].iloc[0])
+        qc = q_centres(M, row, M.r_fold)[tr]
+        X, Y = np.array([qc[0][0]]), np.array([qc[1][0]])
+        pi = release_prior(M, row, X, Y)
+        pg, pl = receiver_control(M, row, X, Y, "ground"), receiver_control(M, row, X, Y, "lofted")
+        lof = np.array([tr == "lofted"])
+        out.append(dict(praw=float(W.mix_p(pi, pg, pl)[0]), late=float(lateness(M, row, row["col"].to_numpy(int), X, Y, lof)[0]),
+                        offc=0.0, margin=float(arrival_margin(M, row, row["col"].to_numpy(int), X, Y)[0])))
+    return pd.DataFrame(out, index=tm.index)
 
 
 def completed_passes(M: Match) -> pd.DataFrame:
@@ -526,6 +588,112 @@ def pass_aims(M: Match, keys: pd.DataFrame, rec_xy: tuple[float, float], rmax: f
     return out, nodes
 
 
+FEATURE_COLS = ["praw", "late", "offc", "margin"]
+
+
+def with_recal(res: pd.DataFrame, recal: tuple[np.ndarray, tuple[str, ...]] | None) -> pd.DataFrame:
+    import where_v2 as V2
+    if recal is None:
+        return res.assign(p_v2=res["p_success"].to_numpy(float), ev_v2=res["ev"].to_numpy(float))
+    return V2.recalibrate_nodes(res, recal[0], recal[1])
+
+
+def pass_nodes(M: Match, keys: pd.DataFrame, rec_xy: tuple[float, float],
+               masks: Callable[[pd.DataFrame, dict], dict[str, np.ndarray]], kernels: tuple[str, ...], mode: str,
+               recal: tuple[np.ndarray, tuple[str, ...]] | None) -> tuple[dict, pd.DataFrame, pd.DataFrame]:
+    """WHERE v2 per pass: the full lattice screen (best-placed receiver and point features of every node), the scored
+    aim nodes and the scored teammate rows with all EV components, P (C7, kernel) and p_v2 / ev_v2 (recalibrated with
+    `recal` = (beta, spec), identity if None). masks(screen, pass geometry) returns boolean lattice masks; "score" is
+    the scoring set. mode "all" scores every node of "score"; mode "refine" scores its coarse nodes and the fine
+    neighbours of the WHERE_AIM_REFINE_TOP best coarse nodes (by ev_v2) of every other mask."""
+    rho_all = dict(P.WHERE_KERNEL_RHO.value)
+    rho = {k: rho_all[k] for k in kernels}
+    rows = option_rows(M, keys)
+    one = rows.iloc[[0]]
+    L, Wd = float(one["pitch_L"].iloc[0]), float(one["pitch_W"].iloc[0])
+    h, step = P.WHERE_AIM_H_M.value, P.WHERE_AIM_COARSE_STEP.value
+    gx, gy = pitch_grid(L, Wd, h)
+    GX, GY = np.meshgrid(gx, gy, indexing="ij")
+    shp = GX.shape
+    X, Y = GX.ravel(), GY.ravel()
+    pf = point_features(M, rows, X, Y)
+    screen_df = pd.DataFrame(dict(node=np.arange(X.size), X=X, Y=Y, recv=pf["recv"], praw=pf["p"], late=pf["late"],
+                                  lofted=pf["lofted"], offc=pf["offc"], margin=pf["margin"], ix=np.unravel_index(
+                                      np.arange(X.size), shp)[0], iy=np.unravel_index(np.arange(X.size), shp)[1]))
+    geo = dict(bx=float(one["bx"].iloc[0]), by=float(one["by"].iloc[0]), L=L, Wd=Wd, shape=shp)
+    masks = masks(screen_df, geo)
+    score = masks["score"]
+    ii, jj = screen_df["ix"].to_numpy(), screen_df["iy"].to_numpy()
+    first = np.flatnonzero(score) if mode == "all" else np.flatnonzero(score & (ii % step == 0) & (jj % step == 0))
+    if mode != "all":
+        for nm, fv in masks.items():
+            if fv.any() and not np.isin(np.flatnonzero(fv), first).any():
+                first = np.union1d(first, np.flatnonzero(fv))
+    scored: dict[str, pd.DataFrame] = {}
+
+    def run(req: dict[str, np.ndarray], team: bool) -> pd.DataFrame:
+        parts = []
+        if team:
+            parts += [teammate_aims(M, rows, r, 0).assign(_k=k, _node=-1, _kind="team") for k, r in rho.items()]
+        for k, nodes in req.items():
+            if len(nodes):
+                parts.append(lattice_aims(M, rows, X[nodes], Y[nodes], pf["recv"][nodes], rho[k], 0)
+                             .assign(_k=k, _node=nodes, _kind="aim"))
+        if not parts:
+            return pd.DataFrame()
+        f = with_oidx(M, pd.concat(parts, ignore_index=True))
+        res = score_chunked(M, f, P.WHERE_BATCH_AIMS.value)
+        for c in ("_k", "_node", "_kind"):
+            res[c] = f[c].to_numpy()
+        res["col"] = f["col"].to_numpy()
+        aim = (res["_kind"] == "aim").to_numpy()
+        nd = res.loc[aim, "_node"].to_numpy(int)
+        for c in FEATURE_COLS:
+            res.loc[aim, c] = screen_df[c].to_numpy()[nd]
+        if team:
+            tm = res[~aim]
+            first_k = tm[tm["_k"] == next(iter(rho))][OKEYS + ["traj"]]
+            tr = s_eid(rows).merge(s_eid(first_k), on=OKEYS, how="inner").reset_index(drop=True)
+            tf = teammate_features(M, tr)
+            tf.index = tr["player_id"].to_numpy()
+            for c in FEATURE_COLS:
+                res.loc[~aim, c] = tf.loc[res.loc[~aim, "player_id"].to_numpy(), c].to_numpy()
+        return with_recal(res, recal)
+
+    first_res = run({k: first for k in rho}, True)
+    team = first_res[first_res["_kind"] == "team"]
+    for k in rho:
+        scored[k] = first_res[(first_res["_kind"] == "aim") & (first_res["_k"] == k)]
+    if mode != "all":
+        want: dict[str, set[int]] = {k: set() for k in rho}
+        for nm, fv in masks.items():
+            if nm == "score":
+                continue
+            for k in rho:
+                s = scored[k]
+                s = s[fv[s["_node"].to_numpy(int)]]
+                for n in s.sort_values("ev_v2", ascending=False)["_node"].head(P.WHERE_AIM_REFINE_TOP.value):
+                    nb = refine_nodes(int(n), shp, step)
+                    want[k].update(int(x) for x in nb[fv[nb]] if int(x) not in set(scored[k]["_node"]))
+        more = run({k: np.array(sorted(s), dtype=np.int64) for k, s in want.items()}, False)
+        if len(more):
+            for k in rho:
+                scored[k] = pd.concat([scored[k], more[more["_k"] == k]], ignore_index=True)
+    nodes = pd.concat([team] + [scored[k] for k in rho], ignore_index=True)
+    nodes = nodes.rename(columns={"_k": "kernel", "_node": "node", "_kind": "kind"})
+    nodes = nodes.merge(s_eid(rows[OKEYS + ["offside", "is_receiver"]]), on=OKEYS, how="left")
+    Dx, Dy = np.array([rec_xy[0]]), np.array([rec_xy[1]])
+    pD = point_features(M, rows, Dx, Dy)
+    rec = dict(match_id=int(one["match_id"].iloc[0]), event_id=str(one["event_id"].iloc[0]), fold=M.fold,
+               player_id=int(rows.loc[rows["is_receiver"].astype(bool), "player_id"].iloc[0]), pitch_L=L, pitch_W=Wd,
+               bx=float(one["bx"].iloc[0]), by=float(one["by"].iloc[0]), nx=shp[0], ny=shp[1], h=h, mode=mode,
+               D_x=float(rec_xy[0]), D_y=float(rec_xy[1]), D_recv=int(pD["recv"][0]), D_praw=float(pD["p"][0]),
+               D_late=float(pD["late"][0]), D_offc=float(pD["offc"][0]), D_margin=float(pD["margin"][0]),
+               n_scored=int(sum(len(s) for s in scored.values())))
+    keep = ["kind", "kernel", "node", "player_id", "col", "offside", "is_receiver"] + FEATURE_COLS + SCORE_COLS + ["p_v2", "ev_v2"]
+    return rec, screen_df, nodes[keep]
+
+
 def observed_destinations(M: Match) -> pd.DataFrame:
     """Executed passes of the option set with their observed destination D: the reception point if completed, else
     the start of the next event (pass end point); passes without either are left out."""
@@ -567,6 +735,86 @@ def observed_destination_aims(M: Match, limit: int, seed: int) -> pd.DataFrame:
     ch = ch[ch["is_receiver"].astype(bool) & ch["traj_obs"].isin(TRAJS)].reset_index(drop=True)
     obs = s_eid(ch[KEYS]).assign(p_c7_obs=c7_observed_trajectory(M, ch))
     return out.merge(c7, on=KEYS, how="left").merge(obs, on=KEYS, how="left")
+
+
+def initial_direction(M: Match, keys: pd.DataFrame) -> pd.DataFrame:
+    """Initial ball direction of executed passes, the v4 rule (step3v4 initial_direction): first tracked frame at least
+    V4_DIR_MIN_TRAVEL_M from the pass point and before the next possession. KEYS + theta (NaN when never that far)."""
+    k = s_eid(keys[KEYS + ["bx", "by"]].drop_duplicates(KEYS))
+    bf = s_eid(pd.read_parquet(CC / "step3v5_ball_frames.parquet", columns=KEYS + ["k", "x", "y"]))
+    bf = bf.merge(k, on=KEYS)
+    bf = bf[(bf["k"] > 0) & bf["x"].notna()]
+    nl = s_eid(pd.read_parquet(CC / "step3v5_ball_flight.parquet", columns=KEYS + ["next_pp_lag_frames"]))
+    bf = bf.merge(nl, on=KEYS)
+    bf = bf[(np.hypot(bf["x"] - bf["bx"], bf["y"] - bf["by"]) >= P.V4_DIR_MIN_TRAVEL_M.value)
+            & (bf["k"] < bf["next_pp_lag_frames"])]
+    f = bf.sort_values(KEYS + ["k"]).groupby(KEYS, as_index=False).head(1)
+    f = f.assign(theta=np.arctan2(f["y"] - f["by"], f["x"] - f["bx"]))
+    return k[KEYS].merge(f[KEYS + ["theta"]], on=KEYS, how="left")
+
+
+def intended_destinations(M: Match) -> pd.DataFrame:
+    """Executed passes of the option set with their outcome-free intended destination D_int: the intended receiver's
+    q-centre (fold record, observed trajectory class) projected on the initial ball direction. Passes without a direction,
+    with an unknown trajectory class or whose ray does not point at the receiver (projection < V4_DIR_MIN_TRAVEL_M)
+    get NaN; the reason is in `int_status`."""
+    import where_v2 as V2
+    e = observed_destinations(M)
+    ch = option_rows(M, e)
+    ch = ch[ch["is_receiver"].astype(bool)].drop_duplicates(KEYS).reset_index(drop=True)
+    ch = ch.merge(initial_direction(M, ch), on=KEYS, how="left").merge(e[KEYS + ["Dx", "Dy"]], on=KEYS, how="left")
+    known = ch["traj_obs"].isin(TRAJS).to_numpy()
+    qc = q_centres(M, ch, M.r_fold)
+    lof = (ch["traj_obs"] == "lofted").to_numpy()
+    cx, cy = np.where(lof, qc["lofted"][0], qc["ground"][0]), np.where(lof, qc["lofted"][1], qc["ground"][1])
+    th = ch["theta"].to_numpy(float)
+    Dx, Dy, s = V2.ray_destination(ch["bx"].to_numpy(float), ch["by"].to_numpy(float), np.nan_to_num(th), cx, cy,
+                                   P.V4_DIR_MIN_TRAVEL_M.value)
+    status = np.where(~np.isfinite(th), "no_direction", np.where(~known, "traj_unknown",
+                                                                 np.where(np.isfinite(Dx), "ok", "ray_misses_receiver")))
+    ok = status == "ok"
+    return ch[KEYS + ["player_id", "succ", "traj_obs", "Dx", "Dy"]].assign(
+        Dx_int=np.where(ok, Dx, np.nan), Dy_int=np.where(ok, Dy, np.nan), ray_s=s, theta=th, int_status=status)
+
+
+SCORE_COLS = ["p_success", "p_executable", "v_success", "v_loss", "v_not_executed", "ev", "traj"]
+
+
+def score_points(M: Match, keys: pd.DataFrame, X: np.ndarray, Y: np.ndarray, rho: float) -> pd.DataFrame:
+    """One aim per pass (keys row i at (X[i], Y[i])): point features (best-placed receiver) and the scored components
+    of the aim option at kernel scale rho."""
+    feats, parts = [], []
+    for i in range(len(keys)):
+        rows = option_rows(M, keys.iloc[[i]])
+        f = point_features(M, rows, X[[i]], Y[[i]])
+        feats.append({k: f[k][0] for k in ("recv", "p", "late", "lofted", "offc", "margin")})
+        parts.append(lattice_aims(M, rows, X[[i]], Y[[i]], f["recv"], rho, 0))
+    if not parts:
+        return pd.DataFrame(columns=["recv", "praw", "late", "lofted", "offc", "margin"] + SCORE_COLS)
+    sc = score_chunked(M, with_oidx(M, pd.concat(parts, ignore_index=True)), P.WHERE_BATCH_AIMS.value)
+    return pd.DataFrame(feats).rename(columns={"p": "praw"}).join(sc[SCORE_COLS])
+
+
+def destination_table(M: Match, limit: int, seed: int) -> pd.DataFrame:
+    """WHERE v2 `dest` rows: every executed pass of the option set scored as an aim (best-placed receiver, rho = 1) at its
+    intended destination D_int (pt = "int", the training and K2a'' point) and at its observed destination (pt = "obs",
+    the K2a' point of amendment 3, reported only)."""
+    e = intended_destinations(M)
+    if limit:
+        e = e.iloc[np.sort(np.random.default_rng(seed).choice(len(e), min(limit, len(e)), replace=False))] \
+            .reset_index(drop=True)
+    out = []
+    for pt, cx, cy in (("int", "Dx_int", "Dy_int"), ("obs", "Dx", "Dy")):
+        q = e[e[cx].notna() & e[cy].notna()].reset_index(drop=True)
+        s = score_points(M, q, q[cx].to_numpy(float), q[cy].to_numpy(float), 1.0)
+        out.append(q[KEYS + ["player_id", "succ", "traj_obs", "int_status"]].assign(pt=pt, X=q[cx].to_numpy(float),
+                                                                                    Y=q[cy].to_numpy(float)).join(s))
+    miss = e[e["int_status"] != "ok"][KEYS + ["player_id", "succ", "traj_obs", "int_status"]].assign(pt="int")
+    ch = option_rows(M, e)
+    ch = ch[ch["is_receiver"].astype(bool) & ch["traj_obs"].isin(TRAJS)].reset_index(drop=True)
+    obs = s_eid(ch[KEYS]).assign(p_c7_obs=c7_observed_trajectory(M, ch)) if len(ch) else \
+        pd.DataFrame(columns=KEYS + ["p_c7_obs"])
+    return pd.concat(out + [miss], ignore_index=True).merge(obs, on=KEYS, how="left")
 
 
 def c7_observed_trajectory(M: Match, frame: pd.DataFrame) -> np.ndarray:

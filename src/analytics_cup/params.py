@@ -654,6 +654,21 @@ WHERE_K1_MATCH_TOL_M = Param(5.0, "REGLA", "K1' placebo state (GATE amendment 3)
 WHERE_K1_MATCH_TOL_SENS = Param((3.0, 8.0), "REGLA", "K1' match tolerance sensitivity (reported)")
 WHERE_PRETEST_MATCHES = Param((1925299, 2007721, 2015213, 1874553), "REGLA",
                               "seeded pretest matches of the WHEN + WHERE GATE (section 2)")
+WHERE_V2_DRAW_SEED = Param(20261203, "REGLA", "WHERE v2 match draw: rng.choice(sorted candidates, 4, replace=False); "
+                                             "candidates = 20 matches minus the 4 burned pretest matches, minus the 4 "
+                                             "WHEN v2 matches (1996435, 1899585, 2006229, 2010085), minus 2013725")
+WHERE_V2_MATCHES = Param((2006363, 2007448, 2011166, 2016236), "REGLA", "WHERE v2 pretest matches (WHERE_V2_DRAW_SEED)")
+WHERE_V2_FIT_POOL = Param((1874553, 1925299, 2007721, 2013725, 2015213), "REGLA",
+                          "matches whose intended destinations fit the WHERE v2 recalibration map: the 4 burned pretest "
+                          "matches and 2013725 (Figure 1 case, already inspected); no WHERE v2 match, no WHEN v2 match and "
+                          "none of the 7 untouched matches. Pool matches get a leave-one-match-out map, others the frozen "
+                          "map of the whole pool")
+WHERE_V2_RECAL_SPEC = Param(("lp",), "REGLA", "WHERE v2 recalibration features (where_v2.recal_design): logit P_v2 = "
+                                              "b0 + b1 logit P; chosen by leave-one-match-out log-loss on the fit pool "
+                                              "(development); sensitivity: + lpraw, late_pos, offc, margin")
+WHERE_V2_SUPPORT_Q = Param(0.01, "REGLA", "WHERE v2 support box: an aim needs praw >= the q-quantile and late, offc <= "
+                                          "the (1 - q)-quantiles of the played intended destinations of the fit pool; "
+                                          "sensitivity 0.005 / 0.02 / none")
 V8_SURF_SPACE_CUTS = Param((5.0, 10.0), "REGLA", "descriptive cut points (m) of s3 distances")
 V8_SURF_GRID_TOL = Param((0.10, 0.02), "REGLA", "grid stability: mean |dEV_best| < 10 % of mean |EV_surf - EV_C7|; "
                                                 "mean |dp| < 0.02")
