@@ -265,10 +265,29 @@ def weighted_mean_interval(x: np.ndarray, w: np.ndarray, level: float | None = N
     return Interval(float(np.nanmean(x)), float(np.quantile(wm, a)), float(np.quantile(wm, 1 - a)))
 
 
+def cluster_t_interval(x: np.ndarray, clusters: np.ndarray, level: float | None = None) -> Interval:
+    """Mean of the finite x with a cluster-robust t interval valid for few clusters: CR2 (Bell-McCaffrey) variance of
+    the mean, sum_c (sum_{i in c} (x_i - mean))^2 / (1 - n_c / n) / n^2, and Student t with G - 1 degrees of freedom
+    (GATE_v2: the percentile cluster bootstrap missed ~12 % instead of 5 % with 8 clusters)."""
+    from scipy.stats import t as student_t
+    level = P.WHEN_CI_LEVEL.value if level is None else level
+    ok = np.isfinite(x)
+    x, clusters = np.asarray(x, float)[ok], np.asarray(clusters)[ok]
+    _, inv = np.unique(clusters, return_inverse=True)
+    n, m = len(x), float(x.mean())
+    sums = np.bincount(inv, weights=x - m)
+    sizes = np.bincount(inv)
+    se = float(np.sqrt(np.sum(sums ** 2 / (1 - sizes / n)) / n ** 2))
+    half = float(student_t.ppf(1 - (1 - level) / 2, len(sizes) - 1)) * se
+    return Interval(m, m - half, m + half)
+
+
 def bootstrap_intervals(x: np.ndarray, clusters: np.ndarray, level: float | None = None) -> dict[str, Interval]:
-    """Cluster bootstrap (B and seed from params) and possession-level bootstrap of the mean of x."""
+    """Intervals of the mean of x: "cluster" (gating, GATE_v2) = cluster_t_interval; "cluster_bootstrap" = the v1
+    percentile cluster bootstrap and "possession" = the possession-level bootstrap (B and seed from params), reported."""
     B, seed = P.WHEN_BOOT_B.value, P.WHEN_BOOT_SEED.value
-    return {"cluster": weighted_mean_interval(x, cluster_weights(clusters, B, seed), level),
+    return {"cluster": cluster_t_interval(x, clusters, level),
+            "cluster_bootstrap": weighted_mean_interval(x, cluster_weights(clusters, B, seed), level),
             "possession": weighted_mean_interval(x, unit_weights(len(x), B, seed), level)}
 
 

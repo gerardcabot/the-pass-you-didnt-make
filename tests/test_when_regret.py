@@ -291,6 +291,42 @@ def test_time_block_clusters_split_by_period_and_block_length():
     assert lab[3] == lab[4] != lab[0]
 
 
+def test_cluster_t_interval_with_one_unit_per_cluster_is_the_classic_t_interval():
+    from scipy import stats
+    x = np.array([0.3, -0.1, 0.8, 0.2, 0.5, -0.4])
+    iv = WR.cluster_t_interval(x, np.arange(6).astype(str))
+    half = stats.t.ppf(0.975, 5) * x.std(ddof=1) / np.sqrt(6)
+    assert abs(iv.estimate - x.mean()) < 1e-15
+    assert abs(iv.lo - (x.mean() - half)) < 1e-12 and abs(iv.hi - (x.mean() + half)) < 1e-12
+
+
+def test_cluster_t_interval_covers_about_95_percent_with_8_unequal_clusters():
+    rng = np.random.default_rng(18)
+    sizes = np.array([300, 450, 380, 520, 410, 290, 470, 400])
+    clusters = np.repeat(np.arange(8), sizes).astype(str)
+    hits = 0
+    for _ in range(600):
+        x = np.repeat(rng.normal(0, 0.5, 8), sizes) + rng.normal(0, 1.0, sizes.sum())
+        iv = WR.cluster_t_interval(x, clusters)
+        hits += iv.lo <= 0 <= iv.hi
+    assert 0.92 <= hits / 600 <= 0.98
+
+
+def test_cluster_t_interval_ignores_non_finite_values():
+    x = np.array([0.1, np.nan, 0.3, 0.2, np.inf, 0.4])
+    iv = WR.cluster_t_interval(x, np.array(["a", "a", "b", "b", "c", "c"]))
+    assert np.isfinite([iv.estimate, iv.lo, iv.hi]).all() and abs(iv.estimate - 0.25) < 1e-15
+
+
+def test_bootstrap_intervals_gate_on_the_cluster_t_interval():
+    rng = np.random.default_rng(19)
+    clusters = np.repeat(np.arange(8), 40).astype(str)
+    x = rng.normal(size=320)
+    iv = WR.bootstrap_intervals(x, clusters)
+    assert iv["cluster"] == WR.cluster_t_interval(x, clusters)
+    assert {"cluster", "cluster_bootstrap", "possession"} <= set(iv)
+
+
 def test_inside_is_true_only_within_the_bounds():
     iv = WR.Interval(1.0, 0.5, 1.5)
     assert WR.inside(1.2, iv) and WR.inside(0.5, iv) and not WR.inside(1.6, iv) and not WR.inside(np.nan, iv)

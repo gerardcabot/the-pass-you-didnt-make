@@ -190,6 +190,7 @@ def cmd_verdict(a: argparse.Namespace) -> None:
     r1_out = WR.w1(tab[multi], cl[multi])
     for sc, v in r1.items():
         rows.append((f"W1 x{sc:g}", fmt(v["intervals"]["cluster"]), v["pass"]))
+        rows.append((f"W1 x{sc:g} v1 percentile cluster boot", fmt(v["intervals"]["cluster_bootstrap"]), "reported"))
         rows.append((f"W1 x{sc:g} possession boot", fmt(v["intervals"]["possession"]), "reported"))
         rows.append((f"W1 x{sc:g} one-touch out", fmt(r1_out[sc]["intervals"]["cluster"]), "reported"))
     w1_pass = all(v["pass"] for v in r1.values())
