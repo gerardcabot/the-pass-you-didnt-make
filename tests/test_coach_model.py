@@ -324,6 +324,36 @@ def test_a_weight_near_zero_does_not_make_the_fit_warn() -> None:
     assert r["agreement_hi_now"] >= r["agreement_target"] and r["more_labels"] == 0
 
 
+def test_the_check_simulates_the_match_structure_of_the_real_labels(monkeypatch, tmp_path: Path) -> None:
+    t = synthetic_table(34, 2000)
+    counts = {3: 30, 7: 12, 11: 6}
+    picks = C.coach_choice(t, true_model(t)).loc[lambda x: x["is_best_priority"]]
+    labels = pd.concat([picks[picks["match_id"] == m].head(c) for m, c in counts.items()])
+    fit = C.fit_coach_model(labels[["match_id", "event_id", "receiver_id"]], t, FEATURES, check=False)
+    assert fit.label_counts == counts
+    assert C.CoachModel.load(fit.save(tmp_path / "m.json")).label_counts == counts
+    drawn = []
+    real = C._structured
+    monkeypatch.setattr(C, "_structured", lambda d, c, k, rng: drawn.append(
+        pd.Series(d.match[real(d, c, k, rng)]).value_counts().to_dict()) or real(d, c, k, rng))
+    power = C.label_power(t, fit, sizes=[48, 96], reps=3, label_counts=counts, seed=2)
+    assert drawn[:3] == [counts] * 3 and drawn[3:] == [{m: 2 * c for m, c in counts.items()}] * 3
+    per_size = power.groupby("n_labels").first()
+    assert (per_size["matches"] == 3).all()
+    assert per_size[["agreement_same_matches", "agreement_other_matches"]].notna().all().all()
+    np.testing.assert_allclose(per_size["agreement"], per_size["agreement_other_matches"])
+    seen = []
+    monkeypatch.setattr(C, "label_power", lambda *a, **k: seen.append(k) or power[power["n_labels"] == 48])
+    r = C.check_labels(fit, t, reps=3).iloc[0]
+    assert seen[0]["label_counts"] == counts and "matches" not in seen[0]
+    assert np.isfinite(r["agreement_same_now"]) and r["agreement_now"] == r["agreement_other_now"]
+    monkeypatch.undo()
+    with pytest.raises(ValueError, match="whole multiple"):
+        C.label_power(t, fit, sizes=[50], reps=1, label_counts=counts)
+    with pytest.raises(ValueError, match="labels in match 3"):
+        C.label_power(t, fit, reps=1, label_counts={3: 10_000})
+
+
 def test_labels_needed_says_when_every_simulated_fit_failed() -> None:
     t = synthetic_table(33, 400)
     power = C.label_power(t, true_model(t), sizes=[1], reps=4, seed=1, penalty="none")
