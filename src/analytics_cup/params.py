@@ -2232,6 +2232,24 @@ WW3_PILOT_REPS = Param(20, "NUMERIC", "pilot A0: bootstrap replicates of WW3_PIL
 WW3_PILOT_POSSESSIONS = Param(50, "NUMERIC", "pilot A0: seeded possessions of WW3_PILOT_MATCH")
 WW3_IDENTITY_TOL = Param(0.02, "NUMERIC", "pilot A0 reproduction check: identity replicate (every training match once) vs "
                                           "the v1.0 fold record, max relative |d par| (Nelder-Mead tolerance)")
+WW3_A1_DRAWS = Param(20, "NUMERIC", "K1b-A1: seeded Boltzmann choices of the EV-tilted agent per exhaustive subset "
+                                    "possession (the estimate and the truth are averaged over them)")
+WW3_A1_CHOICE_SET = Param("F", "REGLA", "K1b-A1: options the EV-tilted agent chooses from: F = the full space-time "
+                                        "product (gating, as the A0 perfect agent), C = the teammates at the real "
+                                        "release (the set lambda is learned on; reported)")
+WW3_HOLD_TAIL = Param("lower", "REGLA", "K3-tail-hold: tail of the pool's real release-hold distribution tested for the "
+                                        "hold time of o*_F (lower = releases earlier after the reception than real "
+                                        "passes, where P and f are off their release frames; the upper tail is reported)")
+WW3_N1_EPS_FACTOR = Param(0.5, "REGLA", "N1: the subset re-run scores the aims with WHERE_EPS_P times this factor "
+                                        "(GATE_when_where_v3 4b: EPS_P vs EPS_P / 2)")
+WW3_REFREEZE_FREE = Param(("pipeline/ww3_verdict.py", "pipeline/ww3_refreeze.py", "pipeline/ww3_sens.py",
+                           "pipeline/lib/ww3_checks.py"), "REGLA",
+                          "files a re-freeze after phase A may change freely (verdict, re-freeze and re-run drivers, "
+                          "their helpers: no phase A stage imports them); besides these only tests/, *.md and new "
+                          "params of WW3_REFREEZE_ADDITIVE may change, else the re-freeze is refused")
+WW3_REFREEZE_ADDITIVE = Param(("src/analytics_cup/params.py",), "REGLA",
+                              "files a re-freeze may change only by adding new top-level assignments: every statement "
+                              "of the phase A commit is kept, unchanged and in order")
 
 if os.environ.get(WHEN_Q_NODES_ENV.value):
     STEP3_V9_Q_NODES = replace(STEP3_V9_Q_NODES, value=int(os.environ[WHEN_Q_NODES_ENV.value]),

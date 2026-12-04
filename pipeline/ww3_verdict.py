@@ -2,14 +2,16 @@
 
     python pipeline/ww3_verdict.py --work W
 
-Reads only W/frozen.json, the phase-B results (W/B/m<M>/b*/res, point and all tables) and the phase-B dest files;
-refuses without the approval marker. Every interval is CR2 with t(G - 1), clusters = matches; the five claims are
+Reads only W/frozen.json (with the pool inputs of ww3_refreeze.py), the phase-B results (W/B/m<M>/b*/res, point and all
+tables, the f inputs of each batch scratch), the NW / N1 re-runs (W/B/sens/<variant>, ww3_sens.py) and the phase-B dest
+files; refuses without the approval marker. Every interval is CR2 with t(G - 1), clusters = matches; the five claims are
 Holm-adjusted together; WHEN and WHERE get separate verdicts. A gating row that is not computed makes its verdict
 INCOMPLETE (never a silent pass) -> W/B/verdict.json and W/B/verdict.md.
 """
 import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import argparse
 import json
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -19,18 +21,18 @@ from scipy import stats
 import lcb as L
 import where_v2 as V2
 import ww3 as X
+import ww3_checks as C
+import ww3_refreeze as RF
 import ww3_run as R
+import ww3_sens as S
 from analytics_cup import params as P
+from analytics_cup import when_regret as WR
 
 WHEN_CLAIMS, WHERE_CLAIMS = ("H_T", "K1*-T", "W2"), ("H_W", "K1*-W")
 WHEN_CHECKS = ("K-sel", "K1b-A0", "K1b-A1", "K2b", "W4a", "K3-tail-hold", "N-prune", "N-B", "N-frame", "NW", "W4b")
 WHERE_CHECKS = ("K-sel", "K1b-A0", "K1b-A1", "K2a''", "K2b", "K3-edge", "K3-tail-space", "K5", "N-prune", "N-B",
                 "N-lattice", "N1")
-NOT_COMPUTED = {"K1b-A1": "EV-tilted agent: Boltzmann lambda not learned in phase A yet",
-                "W4a": "hold-stratum LR test: release f inputs are kept in each batch scratch; code pending",
-                "W4b": "f support at non-release frames: code pending",
-                "K3-tail-hold": "real release-hold PIT: window definition pending author decision",
-                "NW": "Q-nodes 14 vs 28 re-run: not scheduled", "N1": "EPS_P / 2 re-run: not scheduled"}
+RERUNS = {"NW": "nw", "N1": "n1"}
 
 
 def ci_mean(x: np.ndarray, cl: np.ndarray) -> tuple[float, float, float]:
@@ -48,7 +50,37 @@ def equiv_rule(same: np.ndarray, d: np.ndarray, sd: float) -> dict:
                 pass_=bool(share >= P.WHEN_NW_ARGMAX_SHARE.value and sd > 0 and md / sd < P.WHEN_NW_DR_SD_SHARE.value))
 
 
-def table(work: Path, fz: dict) -> tuple[pd.DataFrame, list]:
+def not_computed(reason: str) -> dict:
+    return dict(pass_=None, reason=reason)
+
+
+def oos_rows(work: Path, bounds: dict | None) -> tuple[set | None, str]:
+    """(clone event id, player id) of the options whose f inputs lie outside the frozen pool support (W4b), from the
+    Mode 2 build of every phase-B batch; None with the reason when the support or a batch's f inputs are missing."""
+    if bounds is None:
+        return None, "no f-input support in frozen.json (run ww3_refreeze.py after phase A)"
+    bad, missing = set(), []
+    for m in P.WW3_VALIDATION.value:
+        for i in range(len(R.load_plan(work, "B", m)[1])):
+            fi = RF.f_inputs(R.mdir(work, "B", m) / f"b{i}")
+            if fi is None:
+                missing.append(f"m{m} b{i}")
+                continue
+            o = C.out_of_support(fi, bounds)
+            bad |= set(zip(fi["event_id"][o], fi["player_id"][o].astype(int)))
+    return (None, f"f inputs missing in {len(missing)} batches, e.g. {missing[:3]}") if missing else (bad, "")
+
+
+def w4b_parts(pos: str, arr: dict, oos: set, alpha: float, delta: float) -> dict:
+    """R_T without the non-release frames whose played-receiver f inputs are out of support (WHEN GATE W4b)."""
+    rel, recv = int(arr["release"]), int(arr["player_id"][int(arr["chosen"])])
+    off = [int(f) for f in np.unique(arr["frame"]) if int(f) != rel]
+    bad = [f for f in off if (f"{pos}{P.WHEN_CLONE_SEP.value}{f}", recv) in oos]
+    red, exact = C.without(arr, np.isin(arr["frame"], bad), alpha, delta)
+    return dict(R_T_w4b=red["R_T"], w4b_exact=exact, n_off=len(off), n_oos=len(bad))
+
+
+def table(work: Path, fz: dict, oos: set | None = None) -> tuple[pd.DataFrame, list]:
     alpha = float(fz["alpha"])
     rows, subs = [], []
     for m, pos, arr in R.all_res(work, "B", tuple(P.WW3_VALIDATION.value)):
@@ -63,7 +95,10 @@ def table(work: Path, fz: dict) -> tuple[pd.DataFrame, list]:
                  p_F=float(arr["p_v2"][st["j_F"]]), p_W=float(arr["p_v2"][st["j_CW"]]),
                  aim_W=bool(arr["kind"][st["j_CW"]] == "aim"), edge_W=bool(arr["edge"][st["j_CW"]]),
                  late_W=float(arr["late"][st["j_CW"]]), offc_W=float(arr["offc"][st["j_CW"]]),
-                 d_edge=float(arr["d_edge"]), d_in_f=float(arr["d_in_f"]), subset=bool(arr["subset"]))
+                 d_edge=float(arr["d_edge"]), d_in_f=float(arr["d_in_f"]), subset=bool(arr["subset"]),
+                 hold=int(arr["release"]) - int(arr["t0"]), hold_F=int(arr["frame"][st["j_F"]]) - int(arr["t0"]))
+        if oos is not None:
+            r.update(w4b_parts(pos, arr, oos, alpha, float(fz["delta"])))
         if pos in oc.index:
             o = oc.loc[pos]
             r["succ"] = float(o["succ"])
@@ -106,6 +141,88 @@ def n_checks(subs: list, alpha: float, delta: float, sd_r: float) -> dict:
         b_d.append(X.decomposition(X.set_refs(half, lv))["R"] - full["R"])
     return {"N-prune": equiv_rule(np.array(prune_same), np.array(prune_d), sd_r),
             "N-B": equiv_rule(np.array(b_same), np.array(b_d), sd_r)}
+
+
+def a1_check(subs: list, alpha: float, pool: dict | None) -> dict:
+    """K1b-A1: the EV-tilted agent on every exhaustive subset possession (truth = replicate b0), gating on the choice
+    set WW3_A1_CHOICE_SET, the other one reported."""
+    lam = (pool or {}).get("lambda_a1", {}).get("lam", np.nan)
+    if not np.isfinite(lam):
+        return not_computed("no Boltzmann lambda in frozen.json (run ww3_refreeze.py after phase A)")
+    by = {}
+    for cs in ("F", "C"):
+        est, true, cl = [], [], []
+        for m, pos, arr in subs:
+            aim, frame = arr["kind"] == "aim", arr["frame"]
+            choice = np.ones(len(frame), bool) if cs == "F" else ~aim & (frame == int(arr["release"]))
+            rng = np.random.default_rng([P.WW3_SEED.value, zlib.crc32(f"{m}{pos}{cs}".encode())])
+            e, tr = C.a1_possession(arr["E"].astype(float), arr["ev_v2"],
+                                    lambda j, aim=aim, frame=frame: X.levels(aim, frame, int(frame[j])),
+                                    alpha, lam, choice, P.WW3_A1_DRAWS.value, rng)
+            est.append(e)
+            true.append(tr)
+            cl.append(m)
+        by[cs] = C.k1b_a1(np.array(est), np.array(true), np.array(cl))
+    return dict(by[P.WW3_A1_CHOICE_SET.value], lam=lam, choice_set=P.WW3_A1_CHOICE_SET.value, by_choice_set=by)
+
+
+def w4a_check(ok: pd.DataFrame) -> dict:
+    """W4a: joint LR test of hold-stratum calibration of P_v2 (the P inside EV) at the real releases, null simulated
+    from the pooled recalibrated P (WHEN GATE_v2 form); the same test on C7 is reported."""
+    hold = ok["hold"].to_numpy(float)
+    out = {}
+    for name, col in (("p_v2", "p_chosen"), ("c7", "p_c7_chosen")):
+        r = WR.w4a_joint(ok[col].to_numpy(float), ok["succ"].to_numpy(float), hold)
+        out[name] = dict(lr=r["lr"], p_value=r["p_value"], pass_=r["pass"], pooled_slope=r["pooled_slope"],
+                         cuts=r["cuts"].tolist(), strata=r["table"].to_dict("records"))
+    return dict(out["p_v2"], c7=out["c7"])
+
+
+def hold_check(t: pd.DataFrame, pool: dict | None) -> dict:
+    """K3-tail-hold: randomized PIT of the hold of o*_F under the pool's real release holds; gating tail
+    WW3_HOLD_TAIL, the other tail reported."""
+    real = (pool or {}).get("hold_real")
+    if not real:
+        return not_computed("no pool release holds in frozen.json (run ww3_refreeze.py after phase A)")
+    by = {}
+    for side in ("lower", "upper"):
+        rng = np.random.default_rng([P.WW3_SEED.value, zlib.crc32(side.encode())])
+        by[side] = C.hold_tail(t["hold_F"].to_numpy(float), np.asarray(real, float), t["match"].to_numpy(),
+                               P.WW3_TAIL_Q.value, side, rng)
+    return dict(by[P.WW3_HOLD_TAIL.value], by_side=by, n_real=len(real))
+
+
+def w4b_check(t: pd.DataFrame, reason: str) -> dict:
+    """W4b: mean R_T without the out-of-support frames inside the CR2 interval of mean R_T; the share of possessions
+    whose reduced decomposition is provably exact under the pruning bound is reported."""
+    if "R_T_w4b" not in t:
+        return not_computed(reason)
+    r = C.inside_own_ci(t["R_T"].to_numpy(), t["R_T_w4b"].to_numpy(), t["match"].to_numpy())
+    return dict(r, frames_out=int(t["n_oos"].sum()), frames_off_release=int(t["n_off"].sum()),
+                share_out=float(t["n_oos"].sum() / max(int(t["n_off"].sum()), 1)),
+                exact_share=float(t["w4b_exact"].mean()))
+
+
+def argmax_and_r(arr: dict, alpha: float) -> tuple[tuple[int, str], float]:
+    st = R.possession_stats(arr, alpha)
+    j = st["j_F"]
+    return (int(arr["frame"][j]), str(arr["opt"][j])), float(st["R"])
+
+
+def rerun_check(work: Path, variant: str, subs: list, alpha: float, sd_r: float) -> dict:
+    """NW / N1: the subset re-run of ww3_sens.py against the main run, the N-prune rule on the LCB-argmax option
+    (frame, option id) and on R."""
+    ws = S.sens_work(work, variant)
+    cov = coverage(ws)
+    if cov["missing"]:
+        return not_computed(f"{variant} re-run unfinished: {len(cov['missing'])} missing, e.g. {cov['missing'][:3]}")
+    main = {(m, pos): argmax_and_r(arr, alpha) for m, pos, arr in subs}
+    rerun = {(m, pos): argmax_and_r(arr, alpha) for m, pos, arr in R.all_res(ws, "B", tuple(P.WW3_VALIDATION.value))}
+    same, d, only = C.paired(main, rerun)
+    if not len(same):
+        return not_computed(f"{variant} re-run: no possession in both runs")
+    return dict(equiv_rule(same, d, sd_r), n=len(same), only_one_run=[f"{m} {p}" for m, p in only],
+                coverage=cov["by_match"])
 
 
 def lattice(work: Path, sd_r: float) -> dict:
@@ -195,7 +312,9 @@ def main() -> None:
                          f"{cov['missing'][:5]}")
     fz = json.loads((a.work / "frozen.json").read_text(encoding="utf-8"))
     alpha, delta = float(fz["alpha"]), float(fz["delta"])
-    t, subs = table(a.work, fz)
+    pool = fz.get("checks")
+    oos, oos_reason = oos_rows(a.work, (pool or {}).get("f_support"))
+    t, subs = table(a.work, fz, oos)
     nul = null_rows(subs, alpha)
     sd_r = float(t["R"].std(ddof=1))
     claims = {}
@@ -211,7 +330,7 @@ def main() -> None:
     w2 = t.dropna(subset=["R_T_placebo"])
     m, se, df = L.cr2_t((w2["R_T_placebo"] - w2["R_T"]).to_numpy(), w2["match"].to_numpy())
     claims["W2"] = dict(mean=m, se=se, df=df, p=L.one_sided_p(m, se, df), n=len(w2))
-    checks = {k: dict(pass_=None, reason=v) for k, v in NOT_COMPUTED.items()}
+    checks = {"K1b-A1": a1_check(subs, alpha, pool), "K3-tail-hold": hold_check(t, pool), "W4b": w4b_check(t, oos_reason)}
     ev = pd.concat([ok.loc[ok[f"sp_{lvl}"].fillna(False).astype(bool), ["match", "succ", f"sp_p_{lvl}"]]
                     .rename(columns={f"sp_p_{lvl}": "p"}) for lvl in ("choice", "time", "where")], ignore_index=True)
     c, clo, chi = ci_mean(ev["succ"] - ev["p"], ev["match"])
@@ -220,6 +339,7 @@ def main() -> None:
     checks["K1b-A0"] = dict(mean=mn, ci=[lo, hi], pass_=bool(lo <= 0))
     s, lo, hi = V2.calibration_slope_cr2(ok["p_c7_chosen"].to_numpy(), ok["succ"].to_numpy(), ok["match"].to_numpy())
     checks["K2b"] = dict(slope=s, ci=[lo, hi], pass_=bool(lo <= 1.1 and hi >= 0.9))
+    checks["W4a"] = w4a_check(ok)
     checks["K2a''"] = k2a(a.work)
     aw, de = t[t["aim_W"]], t.dropna(subset=["d_edge"])
     d, se, df, _ = L.diff_of_means_p(aw["edge_W"].astype(float).to_numpy(), aw["match"].to_numpy(),
@@ -238,6 +358,7 @@ def main() -> None:
     checks.update(n_checks(subs, alpha, delta, sd_r))
     checks["N-lattice"] = lattice(a.work, sd_r)
     checks["N-frame"] = dict(pass_=True, reason=f"frame step {fz['frame_step']}: every frame scored")
+    checks.update({k: rerun_check(a.work, v, subs, alpha, sd_r) for k, v in RERUNS.items()})
     out = dict(alpha=alpha, delta=delta, n_possessions=len(t), n_subset=len(subs), coverage=cov["by_match"],
                means=t[["R", "R_C", "R_W", "R_T"]].mean().to_dict(), claims=claims, checks=checks,
                verdict=verdict(claims, checks, cov["missing"]))
