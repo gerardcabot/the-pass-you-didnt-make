@@ -2188,18 +2188,21 @@ WW3_LCB_ALPHA = Param(None, "LEARNED", "quantile level of the bootstrap distribu
                                        "sensitivity: its match-bootstrap 2.5 / 97.5 % quantiles. None until phase A")
 WW3_PRUNE_DELTA = Param(None, "LEARNED", "upper bound of L_pair(o) - (EV(o) - EV(chosen)) over fully scored options of "
                                          "the pool, used to stop replicate scoring; checked by N-prune. None until phase A")
-WW3_SUBSET_N = Param(20, "REGLA", "seeded possessions per match scored exhaustively (every option of the full space-time "
-                                  "product under every replicate): N-prune, N-B, N-lattice, K1b and the null of H_T / H_W")
+WW3_SUBSET_N = Param(3, "NUMERIC", "seeded possessions per match scored exhaustively (every option of the full space-time "
+                                   "product under every replicate): delta (pool), N-prune, N-B, N-lattice, K1b and the "
+                                   "null of H_T / H_W. 3 = cost (pilot A0: 44 CPU-min per exhaustive possession; 57 "
+                                   "possessions = 42 CPU-h); GATE draft 3")
 WW3_COARSE_STEP = Param(2, "NUMERIC", "coarse-to-fine lattice of every candidate frame: coarse aims on every 2nd node of "
                                       "the h = 2 m lattice (WHERE_AIM_COARSE_STEP), fine neighbours of the best coarse "
                                       "aims; accepted only by N-lattice (refine vs every node, NW criterion) on the "
                                       "exhaustive subset, else every node is scored")
 WW3_FRAME_STEP_CANDIDATES = Param((2, 3), "NUMERIC", "frame steps tried by the frame-step NW check (every k-th candidate "
                                                      "frame counted back from the release, release kept)")
-WW3_FRAME_STEP = Param(None, "LEARNED", "largest k of WW3_FRAME_STEP_CANDIDATES whose per-possession argmax frame is "
+WW3_FRAME_STEP = Param(1, "LEARNED", "largest k of WW3_FRAME_STEP_CANDIDATES whose per-possession argmax frame is "
                                         "within WHEN_NW_FRAME_TOLERANCE of the every-frame argmax in >= "
                                         "WHEN_NW_ARGMAX_SHARE of the burned pilot possessions and mean |d Ref| <= "
-                                        "WHEN_NW_DR_SD_SHARE SD(Ref); 1 (every frame) if none passes. None until A0")
+                                        "WHEN_NW_DR_SD_SHARE SD(Ref); 1 (every frame) if none passes. Pilot A0: k = 2 "
+                                        "gave 0.917 < 0.95, so 1")
 WW3_PILOT_EXHAUSTIVE = Param(5, "NUMERIC", "pilot A0: possessions scored on every feasible node under every pilot "
                                            "replicate (learned delta, share of options scored after pruning)")
 WW3_TAIL_Q = Param(0.05, "REGLA", "K3-tail: tail mass of the real (played) distribution against which the selected "
@@ -2212,8 +2215,16 @@ WW3_AKM_SIMS = Param(10000, "NUMERIC", "draws of max_j |xi_j| / sigma_j for the 
 WW3_AKM_MAX_FLOATS = Param(2 ** 24, "NUMERIC", "AKM projection: draws are made in chunks of at most this many floats "
                                                "(chunk x K, 128 MB); the K x K eigendecomposition is not chunked, so K "
                                                "must be the pruned candidate set (a few thousand at most)")
-WW3_WORKERS = Param(3, "NUMERIC", "parallel processes of the refit and scoring stages (author decision 2026-12-03; each "
-                                  "< 4 GB, measured in the pilot)")
+WW3_WORKERS = Param(10, "NUMERIC", "parallel processes of phases A and B (author decision 2026-12-04: 14 cores, 36 "
+                                   "GB; pilot A0 peak 1.7-2.7 GB per process)")
+WW3_POOL_N = Param(300, "NUMERIC", "seeded executed-pass possessions per pool match scored in phase A (alpha and delta "
+                                   "learning; author decision 2026-12-04, sampling_vs_full_power.md)")
+WW3_ROUND1_SHARE = Param(0.02, "NUMERIC", "replicate round 1 scores the C options, the comparators and this share of the "
+                                          "largest gaps; round 2 every option the exact bound does not exclude. Cost "
+                                          "only: the Refs are exact for any value (lib/ww3.py, tested); pilot A0 "
+                                          "exhaustive data: 2-66 % of options scored per possession")
+WW3_TIME_K = Param(4, "REGLA", "time level of the selected-and-played sample: argmax over F within this many frames of "
+                              "the release, same receiver (design_lcb.md section 3)")
 WW3_PILOT_FOLD = Param(4, "REGLA", "pilot A0: refits of this fold (pool test matches 1874553, 1996435)")
 WW3_PILOT_MATCH = Param(1874553, "REGLA", "pilot A0: scored match (burned pool)")
 WW3_PILOT_REPS = Param(20, "NUMERIC", "pilot A0: bootstrap replicates of WW3_PILOT_FOLD (plus the identity replicate 0)")
