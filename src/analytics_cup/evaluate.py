@@ -35,6 +35,7 @@ import numpy as np
 import pandas as pd
 
 from . import params as P
+from .coach import CoachModel, coach_choice
 from .dimensions import (OptionFunction, add_dimension_columns, add_priority_columns, dimension_scales, is_group_max,
                          needs_scales, receiver_pressure, registry_key, resolve_priorities, value_dimension,
                          weighted_dimensions)
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
 
 KEYS = ["match_id", "event_id"]
 OKEYS = KEYS + ["player_id"]
-Priorities = str | Mapping[str, float]
+Priorities = str | Mapping[str, float] | CoachModel
 
 PASS_COLUMNS = ["match_id", "event_id", "period", "frame", "minute", "team_id", "passer_id", "passer_name",
                 "pass_outcome", "ball_x", "ball_y", "goal_x", "d_pass", "ev_typical", "no_good_option",
@@ -496,13 +497,17 @@ def _select_event(t: pd.DataFrame, match_id: int, event_id: str | None, frame: i
 
 
 def _finish(sel: pd.DataFrame, priorities: Priorities, opendata: str | Path | None, cache: Path) -> pd.DataFrame:
-    weights = resolve_priorities(priorities)
-    scales = _dimension_scales(cache, weighted_dimensions(weights)) if needs_scales(weights) else None
+    model = priorities if isinstance(priorities, CoachModel) else None
+    weights = None if model is not None else resolve_priorities(priorities)
+    scales = (_dimension_scales(cache, weighted_dimensions(weights))
+              if weights is not None and needs_scales(weights) else None)
     t = sel.reset_index(drop=True).copy()
     roster = _roster(_opendata_dir(opendata), int(t["match_id"].iloc[0]))
     t["passer_name"] = pd.array([roster.get(int(p), (None, None))[0] for p in t["passer_id"]], dtype="string")
     t["receiver_name"] = pd.array([roster.get(int(p), (None, None))[0] for p in t["receiver_id"]], dtype="string")
     t["receiver_number"] = pd.array([roster.get(int(p), (None, None))[1] for p in t["receiver_id"]], dtype="Int64")
+    if model is not None:
+        return coach_choice(add_dimension_columns(t[BASE_COLUMNS]), model)
     return add_priority_columns(add_dimension_columns(t[BASE_COLUMNS]), weights, scales)
 
 

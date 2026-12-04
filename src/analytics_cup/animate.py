@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from . import params as P
+from .coach import CoachModel
 from .evaluate import Priorities, _match_dir, _opendata_dir, _option_layer, _pitch, _zoom_limits, evaluate_pass
 
 if TYPE_CHECKING:
@@ -122,6 +123,9 @@ def _seconds(value: float | None, default: P.Param) -> float:
 
 
 def _label(priorities: Priorities) -> tuple[str, str]:
+    if isinstance(priorities, CoachModel):
+        weights = ", ".join(f"{k.replace('_', ' ')} {v:+.2g}" for k, v in priorities.weights.items())
+        return priorities.name, f"coach model, weights per within-set SD: {weights}"
     if isinstance(priorities, str):
         return (P.ANIM_PRIORITY_LABELS.value.get(priorities, priorities.replace("_", " ")),
                 P.ANIM_PRIORITY_NOTES.value.get(priorities, ""))
@@ -133,7 +137,7 @@ def _load(match_id: int, event_id: str, priorities: Sequence[Priorities] | Prior
           opendata: str | Path | None, table: pd.DataFrame | None, bundle: "Bundle | None",
           match_dir: str | Path | None, before: float, after: float) -> _Source:
     mid, eid = int(match_id), str(event_id)
-    names = [priorities] if isinstance(priorities, (str, Mapping)) else list(priorities)
+    names = [priorities] if isinstance(priorities, (str, Mapping, CoachModel)) else list(priorities)
     if not names:
         raise ValueError("priorities: give at least one priority")
     if table is None:

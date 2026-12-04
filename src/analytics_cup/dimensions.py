@@ -248,6 +248,14 @@ def add_priority_columns(table: pd.DataFrame, weights: Mapping[str, float],
     for k in P.API_COACH_OBJECTIVES.value:
         if k in weights:
             score = score + (weights[k] * coach_objective(out, k)).where(coach_feasible(out))
+    return add_priority_outcomes(out, score)
+
+
+def add_priority_outcomes(table: pd.DataFrame, score: pd.Series) -> pd.DataFrame:
+    """The priority columns of add_priority_columns from a score per option (NaN = not eligible as the best): a copy of
+    table with priority_score (score on is_option rows), is_best_priority, ev_cost, follows_priority and
+    ev_cost_of_choice_vs_priority."""
+    out = table.copy()
     out["priority_score"] = np.where(out["is_option"], score, np.nan)
     out["is_best_priority"] = is_group_max(out, "priority_score")
     keys = [out[k] for k in PASS_KEYS]
