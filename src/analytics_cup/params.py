@@ -2233,13 +2233,12 @@ WW3_PILOT_POSSESSIONS = Param(50, "NUMERIC", "pilot A0: seeded possessions of WW
 WW3_IDENTITY_TOL = Param(0.02, "NUMERIC", "pilot A0 reproduction check: identity replicate (every training match once) vs "
                                           "the v1.0 fold record, max relative |d par| (Nelder-Mead tolerance)")
 WW3_A1_DRAWS = Param(20, "NUMERIC", "K1b-A1: seeded Boltzmann choices of the EV-tilted agent per exhaustive subset "
-                                    "possession (the estimate and the truth are averaged over them)")
-WW3_A1_CHOICE_SET = Param("F", "REGLA", "K1b-A1: options the EV-tilted agent chooses from: F = the full space-time "
-                                        "product (gating, as the A0 perfect agent), C = the teammates at the real "
-                                        "release (the set lambda is learned on; reported)")
-WW3_HOLD_TAIL = Param("lower", "REGLA", "K3-tail-hold: tail of the pool's real release-hold distribution tested for the "
-                                        "hold time of o*_F (lower = releases earlier after the reception than real "
-                                        "passes, where P and f are off their release frames; the upper tail is reported)")
+                                    "possession, over the full space-time product (each draw is one point of the "
+                                    "estimated-on-true regression)")
+WW3_HOLD_TAIL = Param("lower", "REGLA", "K3-tail-hold: tail of the pool's real release-hold distribution in which the "
+                                        "hold of o*_F is compared with the possession's own real hold (lower = earlier "
+                                        "after the reception, where P and f are off their release frames; the upper "
+                                        "tail is vacuous since the hold of o*_F <= the real hold, reported)")
 WW3_N1_EPS_FACTOR = Param(0.5, "REGLA", "N1: the subset re-run scores the aims with WHERE_EPS_P times this factor "
                                         "(GATE_when_where_v3 4b: EPS_P vs EPS_P / 2)")
 WW3_REFREEZE_FREE = Param(("pipeline/ww3_verdict.py", "pipeline/ww3_refreeze.py", "pipeline/ww3_sens.py",

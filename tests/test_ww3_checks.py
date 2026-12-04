@@ -47,36 +47,46 @@ def test_boltzmann_lambda_recovers_a_known_lambda():
     assert fit["converged"] and abs(fit["lam"] - 20) < 3 * fit["se"]
 
 
-def test_k1b_a1_passes_when_the_reference_finds_the_gain_and_fails_when_it_absorbs_it():
-    def run(noise: float, alpha: float) -> dict:
-        rng = np.random.default_rng(1)
-        est, true, cl = [], [], []
-        for g in range(6):
-            for _ in range(5):
-                a = _arr(rng, noise=noise)
-                aim, frame = a["kind"] == "aim", a["frame"]
-                e, t = C.a1_possession(a["E"], a["ev_v2"], lambda j: X.levels(aim, frame, int(frame[j])), alpha, 10.0,
-                                       np.ones(len(frame), bool), 10, rng)
-                est.append(e)
-                true.append(t)
-                cl.append(g)
-        return C.k1b_a1(np.array(est), np.array(true), np.array(cl))
-    good = run(0.005, 0.5)
-    assert good["pass_"] and good["ci"][0] > 0
-    absorbed = run(0.5, 0.05)
-    assert not absorbed["pass_"] and absorbed["est_minus_true_ci"][1] < 0
+def _a1(informative: bool, noise: float, alpha: float) -> dict:
+    rng = np.random.default_rng(1)
+    est, true, cl = [], [], []
+    for g in range(6):
+        for _ in range(5):
+            a = _arr(rng, noise=noise)
+            E = a["E"] if informative else rng.normal(0, noise, a["E"].shape)
+            aim, frame = a["kind"] == "aim", a["frame"]
+            e, t = C.a1_possession(E, a["ev_v2"], lambda j: X.levels(aim, frame, int(frame[j])), alpha, 10.0, 10, rng)
+            est.append(e)
+            true.append(t)
+            cl.append(np.full(len(e), g))
+    return C.k1b_a1(np.concatenate(est), np.concatenate(true), np.concatenate(cl))
 
 
-def test_randomized_pit_is_uniform_on_whole_frames_and_hold_tail_flags_early_releases():
+def test_k1b_a1_gates_on_discrimination_not_on_the_conservative_bias():
+    conservative = _a1(True, 0.01, 0.05)
+    assert conservative["pass_"] and conservative["slope_ci"][0] > 0 and conservative["bias_ci"][1] < 0
+    blind = _a1(False, 0.01, 0.05)
+    assert not blind["pass_"] and blind["slope_ci"][0] <= 0
+
+
+def test_randomized_pit_is_uniform_on_whole_frames():
     rng = np.random.default_rng(2)
     real = rng.integers(0, 40, 5000).astype(float)
-    u = C.randomized_pit(rng.integers(0, 40, 20000).astype(float), real, rng)
+    u = C.randomized_pit(rng.integers(0, 40, 20000).astype(float), real, rng.uniform(size=20000))
     assert abs(np.mean(u < 0.05) - 0.05) < 0.006 and abs(np.mean(u) - 0.5) < 0.01
+
+
+def test_hold_tail_is_paired_with_the_possession_s_own_real_hold():
+    rng = np.random.default_rng(2)
+    real = rng.integers(0, 40, 5000).astype(float)
     cl = np.repeat(np.arange(10), 60)
-    same = C.hold_tail(rng.integers(0, 40, 600).astype(float), real, cl, 0.05, "lower", rng)
-    assert same["pass_"]
-    early = C.hold_tail(np.zeros(600), real, cl, 0.05, "lower", rng)
-    assert not early["pass_"] and early["share"] == pytest.approx(1.0)
+    own_short = rng.integers(0, 3, 600).astype(float)
+    at_release = C.hold_tail(own_short, own_short, real, cl, 0.05, "lower", rng)
+    assert at_release["pass_"] and at_release["diff"] == 0 and at_release["share_selected"] > 0.05
+    own = rng.integers(5, 40, 600).astype(float)
+    early = C.hold_tail(np.zeros(600), own, real, cl, 0.05, "lower", rng)
+    assert not early["pass_"] and early["diff"] == pytest.approx(1.0)
+    assert C.hold_tail(np.zeros(600), own, real, cl, 0.05, "upper", rng)["pass_"]
 
 
 def test_without_frames_matches_the_full_decomposition_and_flags_inexact_pruning():
@@ -95,11 +105,18 @@ def test_without_frames_matches_the_full_decomposition_and_flags_inexact_pruning
     assert not exact
 
 
-def test_inside_own_ci_and_paired_runs():
+def test_w4b_is_one_sided_and_nan_inputs_are_out_of_support():
     rng = np.random.default_rng(4)
     full, cl = rng.normal(1.0, 0.1, 120), np.repeat(np.arange(12), 10)
-    assert C.inside_own_ci(full, full + 0.001, cl)["pass_"]
-    assert not C.inside_own_ci(full, full * 0.5, cl)["pass_"]
+    assert C.not_below_own_ci(full, full * 0.999, cl)["pass_"]
+    assert C.not_below_own_ci(full, full + 1.0, cl)["pass_"]
+    assert not C.not_below_own_ci(full, full * 0.5, cl)["pass_"]
+    rows = pd.DataFrame(dict(a=[0.0, np.nan, 2.0], b=[0.0, 0.0, 0.0]))
+    bounds = dict(lo=dict(a=-1.0, b=-1.0), hi=dict(a=1.0, b=1.0))
+    assert C.out_of_support(rows, bounds).tolist() == [False, True, True]
+
+
+def test_paired_runs():
     main = {k: ((100, "t1"), 0.01 * k) for k in range(20)}
     same, d, only = C.paired(main, {**{k: v for k, v in main.items() if k}, 99: ((1, "a"), 0.0)})
     assert same.all() and np.allclose(d, 0) and only == [0, 99]
@@ -215,11 +232,14 @@ def test_pool_rows_not_computed_without_frozen_inputs():
 def test_a1_and_hold_checks_on_synthetic_subsets():
     rng = np.random.default_rng(6)
     subs = [(m, f"9_{i}", _arr(rng, noise=0.005)) for m in range(6) for i in range(4)]
-    r = V.a1_check(subs, 0.5, {"lambda_a1": {"lam": 10.0}})
-    assert r["pass_"] and r["choice_set"] == "F" and set(r["by_choice_set"]) == {"F", "C"}
-    t = pd.DataFrame(dict(match=np.repeat(np.arange(8), 50), hold_F=np.zeros(400)))
+    r = V.a1_check(subs, 0.5, {"lambda_a1": {"lam": 10.0, "converged": True}})
+    assert r["pass_"] and r["n"] == len(subs) * P.WW3_A1_DRAWS.value and "bias_ci" in r
+    for fit in ({"lam": 10.0, "converged": False}, {"lam": -2.0, "converged": True}, {"lam": 0.0, "converged": True}):
+        assert V.a1_check(subs, 0.5, {"lambda_a1": fit})["pass_"] is None
+    t = pd.DataFrame(dict(match=np.repeat(np.arange(8), 50), hold_F=np.zeros(400), hold=np.full(400, 30.0)))
     h = V.hold_check(t, {"hold_real": list(range(40)) * 20})
     assert h["side"] == "lower" and h["pass_"] is False and h["by_side"]["upper"]["pass_"]
+    assert V.hold_check(t.assign(hold_F=0.0, hold=0.0), {"hold_real": list(range(40)) * 20})["pass_"]
 
 
 def test_w4a_check_fails_on_hold_dependent_miscalibration(monkeypatch):
@@ -246,18 +266,22 @@ def test_w4b_drops_only_out_of_support_non_release_frames(tmp_path, monkeypatch)
     (d / "b0" / "scratch" / "outputs" / "cache").mkdir(parents=True)
     (d / "plan.json").write_text(json.dumps(dict(possessions=[dict(possession=pos)], batches=[[pos]])))
     rows = [dict(event_id=f"{pos}{sep}{f}", player_id=p, **{c: (9.0 if f == 100 and p == recv else 0.0) for c in FEATURES})
-            for f in range(100, 105) for p in range(4)]
+            for f in range(100, 104) for p in range(4) if (f, p) != (102, recv)]
     pd.DataFrame(rows).to_parquet(d / "b0" / "scratch" / "outputs" / "cache" / P.API_NEWMATCH_F_INPUTS.value)
     bounds = dict(lo={c: -1.0 for c in FEATURES}, hi={c: 1.0 for c in FEATURES})
     oos, reason = V.oos_rows(tmp_path, bounds)
-    assert reason == "" and oos == {(f"{pos}{sep}100", recv)}
+    assert reason == "" and oos["out"] == {(f"{pos}{sep}100", recv)}
     parts = V.w4b_parts(pos, arr, oos, 0.25, 0.01)
-    assert parts["n_oos"] == 1 and parts["n_off"] == 4 and parts["w4b_exact"]
+    assert parts["n_oos"] == 2 and parts["n_missing"] == 1 and parts["n_off"] == 4 and parts["w4b_exact"]
     assert parts["R_T_w4b"] < R.possession_stats(arr, 0.25)["R_T"]
     t = pd.DataFrame(dict(match=np.repeat(np.arange(6), 5), R_T=rng.normal(0.01, 0.001, 30)))
-    t = t.assign(R_T_w4b=t["R_T"] * 0.2, n_oos=1, n_off=4, w4b_exact=True)
+    t = t.assign(R_T_w4b=t["R_T"] * 0.2, n_oos=1, n_missing=0, n_off=4, w4b_exact=True)
     assert V.w4b_check(t, "")["pass_"] is False
     assert V.w4b_check(t.assign(R_T_w4b=t["R_T"]), "")["pass_"]
+    mixed = t.assign(R_T_w4b=t["R_T"], w4b_exact=np.arange(30) % 5 != 0)
+    mixed.loc[~mixed["w4b_exact"], "R_T_w4b"] = 0.0
+    r = V.w4b_check(mixed, "")
+    assert r["pass_"] and r["n"] == 24 and r["exact_share"] == pytest.approx(0.8)
 
 
 def test_sens_prepare_links_the_main_run_and_keeps_only_the_subset(tmp_path, monkeypatch):
@@ -319,7 +343,11 @@ def _pool_tree(work: Path, pool: tuple[int, ...], rng: np.random.Generator) -> N
 def test_pool_inputs_learn_lambda_holds_and_support_from_the_pool(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "WW3_POOL", replace(P.WW3_POOL, value=(11, 12)))
     _pool_tree(tmp_path, (11, 12), np.random.default_rng(9))
+    seen, fit = [], C.boltzmann_lambda
+    monkeypatch.setattr(C, "boltzmann_lambda", lambda sets: seen.extend(sets) or fit(sets))
     ck = RF.pool_inputs(tmp_path)
+    n_options = len(_arr(np.random.default_rng(0))["frame"])
+    assert all(len(e) == n_options for e, _ in seen)
     assert ck["lambda_a1"]["n"] == 12 and np.isfinite(ck["lambda_a1"]["lam"])
     assert sorted(ck["hold_real"]) == sorted([4 + i for i in range(6)] * 2)
     assert ck["f_support"]["n"] == 12 and set(ck["f_support"]["lo"]) == set(FEATURES) and ck["f_support_missing"] == []

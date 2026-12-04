@@ -54,12 +54,13 @@ def not_computed(reason: str) -> dict:
     return dict(pass_=None, reason=reason)
 
 
-def oos_rows(work: Path, bounds: dict | None) -> tuple[set | None, str]:
-    """(clone event id, player id) of the options whose f inputs lie outside the frozen pool support (W4b), from the
-    Mode 2 build of every phase-B batch; None with the reason when the support or a batch's f inputs are missing."""
+def oos_rows(work: Path, bounds: dict | None) -> tuple[dict | None, str]:
+    """{"ok", "out"}: the (clone event id, player id) rows of the f inputs inside / outside the frozen pool support
+    (W4b; NaN counts as out), from the Mode 2 build of every phase-B batch; a key in neither is a missing row and
+    counts as out. None with the reason when the support or a batch's f inputs are missing."""
     if bounds is None:
         return None, "no f-input support in frozen.json (run ww3_refreeze.py after phase A)"
-    bad, missing = set(), []
+    ok, out, missing = set(), set(), []
     for m in P.WW3_VALIDATION.value:
         for i in range(len(R.load_plan(work, "B", m)[1])):
             fi = RF.f_inputs(R.mdir(work, "B", m) / f"b{i}")
@@ -67,20 +68,27 @@ def oos_rows(work: Path, bounds: dict | None) -> tuple[set | None, str]:
                 missing.append(f"m{m} b{i}")
                 continue
             o = C.out_of_support(fi, bounds)
-            bad |= set(zip(fi["event_id"][o], fi["player_id"][o].astype(int)))
-    return (None, f"f inputs missing in {len(missing)} batches, e.g. {missing[:3]}") if missing else (bad, "")
+            keys = list(zip(fi["event_id"], fi["player_id"].astype(int)))
+            ok |= {k for k, b in zip(keys, o) if not b}
+            out |= {k for k, b in zip(keys, o) if b}
+    if missing:
+        return None, f"f inputs missing in {len(missing)} batches, e.g. {missing[:3]}"
+    return dict(ok=ok, out=out), ""
 
 
-def w4b_parts(pos: str, arr: dict, oos: set, alpha: float, delta: float) -> dict:
-    """R_T without the non-release frames whose played-receiver f inputs are out of support (WHEN GATE W4b)."""
+def w4b_parts(pos: str, arr: dict, oos: dict, alpha: float, delta: float) -> dict:
+    """R_T without the non-release frames whose played-receiver f inputs are out of support or missing (WHEN GATE
+    W4b)."""
     rel, recv = int(arr["release"]), int(arr["player_id"][int(arr["chosen"])])
     off = [int(f) for f in np.unique(arr["frame"]) if int(f) != rel]
-    bad = [f for f in off if (f"{pos}{P.WHEN_CLONE_SEP.value}{f}", recv) in oos]
+    keys = {f: (f"{pos}{P.WHEN_CLONE_SEP.value}{f}", recv) for f in off}
+    bad = [f for f in off if keys[f] not in oos["ok"]]
     red, exact = C.without(arr, np.isin(arr["frame"], bad), alpha, delta)
-    return dict(R_T_w4b=red["R_T"], w4b_exact=exact, n_off=len(off), n_oos=len(bad))
+    return dict(R_T_w4b=red["R_T"], w4b_exact=exact, n_off=len(off), n_oos=len(bad),
+                n_missing=sum(keys[f] not in oos["out"] for f in bad))
 
 
-def table(work: Path, fz: dict, oos: set | None = None) -> tuple[pd.DataFrame, list]:
+def table(work: Path, fz: dict, oos: dict | None = None) -> tuple[pd.DataFrame, list]:
     alpha = float(fz["alpha"])
     rows, subs = [], []
     for m, pos, arr in R.all_res(work, "B", tuple(P.WW3_VALIDATION.value)):
@@ -144,26 +152,27 @@ def n_checks(subs: list, alpha: float, delta: float, sd_r: float) -> dict:
 
 
 def a1_check(subs: list, alpha: float, pool: dict | None) -> dict:
-    """K1b-A1: the EV-tilted agent on every exhaustive subset possession (truth = replicate b0), gating on the choice
-    set WW3_A1_CHOICE_SET, the other one reported."""
-    lam = (pool or {}).get("lambda_a1", {}).get("lam", np.nan)
-    if not np.isfinite(lam):
-        return not_computed("no Boltzmann lambda in frozen.json (run ww3_refreeze.py after phase A)")
-    by = {}
-    for cs in ("F", "C"):
-        est, true, cl = [], [], []
-        for m, pos, arr in subs:
-            aim, frame = arr["kind"] == "aim", arr["frame"]
-            choice = np.ones(len(frame), bool) if cs == "F" else ~aim & (frame == int(arr["release"]))
-            rng = np.random.default_rng([P.WW3_SEED.value, zlib.crc32(f"{m}{pos}{cs}".encode())])
-            e, tr = C.a1_possession(arr["E"].astype(float), arr["ev_v2"],
-                                    lambda j, aim=aim, frame=frame: X.levels(aim, frame, int(frame[j])),
-                                    alpha, lam, choice, P.WW3_A1_DRAWS.value, rng)
-            est.append(e)
-            true.append(tr)
-            cl.append(m)
-        by[cs] = C.k1b_a1(np.array(est), np.array(true), np.array(cl))
-    return dict(by[P.WW3_A1_CHOICE_SET.value], lam=lam, choice_set=P.WW3_A1_CHOICE_SET.value, by_choice_set=by)
+    """K1b-A1: the EV-tilted agent over the full space-time product of every exhaustive subset possession (truth =
+    replicate b0), lambda learned on the same set in the pool; gating on the slope of estimated on true R over the
+    draws. INCOMPLETE unless that lambda converged and is > 0."""
+    fit = (pool or {}).get("lambda_a1") or {}
+    lam = float(fit.get("lam", np.nan))
+    if not (fit.get("converged") and np.isfinite(lam) and lam > 0):
+        return not_computed(f"no converged positive Boltzmann lambda in frozen.json ({fit or 'missing'}; run "
+                            "ww3_refreeze.py after phase A)")
+    est, true, cl = [], [], []
+    for m, pos, arr in subs:
+        aim, frame = arr["kind"] == "aim", arr["frame"]
+        rng = np.random.default_rng([P.WW3_SEED.value, zlib.crc32(f"{m}{pos}".encode())])
+        e, tr = C.a1_possession(arr["E"].astype(float), arr["ev_v2"],
+                                lambda j, aim=aim, frame=frame: X.levels(aim, frame, int(frame[j])),
+                                alpha, lam, P.WW3_A1_DRAWS.value, rng)
+        est.append(e)
+        true.append(tr)
+        cl.append(np.full(len(e), m))
+    if not est:
+        return not_computed("no exhaustive subset possession")
+    return dict(C.k1b_a1(np.concatenate(est), np.concatenate(true), np.concatenate(cl)), lam=lam)
 
 
 def w4a_check(ok: pd.DataFrame) -> dict:
@@ -179,28 +188,32 @@ def w4a_check(ok: pd.DataFrame) -> dict:
 
 
 def hold_check(t: pd.DataFrame, pool: dict | None) -> dict:
-    """K3-tail-hold: randomized PIT of the hold of o*_F under the pool's real release holds; gating tail
-    WW3_HOLD_TAIL, the other tail reported."""
+    """K3-tail-hold, paired per possession: hold of o*_F against the possession's own real hold, both as randomized
+    PITs under the pool's real release holds; gating tail WW3_HOLD_TAIL (lower), the upper tail reported."""
     real = (pool or {}).get("hold_real")
     if not real:
         return not_computed("no pool release holds in frozen.json (run ww3_refreeze.py after phase A)")
     by = {}
     for side in ("lower", "upper"):
         rng = np.random.default_rng([P.WW3_SEED.value, zlib.crc32(side.encode())])
-        by[side] = C.hold_tail(t["hold_F"].to_numpy(float), np.asarray(real, float), t["match"].to_numpy(),
-                               P.WW3_TAIL_Q.value, side, rng)
+        by[side] = C.hold_tail(t["hold_F"].to_numpy(float), t["hold"].to_numpy(float), np.asarray(real, float),
+                               t["match"].to_numpy(), P.WW3_TAIL_Q.value, side, rng)
     return dict(by[P.WW3_HOLD_TAIL.value], by_side=by, n_real=len(real))
 
 
 def w4b_check(t: pd.DataFrame, reason: str) -> dict:
-    """W4b: mean R_T without the out-of-support frames inside the CR2 interval of mean R_T; the share of possessions
-    whose reduced decomposition is provably exact under the pruning bound is reported."""
+    """W4b on the possessions whose reduced decomposition is provably exact under the pruning bound (their share is
+    reported): one-sided, mean R_T without the out-of-support frames >= the CR2 lower bound of mean R_T (dropping
+    frames can only lower R_T). Missing f-input rows count as out of support and are reported."""
     if "R_T_w4b" not in t:
         return not_computed(reason)
-    r = C.inside_own_ci(t["R_T"].to_numpy(), t["R_T_w4b"].to_numpy(), t["match"].to_numpy())
-    return dict(r, frames_out=int(t["n_oos"].sum()), frames_off_release=int(t["n_off"].sum()),
-                share_out=float(t["n_oos"].sum() / max(int(t["n_off"].sum()), 1)),
-                exact_share=float(t["w4b_exact"].mean()))
+    ex = t[t["w4b_exact"].astype(bool)]
+    if ex["match"].nunique() < 2:
+        return not_computed("W4b: fewer than two matches with an exact reduced decomposition")
+    r = C.not_below_own_ci(ex["R_T"].to_numpy(), ex["R_T_w4b"].to_numpy(), ex["match"].to_numpy())
+    return dict(r, n=len(ex), exact_share=float(t["w4b_exact"].mean()), frames_out=int(t["n_oos"].sum()),
+                frames_missing=int(t["n_missing"].sum()), frames_off_release=int(t["n_off"].sum()),
+                share_out=float(t["n_oos"].sum() / max(int(t["n_off"].sum()), 1)))
 
 
 def argmax_and_r(arr: dict, alpha: float) -> tuple[tuple[int, str], float]:

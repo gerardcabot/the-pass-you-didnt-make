@@ -7,7 +7,8 @@ merged into the phase A branch, frozen.json is written again for the new HEAD wi
    and HEAD changes only WW3_REFREEZE_FREE, tests/, *.md and new parameters (WW3_REFREEZE_ADDITIVE, additions only):
    then no phase A stage can compute anything else at HEAD, and the phase A outputs stay valid.
 2. Learns the pool inputs of three verdict rows from the burned pool only (phase A outputs):
-   K1b-A1 the Boltzmann lambda (conditional logit of the played receiver over the teammates at the release, point EV);
+   K1b-A1 the Boltzmann lambda (conditional logit of the played option over the full space-time product, point EV:
+          the set the synthetic agent chooses from);
    K3-tail-hold the real release holds (release - reception, frames) of every planned pool possession;
    W4b the WHEN_SUPPORT_Q support of the f inputs of the played receiver at the release clones.
 3. Re-runs ww3_run.py freeze (commit = HEAD), adds those inputs under "checks" and the phase A commit and frozen sha256
@@ -64,8 +65,7 @@ def pool_inputs(work: Path) -> dict:
             bd = R.mdir(work, "A", m) / f"b{i}"
             for f in sorted((bd / "res").glob("*.npz")):
                 z = np.load(f, allow_pickle=False)
-                c = (z["kind"].astype(str) == "team") & (z["frame"] == int(z["release"]))
-                sets.append((z["ev_v2"][c].astype(float), int(np.flatnonzero(np.flatnonzero(c) == int(z["chosen"]))[0])))
+                sets.append((z["ev_v2"].astype(float), int(z["chosen"])))
             fi = f_inputs(bd)
             if fi is None:
                 no_f.append(f"m{m} b{i}")
