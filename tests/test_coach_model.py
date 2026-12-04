@@ -52,12 +52,11 @@ def test_a_declared_single_objective_with_the_guard_is_the_coach_preset(tree: Tr
     every = pd.concat([E.evaluate_pass(int(m), e, outputs=tree.outputs, opendata=tree.opendata)
                        for m, e in KEYS_OF_PASSES])
     for objective, preset in (("expected_progression", "progress"), ("expected_space", "free_receiver")):
-        model = C.declare_coach_model({objective: 1.0}, every)
-        assert model.guard is P.API_COACH_MODEL_GUARD.value is True
+        model = C.declare_coach_model({objective: 1.0}, every, guard=True)
         for m, e in KEYS_OF_PASSES:
             mine = E.evaluate_pass(int(m), e, priorities=model, outputs=tree.outputs, opendata=tree.opendata)
             theirs = E.evaluate_pass(int(m), e, priorities=preset, outputs=tree.outputs, opendata=tree.opendata)
-            assert mine.columns.tolist() == theirs.columns.tolist()
+            assert mine.columns.tolist() == theirs.columns.tolist() + ["ev_cost_vs_normal"]
             pd.testing.assert_series_equal(mine["is_best_priority"], theirs["is_best_priority"])
             for c in ("ev_cost", "follows_priority", "ev_cost_of_choice_vs_priority"):
                 pd.testing.assert_series_equal(mine[c], theirs[c])
@@ -89,7 +88,7 @@ def test_evaluate_plot_compliance_and_mode2_take_a_coach_model(tree: Tree) -> No
     model = C.declare_coach_model({"progression": 1.0, "receiver_pressure": -1.0}, every, name="my coach")
     t = E.evaluate_possession(1, 1, priorities=model, outputs=tree.outputs, opendata=tree.opendata)
     ref = E.evaluate_possession(1, 1, priorities="progress", outputs=tree.outputs, opendata=tree.opendata)
-    assert t.columns.tolist() == ref.columns.tolist()
+    assert t.drop(columns="ev_cost_vs_normal").columns.tolist() == ref.columns.tolist()
     r = dims.priority_compliance(t, by=())
     assert r["n_passes"].iloc[0] == t.drop_duplicates(["match_id", "event_id"])["follows_priority"].notna().sum()
     direct = C.coach_choice(t.drop(columns=["possession_id", "pass_number"]), model)
@@ -192,7 +191,8 @@ def test_labels_from_one_match_have_weights_but_no_interval() -> None:
 
 def test_a_saved_model_loads_back_and_recommends_the_same_options(tmp_path: Path) -> None:
     t = synthetic_table(10, 400, n_matches=1)
-    fit = C.fit_coach_model(C.simulate_coach_labels(t, true_model(t, guard=True), 200, seed=11), t, FEATURES)
+    fit = C.fit_coach_model(C.simulate_coach_labels(t, true_model(t), 200, seed=11), t, FEATURES, guard=True,
+                            check=False)
     path = fit.save(tmp_path / "coach" / "model.json")
     assert json.loads(path.read_text())["se"]["ev"] is None
     back = C.CoachModel.load(path)
@@ -203,15 +203,18 @@ def test_a_saved_model_loads_back_and_recommends_the_same_options(tmp_path: Path
     assert C.CoachModel.load(declared.save(tmp_path / "d.json")) == declared
 
 
-def test_simulated_labels_respect_the_guard_and_fit_with_it() -> None:
+def test_a_guarded_model_learns_over_every_option_and_recommends_within_the_feasible_set() -> None:
     t = synthetic_table(12, 1200)
     truth = true_model(t, guard=True)
     labels = C.simulate_coach_labels(t, truth, 600, seed=13)
     feasible = t[dims.coach_feasible(t)][["match_id", "event_id", "receiver_id"]]
-    assert len(labels.merge(feasible)) == len(labels)
-    fit = C.fit_coach_model(labels, t, FEATURES)
+    assert len(labels.merge(feasible)) < len(labels)
+    fit = C.fit_coach_model(labels, t, FEATURES, guard=True, check=False)
     s = fit.summary().set_index("feature")
     assert ((s["ci_lo"] < pd.Series(TRUE)) & (pd.Series(TRUE) < s["ci_hi"])).sum() >= 3
+    picks = C.coach_choice(t, fit)
+    assert dims.coach_feasible(picks)[picks["is_best_priority"]].all()
+    assert (picks["ev_cost_vs_normal"] <= 1e-12).all()
     four = C.simulate_coach_labels(t, truth, 100, matches=4, seed=14)
     assert four["match_id"].nunique() <= 4
 
@@ -236,16 +239,86 @@ def test_malformed_labels_raise(labelled, change, message) -> None:
         C.fit_coach_model(change(labels), t, FEATURES, guard=False)
 
 
-def test_a_label_outside_the_feasible_set_raises_unless_the_guard_is_off(labelled) -> None:
+def test_labels_below_the_normal_players_ev_are_accepted_whatever_the_guard(labelled) -> None:
     t, _ = labelled
     infeasible = t[t["is_option"] & ~dims.coach_feasible(t)].drop_duplicates(["match_id", "event_id"])
     labels = infeasible[["match_id", "event_id", "receiver_id"]].head(60)
-    with pytest.raises(ValueError, match="outside the coach model's choice set"):
-        C.fit_coach_model(labels, t, FEATURES)
-    assert C.fit_coach_model(labels, t, FEATURES, guard=False).n_labels == 60
+    assert P.API_COACH_MODEL_GUARD.value is False
+    default = C.fit_coach_model(labels, t, FEATURES, check=False)
+    assert default.n_labels == 60 and default.guard is False
+    guarded = C.fit_coach_model(labels, t, FEATURES, guard=True, check=False)
+    assert guarded.guard is True and guarded.weights == default.weights
+    assert C.declare_coach_model({"ev": 1.0}, t).guard is False
     with pytest.raises(ValueError, match="outside the coach model's choice set"):
         C.fit_coach_model(labels, t.assign(is_option=t["receiver_id"] != labels["receiver_id"].iloc[0]), FEATURES,
-                          guard=False)
+                          check=False)
+
+
+def test_a_coach_model_reports_its_ev_cost_against_the_best_and_the_normal_player() -> None:
+    t = synthetic_table(30, 300)
+    for guard in (False, True):
+        out = C.coach_choice(t, C.declare_coach_model({"progression": 1.0}, t, guard=guard))
+        keys = [out["match_id"], out["event_id"]]
+        pick = out["ev"].where(out["is_best_priority"]).groupby(keys).transform("max")
+        normal = out["ev"].where(dims.normal_player_choice(out)).groupby(keys).transform("max")
+        best = out["ev"].where(out["is_best_ev"]).groupby(keys).transform("max")
+        np.testing.assert_allclose(out["ev_cost_vs_normal"], normal - pick, rtol=0, atol=1e-15)
+        np.testing.assert_allclose(out["ev_cost"], best - pick, rtol=0, atol=1e-15)
+        assert (out["ev_cost_vs_normal"] > 0).any() != guard
+        r = dims.priority_compliance(out, by=())
+        assert {"mean_ev_cost_vs_normal", "mean_ev_cost_vs_normal_lo", "mean_ev_cost_vs_normal_hi"} <= set(r.columns)
+        per_pass = out.drop_duplicates(["match_id", "event_id"])
+        np.testing.assert_allclose(r["mean_ev_cost_vs_normal"], per_pass["ev_cost_vs_normal"].mean(), rtol=1e-12)
+    preset = dims.add_priority_columns(t, dims.resolve_priorities("progress"))
+    assert "ev_cost_vs_normal" not in preset.columns
+    assert dims.priority_compliance(preset, by=()).columns.tolist() == dims.COMPLIANCE_COLUMNS
+
+
+def test_label_power_with_labels_from_one_match_has_no_interval_and_no_labels_needed() -> None:
+    import warnings
+    t = synthetic_table(31, 400)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        power = C.label_power(t, true_model(t), sizes=[15], reps=5, matches=1, seed=1)
+    for c in ("coverage", "power", "share_excludes_zero", "mean_ci_half_width"):
+        assert power[c].isna().all(), c
+    assert (power["n_intervals"] == 0).all() and power["mean_weight"].notna().all()
+    assert C.labels_needed(power) == C.NOT_IDENTIFIABLE
+
+
+def test_the_fit_checks_its_labels_by_simulating_its_own_model() -> None:
+    t = synthetic_table(32, 3000)
+    few = C.simulate_coach_labels(t, true_model(t, {"ev": 0.3, "progression": 0.25}), 40, seed=3)
+    with pytest.warns(C.CoachLabelWarning, match="more labels"):
+        fit = C.fit_coach_model(few, t, ["ev", "progression"])
+    check = C.check_labels(fit, t, reps=40, seed=4)
+    assert check.columns.tolist() == C.CHECK_COLUMNS
+    assert (check["n_labels"] == 40).all() and (check["power_target"] == P.API_COACH_POWER.value).all()
+    short = check[check["power_now"] < P.API_COACH_POWER.value]
+    assert len(short) and all(pd.isna(n) or n > 40 for n in short["labels_needed"])
+    many = C.simulate_coach_labels(t, true_model(t, {"ev": 2.0, "progression": 2.0}), 2000, seed=5)
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", C.CoachLabelWarning)
+        C.fit_coach_model(many, t, ["ev", "progression"])
+    one = C.simulate_coach_labels(t, true_model(t, {"ev": 1.0}), 60, matches=1, seed=6)
+    with pytest.warns(C.CoachLabelWarning, match="one match"):
+        single = C.fit_coach_model(one, t, ["ev"])
+    assert (C.check_labels(single, t, reps=5)["labels_needed"] == C.NOT_IDENTIFIABLE).all()
+
+
+def test_the_option_table_of_a_match_or_of_the_run_is_public(tree: Tree) -> None:
+    from analytics_cup import option_table
+    one = option_table(1, outputs=tree.outputs, opendata=tree.opendata)
+    ref = pd.concat([E.evaluate_pass(1, e, outputs=tree.outputs, opendata=tree.opendata)
+                     for m, e in KEYS_OF_PASSES if m == 1], ignore_index=True)
+    pd.testing.assert_frame_equal(one.sort_values(["event_id", "receiver_id"]).reset_index(drop=True),
+                                  ref.sort_values(["event_id", "receiver_id"]).reset_index(drop=True))
+    run = option_table(outputs=tree.outputs, opendata=tree.opendata, priorities="progress")
+    assert set(zip(run["match_id"], run["event_id"])) == set(KEYS_OF_PASSES)
+    assert run["receiver_name"].notna().any() and "follows_priority" in run.columns
+    with pytest.raises(ValueError):
+        option_table(99, outputs=tree.outputs, opendata=tree.opendata)
 
 
 def test_bad_features_weights_and_penalties_raise(labelled) -> None:
@@ -297,7 +370,8 @@ def test_the_coach_model_params_are_declared() -> None:
     for name in ("API_COACH_MODEL_FEATURES", "API_COACH_MODEL_DEFAULT_FEATURES", "API_COACH_MODEL_GUARD",
                  "API_COACH_MODEL_SCALE", "API_COACH_FIT_PENALTY", "API_COACH_SE", "API_COACH_POWER",
                  "API_COACH_SIM_SIZES", "API_COACH_SIM_REPS", "API_COACH_MODEL_FORMAT", "API_COACH_MAXIT",
-                 "API_COACH_MAX_HALVINGS"):
+                 "API_COACH_MAX_HALVINGS", "API_COACH_CHECK_REPS", "API_LABEL_MIN_LEAD_S", "API_LABEL_FREEZE_S",
+                 "API_LABEL_SEED"):
         assert getattr(P, name).tag in P.TAGS
     assert set(P.API_COACH_MODEL_DEFAULT_FEATURES.value) <= set(C.coach_features())
     assert P.API_COACH_FIT_PENALTY.value in C.PENALTIES

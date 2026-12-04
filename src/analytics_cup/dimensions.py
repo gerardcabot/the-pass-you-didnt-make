@@ -280,7 +280,10 @@ n_matches = matches they come from; share_follows = share of those passes whose 
 (follows_priority); mean_ev_cost = mean ev_cost (EV the priority's best gives up against the best by EV);
 mean_ev_cost_of_choice_vs_priority = mean EV of the priority's best minus EV of the chosen option; _lo / _hi = the
 match-bootstrap percentile interval (params.STEP5_BOOT_B replicates at params.STEP5_CI_LEVEL, seed params.STEP5_SEED;
-missing for a group from one match, where resampling matches has no spread to show); boot_b, ci_level = B and level."""
+missing for a group from one match, where resampling matches has no spread to show); boot_b, ci_level = B and level.
+A table with a COMPLIANCE_EXTRA column (a coach model's, analytics_cup.coach) also gets mean_<column> with its
+interval before boot_b, over the passes where it is not missing."""
+COMPLIANCE_EXTRA = ["ev_cost_vs_normal"]
 
 
 def priority_compliance(table: pd.DataFrame, by: Sequence[str] = ("passer_id",)) -> pd.DataFrame:
@@ -297,8 +300,12 @@ def priority_compliance(table: pd.DataFrame, by: Sequence[str] = ("passer_id",))
         raise ValueError(f"by columns {by} must be pass level (one value per pass), e.g. passer_id or team_id")
     passes = table.drop_duplicates(PASS_KEYS)
     passes = passes[passes["follows_priority"].notna()]
+    extra = [c for c in COMPLIANCE_EXTRA if c in passes.columns]
+    names = ["share_follows", "mean_ev_cost", "mean_ev_cost_of_choice_vs_priority"] + [f"mean_{c}" for c in extra]
     values = np.column_stack([passes["follows_priority"].astype(float).to_numpy(), passes["ev_cost"].to_numpy(float),
-                              passes["ev_cost_of_choice_vs_priority"].to_numpy(float)])
+                              passes["ev_cost_of_choice_vs_priority"].to_numpy(float)]
+                             + [passes[c].to_numpy(float) for c in extra])
+    present = np.isfinite(values)
     b, level = int(P.STEP5_BOOT_B.value), float(P.STEP5_CI_LEVEL.value)
     rng = np.random.default_rng(int(P.STEP5_SEED.value))
     tail = 100.0 * (1.0 - level) / 2.0
@@ -309,22 +316,26 @@ def priority_compliance(table: pd.DataFrame, by: Sequence[str] = ("passer_id",))
             continue
         matches, which = np.unique(passes["match_id"].to_numpy()[idx], return_inverse=True)
         per_match = np.zeros((len(matches), values.shape[1]))
-        np.add.at(per_match, which, values[idx])
-        counts = np.bincount(which, minlength=len(matches)).astype(float)
-        estimate = values[idx].mean(0)
-        if len(matches) > 1:
-            draws = rng.multinomial(len(matches), np.full(len(matches), 1.0 / len(matches)), size=b).astype(float)
-            boot = (draws @ per_match) / (draws @ counts)[:, None]
-            lo, hi = np.percentile(boot, [tail, 100.0 - tail], axis=0)
-        else:
-            lo = hi = np.full(values.shape[1], np.nan)
+        np.add.at(per_match, which, np.where(present[idx], values[idx], 0.0))
+        counts = np.zeros((len(matches), values.shape[1]))
+        np.add.at(counts, which, present[idx].astype(float))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            estimate = per_match.sum(0) / counts.sum(0)
+            if len(matches) > 1:
+                draws = rng.multinomial(len(matches), np.full(len(matches), 1.0 / len(matches)), size=b).astype(float)
+                boot = (draws @ per_match) / (draws @ counts)
+                lo, hi = np.percentile(boot, [tail, 100.0 - tail], axis=0)
+            else:
+                lo = hi = np.full(values.shape[1], np.nan)
         key = key if isinstance(key, tuple) else (key,)
-        rows.append(dict(zip(by, key)) | dict(
-            n_passes=len(idx), n_matches=len(matches), share_follows=estimate[0], share_follows_lo=lo[0],
-            share_follows_hi=hi[0], mean_ev_cost=estimate[1], mean_ev_cost_lo=lo[1], mean_ev_cost_hi=hi[1],
-            mean_ev_cost_of_choice_vs_priority=estimate[2], mean_ev_cost_of_choice_vs_priority_lo=lo[2],
-            mean_ev_cost_of_choice_vs_priority_hi=hi[2], boot_b=b, ci_level=level))
-    return pd.DataFrame(rows, columns=by + COMPLIANCE_COLUMNS)
+        stats = {}
+        for j, name in enumerate(names):
+            stats |= {name: estimate[j], f"{name}_lo": lo[j], f"{name}_hi": hi[j]}
+        rows.append(dict(zip(by, key)) | dict(n_passes=len(idx), n_matches=len(matches)) | stats
+                    | dict(boot_b=b, ci_level=level))
+    columns = COMPLIANCE_COLUMNS[:-2] + [f"mean_{c}{s}" for c in extra for s in ("", "_lo", "_hi")] \
+        + COMPLIANCE_COLUMNS[-2:]
+    return pd.DataFrame(rows, columns=by + columns)
 
 
 def is_group_max(table: pd.DataFrame, col: str) -> pd.Series:

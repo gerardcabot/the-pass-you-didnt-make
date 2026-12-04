@@ -101,6 +101,21 @@ def evaluate_pass(match_id: int, event_id: str | None = None, *, frame: int | No
     return _finish(t[t["event_id"] == eid], priorities, opendata, cache)
 
 
+def option_table(match_id: int | None = None, *, priorities: Priorities = "ev", outputs: str | Path | None = None,
+                 opendata: str | Path | None = None) -> pd.DataFrame:
+    """Option table of every evaluated pass of one match, or of every match of the run (match_id None), in frame order
+    per match: the columns of evaluate_pass under `priorities` (a preset, weights or a CoachModel). The run's whole
+    table is what fit_coach_model / declare_coach_model take for their scales. A match without evaluated passes
+    raises ValueError."""
+    cache = _cache_dir(outputs)
+    if match_id is None:
+        ids = sorted(int(m) for m in _match_table(cache, None)["match_id"].unique())
+        return pd.concat([option_table(m, priorities=priorities, outputs=outputs, opendata=opendata) for m in ids],
+                         ignore_index=True)
+    t = _match_table(cache, int(match_id))
+    return _finish(t.sort_values(["frame", "event_id"], kind="stable"), priorities, opendata, cache)
+
+
 def evaluate_possession(match_id: int, possession: int | None = None, *, event_id: str | None = None,
                         frame: int | None = None, priorities: Priorities = "ev", outputs: str | Path | None = None,
                         opendata: str | Path | None = None) -> pd.DataFrame:

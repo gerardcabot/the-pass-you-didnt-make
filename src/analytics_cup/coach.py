@@ -3,19 +3,23 @@
 A CoachModel holds a weight w_k per feature k (every registered dimension with values and the features of
 params.API_COACH_MODEL_FEATURES) per pooled within-option-set SD s_k of that feature (params.API_COACH_MODEL_SCALE,
 stored in the model). Its utility of an option is u = sum_k w_k x_k / s_k and its pick in a pass is the argmax of u over
-its choice set: the coach's feasible set of the presets (dimensions.coach_feasible: EV at least the normal player's,
-params.API_COACH_MODEL_GUARD) or every option. coach_choice returns the option table with the priority columns of the
-presets (priority_score = u, is_best_priority, ev_cost, follows_priority, ev_cost_of_choice_vs_priority), so
-priority_compliance and plot_pass take it, and evaluate_pass / evaluate_possession / animate_pass / evaluate_new_match
-accept a CoachModel as `priorities`.
+its choice set: every option by default (params.API_COACH_MODEL_GUARD), or with guard=True the coach presets' feasible
+set (dimensions.coach_feasible: EV at least the normal player's). coach_choice returns the option table with the
+priority columns of the presets (priority_score = u, is_best_priority, ev_cost, follows_priority,
+ev_cost_of_choice_vs_priority) and ev_cost_vs_normal (EV given up against the normal player's option), so
+priority_compliance and plot_pass take it, and evaluate_pass / evaluate_possession / option_table / animate_pass /
+evaluate_new_match accept a CoachModel as `priorities`.
 
-fit_coach_model learns the weights from labels (for some passes, the option the coach would choose): a conditional
-logit over the choice set (params.API_COACH_FIT_PENALTY), so u is the coach's utility in nats, with logit noise of scale
-1 standing for the coach's own inconsistency; standard errors are cluster-robust by match (params.API_COACH_SE).
-declare_coach_model builds a model from stated weights. simulate_coach_labels, label_power and labels_needed simulate a
-coach with known weights on an option table to show how many labels a model needs.
+fit_coach_model learns the weights from labels (for some passes, the option the coach would choose, any option): a
+conditional logit over every option (params.API_COACH_FIT_PENALTY), so u is the coach's utility in nats, with logit
+noise of scale 1 standing for the coach's own inconsistency; standard errors are cluster-robust by match
+(params.API_COACH_SE). After the fit, check_labels simulates the fitted model and warns when the labels are too few
+(params.API_COACH_POWER). declare_coach_model builds a model from stated weights. simulate_coach_labels, label_power
+and labels_needed simulate a coach with known weights on an option table to show how many labels a model needs.
+Labels collected blind: analytics_cup.labelling.
 """
 import json
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +31,7 @@ from scipy.stats import t as student_t
 
 from . import params as P
 from .dimensions import (DIMENSIONS, PASS_KEYS, add_priority_outcomes, coach_feasible, coach_objective, log_pi,
-                         pooled_within_set_sd)
+                         normal_player_choice, pooled_within_set_sd)
 
 LABEL_COLUMNS = PASS_KEYS + ["receiver_id"]
 Penalty = Literal["firth", "none"]
@@ -94,7 +98,7 @@ class CoachModel:
     a fitted model also has se (cluster-robust), n_labels, n_matches and penalty."""
     weights: Mapping[str, float]
     scales: Mapping[str, float]
-    guard: bool = True
+    guard: bool = P.API_COACH_MODEL_GUARD.value
     name: str = "coach"
     se: Mapping[str, float] | None = None
     n_labels: int = 0
@@ -194,8 +198,15 @@ def declare_coach_model(weights: Mapping[str, float], table: pd.DataFrame, *, gu
 def coach_choice(table: pd.DataFrame, model: CoachModel) -> pd.DataFrame:
     """The option table with the priority columns under the coach model: priority_score = its utility on the options of
     its choice set (NaN elsewhere), is_best_priority = its pick, ev_cost, follows_priority and
-    ev_cost_of_choice_vs_priority as for the presets (dimensions.add_priority_outcomes)."""
-    return add_priority_outcomes(table, model.utility(table).where(choice_set(table, model.guard)))
+    ev_cost_of_choice_vs_priority as for the presets (dimensions.add_priority_outcomes), and ev_cost_vs_normal (pass
+    level) = EV of the normal player's option minus EV of the coach's pick (positive = the coach gives up EV against a
+    normal player; missing without a pick or without pi)."""
+    out = add_priority_outcomes(table, model.utility(table).where(choice_set(table, model.guard)))
+    keys = [out[k] for k in PASS_KEYS]
+    pick = out["ev"].where(out["is_best_priority"]).groupby(keys, sort=False).transform("max")
+    normal = out["ev"].where(normal_player_choice(out)).groupby(keys, sort=False).transform("max")
+    out["ev_cost_vs_normal"] = normal - pick
+    return out
 
 
 @dataclass(frozen=True)
@@ -344,20 +355,23 @@ def _label_slots(labels: pd.DataFrame, d: Design, table: pd.DataFrame) -> tuple[
     out = ~d.mask[pi, ci]
     if out.any():
         bad = m.loc[out, LABEL_COLUMNS].values.tolist()[:5]
-        raise ValueError(f"labelled options outside the coach model's choice set (not an option, below the normal "
-                         f"player's EV with guard=True, or a missing feature): {bad}; fit with guard=False if the "
-                         f"coach does not keep the normal player's EV")
+        raise ValueError(f"labelled options outside the coach model's choice set (not an option, e.g. offside, or a "
+                         f"missing feature): {bad}")
     return pi, ci
 
 
 def fit_coach_model(labels: pd.DataFrame, table: pd.DataFrame, features: Sequence[str] | None = None, *,
-                    guard: bool | None = None, name: str = "learned", penalty: Penalty | None = None) -> CoachModel:
+                    guard: bool | None = None, name: str = "learned", penalty: Penalty | None = None,
+                    check: bool = True) -> CoachModel:
     """Learn a coach model from labels: one row per labelled pass with match_id, event_id and receiver_id (the option
-    the coach would choose). table = option table holding those passes (evaluate_*, evaluate_new_match or the run's
-    whole table; the scales are its pooled within-set SDs, so give the run's whole table when you can).
-    features default to params.API_COACH_MODEL_DEFAULT_FEATURES, guard to params.API_COACH_MODEL_GUARD, penalty to
-    params.API_COACH_FIT_PENALTY. Raises ValueError for malformed labels, a label outside the choice set or features
-    the labels cannot identify, RuntimeError when the fit does not converge."""
+    the coach would choose, any option of the pass, also one below the normal player's EV). table = option table
+    holding those passes (option_table, evaluate_*, evaluate_new_match; the scales are its pooled within-set SDs, so
+    give the run's whole table when you can). The fit is over every option; guard (default
+    params.API_COACH_MODEL_GUARD) only restricts the model's later recommendations to the coach presets' feasible set.
+    features default to params.API_COACH_MODEL_DEFAULT_FEATURES, penalty to params.API_COACH_FIT_PENALTY. check: run
+    check_labels on the fitted model and warn (CoachLabelWarning) when the labels are too few for
+    params.API_COACH_POWER on some weight, with the labels that would be. Raises ValueError for malformed labels, a
+    label that is not an option or features the labels cannot identify, RuntimeError when the fit does not converge."""
     features = check_features(P.API_COACH_MODEL_DEFAULT_FEATURES.value if features is None else features)
     guard = P.API_COACH_MODEL_GUARD.value if guard is None else bool(guard)
     penalty = P.API_COACH_FIT_PENALTY.value if penalty is None else penalty
@@ -366,14 +380,90 @@ def fit_coach_model(labels: pd.DataFrame, table: pd.DataFrame, features: Sequenc
     if not len(labels):
         raise ValueError("no labels")
     t = table.reset_index(drop=True)
-    d = design(t, features, guard)
+    d = design(t, features, False)
     pi, ci = _label_slots(labels, d, t)
     scales = feature_scales(t, features)
     s = np.array([scales[f] for f in features])
     b, se = _fit_arrays(d.x[pi] / s, d.mask[pi], ci, d.match[pi], penalty)
-    return CoachModel(weights=dict(zip(features, b)), scales=scales, guard=guard, name=name,
-                      se=dict(zip(features, se)), n_labels=len(pi), n_matches=len(np.unique(d.match[pi])),
-                      penalty=penalty)
+    model = CoachModel(weights=dict(zip(features, b)), scales=scales, guard=guard, name=name,
+                       se=dict(zip(features, se)), n_labels=len(pi), n_matches=len(np.unique(d.match[pi])),
+                       penalty=penalty)
+    if check:
+        _warn_short(check_labels(model, t))
+    return model
+
+
+class CoachLabelWarning(UserWarning):
+    """The labels of a fitted coach model are too few for params.API_COACH_POWER on some weight."""
+
+
+NOT_IDENTIFIABLE = "not identifiable with one match"
+"""labels_needed / check_labels result when the labels come from one match: the match-clustered interval needs two or
+more matches, so no number of labels from one match reaches any precision."""
+
+CHECK_COLUMNS = ["feature", "weight", "n_labels", "n_matches", "power_now", "power_target", "labels_needed",
+                 "more_labels", "max_labels_tried", "reps"]
+"""check_labels columns: power_now = simulated power at the current labels; labels_needed = the first size of the
+doubling grid from n_labels that reaches power_target (None: not within the passes the table holds in n_matches
+matches; NOT_IDENTIFIABLE with one match); more_labels = labels_needed - n_labels; max_labels_tried = the last size
+simulated."""
+
+
+def check_labels(model: CoachModel, table: pd.DataFrame, *, reps: int | None = None,
+                 seed: int | None = None) -> pd.DataFrame:
+    """Are a fitted model's labels enough? Simulates the fitted model as the true coach (label_power, labels from as
+    many matches as the model's labels) at its number of labels, then at 2x, 4x, ... until every weight reaches
+    params.API_COACH_POWER or the table's passes in that many matches run out; one row per feature (CHECK_COLUMNS).
+    A fitted weight near 0 needs very many labels to be told apart from 0: drop the feature if it does not matter."""
+    if model.n_labels < 1:
+        raise ValueError("check_labels needs a fitted model (n_labels >= 1)")
+    reps = int(P.API_COACH_CHECK_REPS.value if reps is None else reps)
+    target = float(P.API_COACH_POWER.value)
+    base = dict(n_labels=model.n_labels, n_matches=model.n_matches, power_target=target, reps=reps)
+    if model.n_matches < 2:
+        return pd.DataFrame([base | dict(feature=f, weight=w, power_now=np.nan, labels_needed=NOT_IDENTIFIABLE,
+                                         more_labels=None, max_labels_tried=model.n_labels)
+                             for f, w in model.weights.items()], columns=CHECK_COLUMNS)
+    d = design(table, model.features, False)
+    per_match = pd.Series(d.match[d.mask.sum(1) >= 2]).value_counts().sort_values()
+    cap = int(per_match.iloc[:model.n_matches].sum())
+    needed: dict[str, int | None] = {f: None for f in model.features}
+    now: dict[str, float] = {}
+    n, tried = model.n_labels, model.n_labels
+    while n <= cap:
+        power = label_power(table, model, [n], reps, matches=model.n_matches, seed=seed).set_index("feature")["power"]
+        tried = n
+        for f in model.features:
+            now.setdefault(f, float(power[f]))
+            if needed[f] is None and power[f] >= target:
+                needed[f] = n
+        if all(v is not None for v in needed.values()):
+            break
+        n *= 2
+    return pd.DataFrame([base | dict(feature=f, weight=model.weights[f], power_now=now.get(f, np.nan),
+                                     labels_needed=needed[f],
+                                     more_labels=None if needed[f] is None else needed[f] - model.n_labels,
+                                     max_labels_tried=tried)
+                         for f in model.features], columns=CHECK_COLUMNS)
+
+
+def _warn_short(check: pd.DataFrame) -> None:
+    if (check["labels_needed"] == NOT_IDENTIFIABLE).any():
+        warnings.warn(f"all {int(check['n_labels'].iloc[0])} labels come from one match: the weights have no "
+                      f"interval and the labels cannot be checked; label passes from two or more matches",
+                      CoachLabelWarning, stacklevel=3)
+        return
+    short = check[~(check["power_now"] >= check["power_target"])]
+    if not len(short):
+        return
+    parts = [f"{r.feature} (weight {r.weight:+.2f}, power {r.power_now:.2f}): "
+             + (f"about {int(r.more_labels)} more labels" if pd.notna(r.more_labels)
+                else f"more labels than {int(r.max_labels_tried)}")
+             for r in short.itertuples(index=False)]
+    first = check.iloc[0]
+    warnings.warn(f"{int(first['n_labels'])} labels from {int(first['n_matches'])} matches detect these weights in "
+                  f"fewer than {first['power_target']:.0%} of simulations of the fitted coach; " + "; ".join(parts)
+                  + " (from as many matches)", CoachLabelWarning, stacklevel=3)
 
 
 def _eligible(d: Design, matches: int | None, rng: np.random.Generator) -> np.ndarray:
@@ -395,12 +485,12 @@ def _draw(d: Design, model: CoachModel, passes: np.ndarray, rng: np.random.Gener
 
 def simulate_coach_labels(table: pd.DataFrame, model: CoachModel, n_labels: int, *, matches: int | None = None,
                           seed: int = 0) -> pd.DataFrame:
-    """Labels of a simulated coach whose utility is the model's plus standard Gumbel noise (the conditional logit
-    fit_coach_model assumes), on n_labels random passes whose choice set has two or more options, from `matches`
+    """Labels of a simulated coach whose utility is the model's plus standard Gumbel noise over every option (the
+    conditional logit fit_coach_model assumes), on n_labels random passes with two or more options, from `matches`
     random matches (None: every match of the table)."""
     rng = np.random.default_rng(seed)
     t = table.reset_index(drop=True)
-    d = design(t, model.features, model.guard)
+    d = design(t, model.features, False)
     eligible = _eligible(d, matches, rng)
     if not 1 <= n_labels <= len(eligible):
         raise ValueError(f"n_labels must be between 1 and {len(eligible)} (passes with two or more options), got "
@@ -412,14 +502,16 @@ def simulate_coach_labels(table: pd.DataFrame, model: CoachModel, n_labels: int,
 
 
 POWER_COLUMNS = ["n_labels", "matches", "feature", "true_weight", "mean_weight", "sd_weight", "coverage",
-                 "share_excludes_zero", "power", "mean_ci_half_width", "agreement", "n_fits", "n_failed", "reps",
-                 "ci_level"]
-"""label_power columns: matches = matches the labels come from (NaN: every match); coverage = share of fits whose
-interval holds the true weight; share_excludes_zero = share whose interval excludes 0; power = share whose interval
-excludes 0 on the side of the true weight (NaN for a zero true weight, where share_excludes_zero is the false-positive
-rate); mean_ci_half_width = mean half-width of the interval; agreement = mean share of the table's passes with two or
-more options whose recommended option (argmax of the fitted utility) is the true model's; n_failed = label sets whose
-fit raised (not identified or not converged), left out of every other column."""
+                 "share_excludes_zero", "power", "mean_ci_half_width", "agreement", "n_fits", "n_intervals",
+                 "n_failed", "reps", "ci_level"]
+"""label_power columns: matches = matches the labels come from (NaN: every match); coverage = share of the fits with
+an interval whose interval holds the true weight; share_excludes_zero = share whose interval excludes 0; power = share
+whose interval excludes 0 on the side of the true weight (NaN for a zero true weight, where share_excludes_zero is the
+false-positive rate); mean_ci_half_width = mean half-width of the interval; coverage, share_excludes_zero, power and
+mean_ci_half_width are NaN when no fit has an interval (labels from one match); agreement = mean share of the table's
+passes with two or more options in the model's choice set whose recommended option (argmax of the fitted utility over
+that set) is the true model's; n_intervals = fits with an interval; n_failed = label sets whose fit raised (not
+identified or not converged), left out of every other column."""
 
 
 def label_power(table: pd.DataFrame, model: CoachModel, sizes: Sequence[int] | None = None, reps: int | None = None,
@@ -432,12 +524,13 @@ def label_power(table: pd.DataFrame, model: CoachModel, sizes: Sequence[int] | N
     reps = int(P.API_COACH_SIM_REPS.value if reps is None else reps)
     penalty = P.API_COACH_FIT_PENALTY.value if penalty is None else penalty
     rng = np.random.default_rng(int(P.STEP5_SEED.value) if seed is None else seed)
-    d = design(table, model.features, model.guard)
+    d = design(table, model.features, False)
+    rec = design(table, model.features, True).mask if model.guard else d.mask
     s = np.array([model.scales[f] for f in model.features])
     w = np.array([model.weights[f] for f in model.features])
     z_all = d.x / s
-    informative = d.mask.sum(1) >= 2
-    best_true = np.where(d.mask, z_all @ w, -np.inf).argmax(1)[informative]
+    informative = rec.sum(1) >= 2
+    best_true = np.where(rec, z_all @ w, -np.inf).argmax(1)[informative]
     level = float(P.STEP5_CI_LEVEL.value)
     rows = []
     for n in sizes:
@@ -457,30 +550,35 @@ def label_power(table: pd.DataFrame, model: CoachModel, sizes: Sequence[int] | N
             q = student_t.ppf(0.5 + level / 2, g - 1) if g > 1 else np.nan
             est.append(b)
             half.append(q * se)
-            best = np.where(d.mask, z_all @ b, -np.inf).argmax(1)[informative]
+            best = np.where(rec, z_all @ b, -np.inf).argmax(1)[informative]
             agree.append(float((best == best_true).mean()))
         est_a, half_a = np.array(est).reshape(-1, len(w)), np.array(half).reshape(-1, len(w))
-        lo, hi = est_a - half_a, est_a + half_a
+        fits = len(est_a)
         for j, f in enumerate(model.features):
-            excludes = (lo[:, j] > 0) | (hi[:, j] < 0)
-            right = (lo[:, j] > 0) if w[j] > 0 else (hi[:, j] < 0)
-            fits = len(est_a)
+            ok = np.isfinite(half_a[:, j])
+            e, h = est_a[ok, j], half_a[ok, j]
+            k = int(ok.sum())
+            excludes = (e - h > 0) | (e + h < 0)
+            right = (e - h > 0) if w[j] > 0 else (e + h < 0)
             rows.append(dict(n_labels=n, matches=np.nan if matches is None else matches, feature=f,
                              true_weight=w[j], mean_weight=est_a[:, j].mean() if fits else np.nan,
                              sd_weight=est_a[:, j].std(ddof=1) if fits > 1 else np.nan,
-                             coverage=((lo[:, j] <= w[j]) & (w[j] <= hi[:, j])).mean() if fits else np.nan,
-                             share_excludes_zero=excludes.mean() if fits else np.nan,
-                             power=right.mean() if fits and w[j] != 0 else np.nan,
-                             mean_ci_half_width=np.nanmean(half_a[:, j]) if fits else np.nan,
-                             agreement=float(np.mean(agree)) if fits else np.nan, n_fits=fits, n_failed=failed,
-                             reps=reps, ci_level=level))
+                             coverage=((e - h <= w[j]) & (w[j] <= e + h)).mean() if k else np.nan,
+                             share_excludes_zero=excludes.mean() if k else np.nan,
+                             power=right.mean() if k and w[j] != 0 else np.nan,
+                             mean_ci_half_width=h.mean() if k else np.nan,
+                             agreement=float(np.mean(agree)) if fits else np.nan, n_fits=fits, n_intervals=k,
+                             n_failed=failed, reps=reps, ci_level=level))
     return pd.DataFrame(rows, columns=POWER_COLUMNS)
 
 
-def labels_needed(power: pd.DataFrame) -> int | None:
+def labels_needed(power: pd.DataFrame) -> int | str | None:
     """Smallest n_labels of a label_power table at which every feature with a non-zero true weight reaches
-    params.API_COACH_POWER; None when no size does."""
+    params.API_COACH_POWER; None when no size does; NOT_IDENTIFIABLE when no fit has an interval (labels from one
+    match)."""
     nonzero = power[power["true_weight"] != 0]
+    if "n_intervals" in power.columns and (power["n_intervals"] == 0).all():
+        return NOT_IDENTIFIABLE
     ok = nonzero.groupby("n_labels")["power"].apply(lambda p: bool((p >= P.API_COACH_POWER.value).all()))
     hits = ok[ok].index
     return int(hits.min()) if len(hits) else None

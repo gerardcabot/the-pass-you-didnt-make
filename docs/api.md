@@ -188,70 +188,101 @@ the `try`. A single match gives no interval (`n_matches` = 1). Over the final ru
 ### Your own coach model
 
 The presets are ours. A coach or analyst can build their own model (`analytics_cup.coach`) in two ways, and use it
-wherever a preset goes: `priorities=` of `evaluate_pass`, `evaluate_possession`, `animate_pass` and
+wherever a preset goes: `priorities=` of `evaluate_pass`, `evaluate_possession`, `option_table`, `animate_pass` and
 `evaluate_new_match`, or `coach_choice(table, model)` on a table you already have (then `plot_pass(..., table=)` and
-`priority_compliance`). The output columns are those of the presets: `is_best_priority` is the coach's pick,
-`ev_cost`, `follows_priority` and `ev_cost_of_choice_vs_priority` as above, and `priority_score` the model's utility.
+`priority_compliance`). The output columns are those of the presets (`is_best_priority` is the coach's pick,
+`priority_score` the model's utility) plus `ev_cost_vs_normal`: the EV of the normal player's option minus the EV of the
+coach's pick. Both EV costs are always reported, `ev_cost` against the best by EV and `ev_cost_vs_normal` against a
+normal player, and `priority_compliance` averages the second too (`mean_ev_cost_vs_normal`, with its interval).
 
 A model has a weight per feature, per within-set SD of the feature (the scale of the priorities, computed on the table
-you build the model from and stored in it, so give the run's whole table when you can). Features: `ev`, `p_success`,
-`progression`, `receiver_pressure`, `space` (m to the nearest defender at reception), `expected_progression`,
-`expected_space` and `log_pi` (`analytics_cup.coach.coach_features()`). By default (`guard=True`) the coach picks among
-the options with EV at least the normal player's, as the coach presets do; `guard=False` uses every option.
+you build the model from and stored in it, so give the run's whole table, `option_table()`). Features: `ev`,
+`p_success`, `progression`, `receiver_pressure`, `space` (m to the nearest defender at reception),
+`expected_progression`, `expected_space` and `log_pi` (`analytics_cup.coach.coach_features()`). A coach's own model
+picks among every option by default: it may value what EV does not see, and what that costs is in the two EV costs.
+`guard=True` keeps it to the options with EV at least the normal player's, as the presets `"progress"` and
+`"free_receiver"` do (they keep that behaviour).
 
 - **Declare it**: `declare_coach_model({"progression": 1, "p_success": 2}, table, name="my coach")`. Zero weights are
-  dropped; an unknown feature raises `ValueError`. `declare_coach_model({"expected_progression": 1}, table)` picks
-  exactly what `"progress"` picks.
+  dropped; an unknown feature raises `ValueError`. `declare_coach_model({"expected_progression": 1}, table,
+  guard=True)` picks exactly what `"progress"` picks.
 - **Learn it from your picks**: `fit_coach_model(labels, table, features=None)`, `labels` = one row per pass you
-  labelled with `match_id`, `event_id` and `receiver_id` (the option you would choose). The default features are EV, P,
-  progression and receiver pressure. The fit is the conditional logit of the normal-player model π′ over the choice
-  set, with Firth's penalty so that a consistent coach whose picks a rule separates perfectly still gets finite
-  weights; the weights are then the coach's utility in nats, and their size is how consistent the coach is.
-  `model.summary()` gives each weight with a cluster-robust standard error by match and a t interval (missing when every
-  label comes from one match). A label outside the choice set (with `guard=True`, below the normal player's EV), a
-  repeated or unknown pass, or features the labels cannot separate raise `ValueError`.
+  labelled with `match_id`, `event_id` and `receiver_id` (the option you would choose; any option of the pass, also
+  one below the normal player's EV). The default features are EV, P, progression and receiver pressure. The fit is the
+  conditional logit of the normal-player model π′ over every option, with Firth's penalty so that a consistent coach
+  whose picks a rule separates perfectly still gets finite weights; the weights are then the coach's utility in nats,
+  and their size is how consistent the coach is. `model.summary()` gives each weight with a cluster-robust standard
+  error by match and a t interval (missing when every label comes from one match). A label that is not an option
+  (offside), a repeated or unknown pass, or features the labels cannot separate raise `ValueError`.
+- **Are my labels enough?** After the fit, `check_labels(model, table)` treats the fitted model as the true coach,
+  simulates label sets of the same size from as many matches, then twice, four times as many, and reports per weight
+  the power now and the labels at which it reaches `API_COACH_POWER` (80 %, the conventional power). `fit_coach_model`
+  runs it and raises a `CoachLabelWarning` naming each weight still short and about how many more labels it needs
+  (`check=False` skips it). A fitted weight near 0 needs very many labels to be told from 0: drop the feature if it
+  does not matter to you. Labels from one match cannot be checked (no interval): the warning says so.
 - `model.save("my_coach.json")` and `CoachModel.load("my_coach.json")` keep it.
+
+`option_table(match_id=None, *, priorities="ev", outputs=None, opendata=None)` returns the option table of every
+evaluated pass of one match, or of every match of the run with `match_id=None`, in the columns of `evaluate_pass`.
 
 ```python
 import pandas as pd
 from analytics_cup import (CoachModel, coach_choice, declare_coach_model, evaluate_possession, fit_coach_model,
-                           label_power, labels_needed, priority_compliance)
-out, od = "outputs/fast", "outputs/fast/opendata"
-tables = []
-for match in (1874553, 1886347, 1925299, 1996435):
-    for k in range(1, 400):
-        try:
-            tables.append(evaluate_possession(match, k, outputs=out, opendata=od))
-        except ValueError:
-            continue
-t = pd.concat(tables, ignore_index=True)
+                           label_power, labels_needed, option_table, priority_compliance)
+t = option_table()                                 # the whole run (after a full run_all.py)
 
 declared = declare_coach_model({"progression": 1, "p_success": 2}, t, name="my coach")
-print(priority_compliance(coach_choice(t, declared), by=("passer_id",)).head())
+r = coach_choice(t, declared)
+print(priority_compliance(r, by=("passer_id",))[["passer_id", "share_follows", "mean_ev_cost",
+                                                 "mean_ev_cost_vs_normal"]].head())
 
-labels = pd.read_csv("my_picks.csv")              # match_id, event_id, receiver_id
-learned = fit_coach_model(labels, t, name="my picks")
+labels = pd.read_csv("my_picks.csv")               # match_id, event_id, receiver_id (or read_blind_labels below)
+learned = fit_coach_model(labels, t, name="my picks")   # warns if the labels are too few, with how many more
 print(learned.summary()[["feature", "weight", "ci_lo", "ci_hi"]])
 learned.save("my_coach.json")
-t2 = evaluate_possession(1886347, 12, priorities=CoachModel.load("my_coach.json"), outputs=out, opendata=od)
+p = evaluate_possession(1886347, 12, priorities=CoachModel.load("my_coach.json"))
 
 expected = declare_coach_model({"ev": 1, "progression": 1, "receiver_pressure": -0.5}, t, name="expected coach")
-power = label_power(t, expected, sizes=(50, 100, 200, 400))
-print(labels_needed(power))                       # labels for 80 % power on every non-zero weight
+print(labels_needed(label_power(t, expected, sizes=(50, 100, 200, 400))))   # before labelling at all
 ```
 
 **How many labels?** It depends on how consistent the coach is and how many matches the labels come from, so it is
 simulated, not fixed: `label_power(table, model)` draws labels from a coach with the model's weights (its utility plus
 logit noise), refits them and reports coverage, power and how often the recommended option is the true coach's;
-`labels_needed` is the first size where every non-zero weight is detected (`API_COACH_POWER` = 80 %), so give it the
-weights you expect, with 0 where you expect none (a weight near 0 needs very many labels). On the final
-run (`tools/coach_model_validation.py`, `outputs/coach_model_validation.csv`, 200 label sets per size), a coach with
-weights EV 1, progression 1, receiver pressure −0.5 and P 0 needs 200 labels spread over the 20 matches, 400 from 4
-matches; the same coach three times as consistent needs 100 and 200. Interval coverage (nominal 95 %) is 0.90–0.98
-per weight from 50 labels and 0.83–0.97 at 25; the zero weight is wrongly detected in 3.5–8.5 % of fits from 50
-labels (6.5–13 % at 25); the recommended option is the true coach's in 92 % (the more consistent coach: 96 %) of the
-passes with two or more options at 200 labels, 97 % (99 %) at 1 600. Without the penalty, 7 of 200 fits of 25 labels
-from the more consistent coach diverge.
+`labels_needed` is the first size where every non-zero weight is detected (`API_COACH_POWER`), or
+`"not identifiable with one match"` when the labels come from one match. Validation (no human labels):
+`python tools/coach_model_validation.py --outputs <OUTPUT_DIR of a full run>` writes
+`outputs/coach_model_validation.csv` (the committed file is from the final run `tpydm_run_final2`, 15 572 passes,
+200 label sets per size, seed `STEP5_SEED`; it is not a `run_all.py` stage). There, a coach with weights EV 1,
+progression 1, receiver pressure −0.5 and P 0 needs 200 labels spread over the 20 matches, 400 from 4 matches; the
+same coach three times as consistent needs 50 and 200. Interval coverage (nominal 95 %) is 0.87–0.98 per weight from
+50 labels and 0.84–0.97 at 25; the zero weight is wrongly detected in 2.5–9.5 % of fits from 50 labels (5.5–11.5 %
+at 25); the recommended option is the true coach's in 92 % (the more consistent coach: 95–96 %) of the passes at 200
+labels, 97 % (98–99 %) at 1 600.
+
+### Blind labelling
+
+A coach who labels while seeing our numbers anchors on them. `analytics_cup.labelling` shows only the 2D play:
+`label_view(match_id, event_id, *, path=None, png=True, fps=None, outputs=None, opendata=None)` writes an MP4 of the
+pitch, the ball, the opponents and the passer's teammates with their shirt numbers (the candidate receivers), from the
+passer's reception (at least `API_LABEL_MIN_LEAD_S` = 1 s) to the release frame, then holds the release frame
+(`API_LABEL_FREEZE_S` = 3 s), and the PNG of that frame. No EV, P, V, π′, best / normal / chosen marker or colour by
+value is drawn, and the tracking is read only up to the release, so the real pass and its outcome never appear
+(`label_plan` lists the frames). For a set of passes:
+
+```python
+from analytics_cup import export_blind_labelling, fit_coach_model, option_table, read_blind_labels
+t = option_table()
+passes = t.drop_duplicates(["match_id", "event_id"]).sample(200, random_state=1)
+export_blind_labelling(passes, "blind/")           # blind/001.mp4, 001.png, ..., labels.csv, candidates.csv
+# the coach writes, in blind/labels.csv, the shirt number he would pass to (receiver_number), clip by clip
+model = fit_coach_model(read_blind_labels("blind/"), t, name="coach X")
+```
+
+The clips are numbered in a shuffled order (`API_LABEL_SEED`, or `seed=`), so passes of one possession are not seen in
+a row; `labels.csv` holds `order, clip, match_id, event_id, receiver_number`; `read_blind_labels` turns the numbers into
+`(match_id, event_id, receiver_id)` with `candidates.csv`, skips empty rows and raises for a number that is not a
+teammate of that pass. `mp4=False` writes the PNGs only.
 
 ## Output columns
 

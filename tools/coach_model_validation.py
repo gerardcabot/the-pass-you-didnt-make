@@ -2,8 +2,12 @@
 
     python tools/coach_model_validation.py --outputs <OUTPUT_DIR of a full run>   # -> outputs/coach_model_validation.csv
 
-On the run's whole option table (every pass, the choice set of the coach presets: EV at least the normal player's),
-each simulated coach picks options by its utility plus standard Gumbel noise (the model fit_coach_model assumes);
+A separate script, not a run_all.py stage (owner's decision 04-12-2026). The committed CSV comes from the final run
+(OUTPUT_DIR tpydm_run_final2: 20 matches, 15 572 passes), seed params.STEP5_SEED; ~1 min on one thread.
+
+On the run's whole option table (every pass, every option: the default choice set of a coach model,
+params.API_COACH_MODEL_GUARD), each simulated coach picks by its utility plus standard Gumbel noise (the model
+fit_coach_model assumes);
 its labels are fitted back with fit_coach_model's estimator (label_power: params.API_COACH_SIM_SIZES labels,
 params.API_COACH_SIM_REPS label sets per size). Reported per coach, label spread (every match or a few) and estimator:
 mean and SD of the recovered weights, coverage of their cluster-robust intervals, power (interval excludes 0 on the

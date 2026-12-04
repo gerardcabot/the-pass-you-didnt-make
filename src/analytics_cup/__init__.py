@@ -7,6 +7,9 @@ from importlib import import_module
 from typing import Any
 
 _EXPORTS = {"evaluate_pass": "evaluate", "evaluate_possession": "evaluate", "plot_pass": "evaluate",
+            "option_table": "evaluate", "check_labels": "coach", "CoachLabelWarning": "coach",
+            "label_view": "labelling", "label_plan": "labelling", "export_blind_labelling": "labelling",
+            "read_blind_labels": "labelling",
             "animate_pass": "animate", "animation_plan": "animate",
             "BASE_COLUMNS": "evaluate", "PASS_COLUMNS": "evaluate", "OPTION_COLUMNS": "evaluate",
             "DIMENSIONS": "dimensions", "Dimension": "dimensions",

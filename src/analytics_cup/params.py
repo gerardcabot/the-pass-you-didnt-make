@@ -1970,12 +1970,14 @@ API_COACH_MODEL_DEFAULT_FEATURES = Param(("ev", "p_success", "progression", "rec
                                          "the four things the owner listed (04-12-2026); a coach's labels decide their "
                                          "weights. Space is left out by default because receiver_pressure is a "
                                          "transform of the same distance")
-API_COACH_MODEL_GUARD = Param(True, "REGLA",
-                              "default choice set of a coach model: the coach's feasible set API_COACH_FEASIBLE (EV at "
-                              "least the normal player's), the same constraint as the coach presets, so a learned or "
-                              "declared coach is compared on the same footing as 'progress' and 'free_receiver'; "
-                              "guard=False uses every option (is_option). A fitted model learns from the same choice set "
-                              "it recommends from: a label outside it raises")
+API_COACH_MODEL_GUARD = Param(False, "REGLA",
+                              "default choice set of a coach model's recommendations: every option (is_option). "
+                              "Owner's decision 04-12-2026: a coach's own model may value what EV does not see, so it "
+                              "is not held to the normal player's EV by default; what it gives up is always reported "
+                              "instead (ev_cost against the best by EV, ev_cost_vs_normal against the normal "
+                              "player's option). guard=True restricts the pick to the coach presets' feasible set "
+                              "API_COACH_FEASIBLE. The fit always learns over every option, so labels below the "
+                              "normal player's EV are accepted. The presets keep their own feasible set")
 API_COACH_MODEL_SCALE = Param("API_PRIORITY_SCALE of the table the model is built from", "REGLA",
                               "a coach model's weights are per pooled within-option-set SD of each feature, computed "
                               "over every option (is_option) of the table passed to fit_coach_model / "
@@ -2000,7 +2002,13 @@ API_COACH_SE = Param("cluster-robust (CR1) sandwich by match, t with (matches - 
 API_COACH_POWER = Param(0.8, "REGLA",
                         "labels_needed: smallest number of labels at which, in simulation, the interval of every "
                         "non-zero weight excludes 0 with the right sign in at least this share of replicates "
-                        "(conventional 80 % power, as the README's EPV-test power)")
+                        "(conventional 80 % power, as the README's EPV-test power). Also the precision fit_coach_model "
+                        "checks its own labels against (check_labels): it simulates the fitted model as the true coach "
+                        "and warns, per weight, when the current number of labels detects it in fewer replicates than "
+                        "this, with the number of labels that would")
+API_COACH_CHECK_REPS = Param(100, "NUMERIC",
+                             "simulated label sets per size in check_labels (Monte Carlo SE of a power near 0.8 about "
+                             "0.04; fewer than API_COACH_SIM_REPS because it runs after every fit)")
 API_COACH_SIM_SIZES = Param((25, 50, 100, 200, 400, 800, 1600), "NUMERIC",
                             "label counts of label_power by default (doubling grid; labels_needed reports the first "
                             "size of the grid that reaches API_COACH_POWER, so its resolution is a factor 2)")
@@ -2018,6 +2026,16 @@ API_COACH_MAXIT = Param(200, "NUMERIC",
                         "scoring converges linearly (28 iterations to STEP5_V7_NEWTON_TOL on 25 perfectly separated "
                         "labels in the tests, rate about 0.5 per iteration), so the battery's 50 Newton iterations "
                         "(STEP5_V7_NEWTON_MAXIT) are too few; non-converged fits are counted in label_power")
+API_LABEL_MIN_LEAD_S = Param(1.0, "REGLA",
+                             "blind labelling (analytics_cup.labelling): the clip starts at the passer's reception "
+                             "(frame_start of the player possession) or this many seconds before the release, whichever "
+                             "is earlier, so a first-time pass still shows the ball arriving")
+API_LABEL_FREEZE_S = Param(3.0, "REGLA",
+                           "blind labelling: seconds the clip holds the release frame at its end (the coach picks on "
+                           "it; the PNG is that frame). Nothing after the release is ever read or drawn")
+API_LABEL_SEED = Param(20261204, "NUMERIC",
+                       "seed of the shuffled order of the passes in export_blind_labelling, so the coach does not "
+                       "label them in match order (one possession's passes in a row would anchor on each other)")
 API_COACH_MODEL_FORMAT = Param(1, "NUMERIC", "format version of the JSON a CoachModel is saved to")
 API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E00", chosen="#009E73", best="#E69F00",
                             pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
