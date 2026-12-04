@@ -212,14 +212,18 @@ picks among every option by default: it may value what EV does not see, and what
   conditional logit of the normal-player model π′ over every option, with Firth's penalty so that a consistent coach
   whose picks a rule separates perfectly still gets finite weights; the weights are then the coach's utility in nats,
   and their size is how consistent the coach is. `model.summary()` gives each weight with a cluster-robust standard
-  error by match and a t interval (missing when every label comes from one match). A label that is not an option
-  (offside), a repeated or unknown pass, or features the labels cannot separate raise `ValueError`.
-- **Are my labels enough?** After the fit, `check_labels(model, table)` treats the fitted model as the true coach,
-  simulates label sets of the same size from as many matches, then twice, four times as many, and reports per weight
-  the power now and the labels at which it reaches `API_COACH_POWER` (80 %, the conventional power). `fit_coach_model`
-  runs it and raises a `CoachLabelWarning` naming each weight still short and about how many more labels it needs
-  (`check=False` skips it). A fitted weight near 0 needs very many labels to be told from 0: drop the feature if it
-  does not matter to you. Labels from one match cannot be checked (no interval): the warning says so.
+  error by match, a t interval and its half-width `ci_half_width` (missing when every label comes from one match). A
+  label that is not an option (offside), a repeated or unknown pass, or features the labels cannot separate raise
+  `ValueError`.
+- **Are my labels enough?** What matters is whether the recommendations would hold with other labels, not whether
+  every weight is told apart from 0 (a feature you ignore has a weight near 0, and it barely moves the pick). After the
+  fit, `check_labels(model, table)` treats the fitted model as the true coach, simulates label sets of the same size
+  from as many matches, refits them and measures on the passes not labelled how often the refit recommends the fitted
+  model's option; then twice, four times as many labels. The labels are enough when that agreement reaches
+  `API_COACH_STABILITY` = 0.9 (a new label set would change at most 1 recommendation in 10; calibrated on the
+  validation below). `fit_coach_model` runs it and raises a `CoachLabelWarning` with the agreement now and about how
+  many more labels reach it (`check=False` skips it). Labels from one match cannot be checked: the warning says so; if
+  no simulated label set can be fitted, it says that instead (`labels_needed` = `"every simulated fit failed"`).
 - `model.save("my_coach.json")` and `CoachModel.load("my_coach.json")` keep it.
 
 `option_table(match_id=None, *, priorities="ev", outputs=None, opendata=None)` returns the option table of every
@@ -238,7 +242,7 @@ print(priority_compliance(r, by=("passer_id",))[["passer_id", "share_follows", "
 
 labels = pd.read_csv("my_picks.csv")               # match_id, event_id, receiver_id (or read_blind_labels below)
 learned = fit_coach_model(labels, t, name="my picks")   # warns if the labels are too few, with how many more
-print(learned.summary()[["feature", "weight", "ci_lo", "ci_hi"]])
+print(learned.summary()[["feature", "weight", "ci_lo", "ci_hi", "ci_half_width"]])
 learned.save("my_coach.json")
 p = evaluate_possession(1886347, 12, priorities=CoachModel.load("my_coach.json"))
 
@@ -248,17 +252,22 @@ print(labels_needed(label_power(t, expected, sizes=(50, 100, 200, 400))))   # be
 
 **How many labels?** It depends on how consistent the coach is and how many matches the labels come from, so it is
 simulated, not fixed: `label_power(table, model)` draws labels from a coach with the model's weights (its utility plus
-logit noise), refits them and reports coverage, power and how often the recommended option is the true coach's;
-`labels_needed` is the first size where every non-zero weight is detected (`API_COACH_POWER`), or
-`"not identifiable with one match"` when the labels come from one match. Validation (no human labels):
+logit noise), refits them and reports coverage, power and how often the recommended option is the true coach's on the
+passes not labelled (`agreement`, with `self_agreement`, how often the coach's own noisy pick is); `labels_needed` is
+the first size whose agreement reaches `API_COACH_STABILITY`, `"not identifiable with one match"` when the labels come
+from one match, or `"every simulated fit failed"`. The simulated labels are independent, so the agreement hardly
+depends on how many matches they come from; the weights' match-clustered intervals do, so spread the labels anyway.
+Validation (no human labels):
 `python tools/coach_model_validation.py --outputs <OUTPUT_DIR of a full run>` writes
 `outputs/coach_model_validation.csv` (the committed file is from the final run `tpydm_run_final2`, 15 572 passes,
 200 label sets per size, seed `STEP5_SEED`; it is not a `run_all.py` stage). There, a coach with weights EV 1,
-progression 1, receiver pressure −0.5 and P 0 needs 200 labels spread over the 20 matches, 400 from 4 matches; the
-same coach three times as consistent needs 50 and 200. Interval coverage (nominal 95 %) is 0.87–0.98 per weight from
-50 labels and 0.84–0.97 at 25; the zero weight is wrongly detected in 2.5–9.5 % of fits from 50 labels (5.5–11.5 %
-at 25); the recommended option is the true coach's in 92 % (the more consistent coach: 95–96 %) of the passes at 200
-labels, 97 % (98–99 %) at 1 600.
+progression 1, receiver pressure −0.5 and P 0 (whose own noisy pick is his best option in 37 % of the passes) needs
+200 labels (agreement 0.915; 0.877 at 100), from the 20 matches or from 4; the same coach three times as consistent
+(68 %) needs 50 (0.913). Those are also the sizes at which, with labels over every match, each of their non-zero
+weights first had its interval exclude 0 in 80 % of fits (with labels from 4 matches the intervals need 400 and 200).
+Interval coverage (nominal 95 %) of the non-zero weights is 0.875–0.975 from 50 labels and 0.835–0.97 at 25; the zero
+weight is wrongly detected in 5.5–8.5 % of fits from 50 labels (5.5–11.5 % at 25); the agreement is 97 % (the more
+consistent coach: 98.5 %) at 1 600 labels.
 
 ### Blind labelling
 

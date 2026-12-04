@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import t as student_t
 
 import step5_v7_battery as BT
 from analytics_cup import animate as A
@@ -163,21 +164,30 @@ def test_fewer_labels_give_wider_intervals_and_labels_needed_is_learned_by_simul
     assert (width.diff().dropna() < 0).all().all()
     nonzero = power[power["true_weight"] != 0].pivot(index="n_labels", columns="feature", values="power")
     assert (nonzero.loc[640] >= nonzero.loc[40]).all()
-    agree = power.groupby("n_labels")["agreement"].first()
-    assert agree.is_monotonic_increasing
-    needed = C.labels_needed(power)
-    reached = nonzero[(nonzero >= P.API_COACH_POWER.value).all(1)].index
-    assert needed == (int(reached.min()) if len(reached) else None)
+    per_size = power.groupby("n_labels").first()
+    assert per_size["agreement"].is_monotonic_increasing and (per_size["agreement_se"] > 0).all()
+    assert per_size["self_agreement"].nunique() == 1 and 0 < per_size["self_agreement"].iloc[0] < 1
+    q = student_t.ppf(0.5 + P.STEP5_CI_LEVEL.value / 2, per_size["n_fits"] - 1)
+    upper = per_size["agreement"] + q * per_size["agreement_se"]
+    reached = upper[upper >= P.API_COACH_STABILITY.value].index
+    assert C.labels_needed(power) == (int(reached.min()) if len(reached) else None)
     zero = power[power["feature"] == "p_success"]
     assert zero["power"].isna().all() and (zero["share_excludes_zero"] <= 0.25).all()
 
 
-def test_labels_needed_is_the_first_size_where_every_non_zero_weight_reaches_the_power() -> None:
-    power = pd.DataFrame({"n_labels": [10, 10, 10, 20, 20, 20, 40, 40, 40],
-                          "true_weight": [1.0, -1.0, 0.0] * 3,
-                          "power": [0.9, 0.5, np.nan, 0.79, 0.95, np.nan, 0.95, 0.99, np.nan]})
+def test_labels_needed_is_the_first_size_whose_recommendations_are_stable_whatever_the_power() -> None:
+    target = P.API_COACH_STABILITY.value
+    power = pd.DataFrame({"n_labels": np.repeat([10, 20, 40], 2), "true_weight": [1.0, 0.01] * 3,
+                          "power": [0.9, 0.05] * 3,
+                          "agreement": np.repeat([target - 0.2, target - 0.05, target + 0.01], 2),
+                          "agreement_se": np.repeat([0.01, 0.01, 0.01], 2),
+                          "n_fits": 50, "n_intervals": 50})
     assert C.labels_needed(power) == 40
     assert C.labels_needed(power[power["n_labels"] < 40]) is None
+    assert C.labels_needed(power.assign(agreement_se=np.repeat([0.01, 0.03, 0.01], 2))) == 20
+    failed = power.assign(n_fits=0, n_intervals=0, agreement=np.nan, agreement_se=np.nan)
+    assert C.labels_needed(failed) == C.ALL_FAILED != C.NOT_IDENTIFIABLE
+    assert C.labels_needed(power.assign(n_intervals=0)) == C.NOT_IDENTIFIABLE
 
 
 def test_labels_from_one_match_have_weights_but_no_interval() -> None:
@@ -286,21 +296,43 @@ def test_label_power_with_labels_from_one_match_has_no_interval_and_no_labels_ne
     assert C.labels_needed(power) == C.NOT_IDENTIFIABLE
 
 
-def test_the_fit_checks_its_labels_by_simulating_its_own_model() -> None:
+def test_the_fit_warns_when_its_recommendations_are_unstable() -> None:
     t = synthetic_table(32, 3000)
-    few = C.simulate_coach_labels(t, true_model(t, {"ev": 0.3, "progression": 0.25}), 40, seed=3)
-    with pytest.warns(C.CoachLabelWarning, match="more labels"):
-        fit = C.fit_coach_model(few, t, ["ev", "progression"])
+    few = C.simulate_coach_labels(t, true_model(t), 12, seed=3)
+    with pytest.warns(C.CoachLabelWarning, match="held-out passes"):
+        fit = C.fit_coach_model(few, t, FEATURES)
     check = C.check_labels(fit, t, reps=40, seed=4)
-    assert check.columns.tolist() == C.CHECK_COLUMNS
-    assert (check["n_labels"] == 40).all() and (check["power_target"] == P.API_COACH_POWER.value).all()
-    short = check[check["power_now"] < P.API_COACH_POWER.value]
-    assert len(short) and all(pd.isna(n) or n > 40 for n in short["labels_needed"])
-    many = C.simulate_coach_labels(t, true_model(t, {"ev": 2.0, "progression": 2.0}), 2000, seed=5)
+    assert check.columns.tolist() == C.CHECK_COLUMNS and len(check) == 1
+    r = check.iloc[0]
+    assert r["n_labels"] == 12 and r["agreement_target"] == P.API_COACH_STABILITY.value
+    assert r["agreement_now"] <= r["agreement_hi_now"] < r["agreement_target"]
+    assert r["labels_needed"] is None or r["labels_needed"] > 12
+
+
+def test_a_weight_near_zero_does_not_make_the_fit_warn() -> None:
     import warnings
+    t = synthetic_table(32, 3000)
+    labels = C.simulate_coach_labels(t, true_model(t, {"ev": 2.0, "progression": 2.0, "p_success": 0.0}), 400,
+                                     seed=3)
     with warnings.catch_warnings():
         warnings.simplefilter("error", C.CoachLabelWarning)
-        C.fit_coach_model(many, t, ["ev", "progression"])
+        fit = C.fit_coach_model(labels, t, ["ev", "progression", "p_success"])
+    s = fit.summary().set_index("feature")
+    assert s.loc["p_success", "ci_lo"] < 0 < s.loc["p_success", "ci_hi"]
+    np.testing.assert_allclose(s["ci_half_width"], (s["ci_hi"] - s["ci_lo"]) / 2)
+    r = C.check_labels(fit, t, reps=40, seed=4).iloc[0]
+    assert r["agreement_hi_now"] >= r["agreement_target"] and r["more_labels"] == 0
+
+
+def test_labels_needed_says_when_every_simulated_fit_failed() -> None:
+    t = synthetic_table(33, 400)
+    power = C.label_power(t, true_model(t), sizes=[1], reps=4, seed=1, penalty="none")
+    assert (power["n_fits"] == 0).all() and (power["n_failed"] == 4).all()
+    assert C.labels_needed(power) == C.ALL_FAILED
+
+
+def test_the_fit_checks_labels_from_one_match_apart() -> None:
+    t = synthetic_table(32, 3000)
     one = C.simulate_coach_labels(t, true_model(t, {"ev": 1.0}), 60, matches=1, seed=6)
     with pytest.warns(C.CoachLabelWarning, match="one match"):
         single = C.fit_coach_model(one, t, ["ev"])
@@ -368,7 +400,7 @@ def test_a_model_file_of_another_format_raises(tmp_path: Path) -> None:
 
 def test_the_coach_model_params_are_declared() -> None:
     for name in ("API_COACH_MODEL_FEATURES", "API_COACH_MODEL_DEFAULT_FEATURES", "API_COACH_MODEL_GUARD",
-                 "API_COACH_MODEL_SCALE", "API_COACH_FIT_PENALTY", "API_COACH_SE", "API_COACH_POWER",
+                 "API_COACH_MODEL_SCALE", "API_COACH_FIT_PENALTY", "API_COACH_SE", "API_COACH_STABILITY",
                  "API_COACH_SIM_SIZES", "API_COACH_SIM_REPS", "API_COACH_MODEL_FORMAT", "API_COACH_MAXIT",
                  "API_COACH_MAX_HALVINGS", "API_COACH_CHECK_REPS", "API_LABEL_MIN_LEAD_S", "API_LABEL_FREEZE_S",
                  "API_LABEL_SEED"):

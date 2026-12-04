@@ -1999,19 +1999,29 @@ API_COACH_SE = Param("cluster-robust (CR1) sandwich by match, t with (matches - 
                      "interval = weight +- t_{G-1} SE at STEP5_CI_LEVEL, the form STEP5_PROFILE_CI_FORM learned for "
                      "match-clustered means. Passes of one match share the game state, so they are not independent "
                      "labels. Missing with labels from one match (no between-match spread to estimate)")
-API_COACH_POWER = Param(0.8, "REGLA",
-                        "labels_needed: smallest number of labels at which, in simulation, the interval of every "
-                        "non-zero weight excludes 0 with the right sign in at least this share of replicates "
-                        "(conventional 80 % power, as the README's EPV-test power). Also the precision fit_coach_model "
-                        "checks its own labels against (check_labels): it simulates the fitted model as the true coach "
-                        "and warns, per weight, when the current number of labels detects it in fewer replicates than "
-                        "this, with the number of labels that would")
+API_COACH_STABILITY = Param(0.9, "REGLA",
+                            "when a coach model's labels are enough (check_labels, fit_coach_model's warning, "
+                            "labels_needed): label sets of the same size simulated from the model (the fitted one after "
+                            "a fit) and refitted must recommend the model's own option on at least this share of "
+                            "held-out passes, i.e. a new label set would change at most 1 recommendation in 10. "
+                            "Calibrated on the validation coaches (tools/coach_model_validation.py, final run, labels "
+                            "over every match): the refit agreement first reaches 0.9 at 50 labels for 'decisive' "
+                            "(0.913) and 200 for 'progress_minded' (0.915; 0.877 at 100), the sizes at which every "
+                            "clearly non-zero weight of those coaches first had its interval exclude 0 in 80 % of fits "
+                            "(the former per-weight rule). The test is on the recommendations, not on each weight: a "
+                            "weight near 0 (a feature the coach ignores) barely moves the pick, while an interval "
+                            "excluding 0 for it needs unbounded labels, so the former rule warned every coach. Short "
+                            "only when the upper STEP5_CI_LEVEL bound of the simulated agreement is below the target "
+                            "(Monte Carlo error alone does not warn); per-weight interval half-widths stay in "
+                            "CoachModel.summary(). The simulation draws labels independently, so it does not see "
+                            "between-match dependence: that is what the weights' match-clustered intervals measure, and "
+                            "labels from one match are not checked (NOT_IDENTIFIABLE)")
 API_COACH_CHECK_REPS = Param(100, "NUMERIC",
-                             "simulated label sets per size in check_labels (Monte Carlo SE of a power near 0.8 about "
-                             "0.04; fewer than API_COACH_SIM_REPS because it runs after every fit)")
+                             "simulated label sets per size in check_labels (Monte Carlo SE of the mean agreement "
+                             "below 0.02; fewer than API_COACH_SIM_REPS because it runs after every fit)")
 API_COACH_SIM_SIZES = Param((25, 50, 100, 200, 400, 800, 1600), "NUMERIC",
                             "label counts of label_power by default (doubling grid; labels_needed reports the first "
-                            "size of the grid that reaches API_COACH_POWER, so its resolution is a factor 2)")
+                            "size of the grid that reaches API_COACH_STABILITY, so its resolution is a factor 2)")
 API_COACH_SIM_REPS = Param(200, "NUMERIC",
                            "simulated label sets per size in label_power (Monte Carlo SE of a coverage near 0.95 is "
                            "about 0.015, of a power near 0.8 about 0.028)")

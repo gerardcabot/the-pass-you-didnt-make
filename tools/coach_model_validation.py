@@ -11,8 +11,8 @@ fit_coach_model assumes);
 its labels are fitted back with fit_coach_model's estimator (label_power: params.API_COACH_SIM_SIZES labels,
 params.API_COACH_SIM_REPS label sets per size). Reported per coach, label spread (every match or a few) and estimator:
 mean and SD of the recovered weights, coverage of their cluster-robust intervals, power (interval excludes 0 on the
-right side), agreement of the recommended options with the true coach's on every pass of the run, and labels_needed
-(the first size where every non-zero weight reaches params.API_COACH_POWER).
+right side), agreement of the recommended options with the true coach's on the passes not labelled, and labels_needed
+(the first size whose agreement reaches params.API_COACH_STABILITY).
 
 Coaches (weights per within-set SD; their absolute size is the coach's consistency, the logit noise has scale 1):
 'progress_minded' = EV 1, progression 1, receiver pressure -0.5, P 0 (a zero weight checks the false-positive rate);
