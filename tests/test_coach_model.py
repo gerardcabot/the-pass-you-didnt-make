@@ -354,6 +354,21 @@ def test_the_check_simulates_the_match_structure_of_the_real_labels(monkeypatch,
         C.label_power(t, fit, reps=1, label_counts={3: 10_000})
 
 
+def test_the_check_caps_a_match_with_more_labels_than_passes_with_two_options(recwarn) -> None:
+    t = synthetic_table(36, 1200)
+    in_match = t["match_id"] == 3
+    keys = t.loc[in_match, "event_id"].drop_duplicates()
+    single = t["event_id"].isin(keys.iloc[3:]) & (t["receiver_id"] > 1)
+    t = t.assign(is_option=~single)
+    counts = {3: 6, 7: 6, 11: 6}
+    model = true_model(t)
+    fit = C.CoachModel(model.weights, model.scales, model.guard, n_labels=18, n_matches=3, label_counts=counts)
+    r = C.check_labels(fit, t, reps=4, seed=1).iloc[0]
+    assert np.isfinite(r["agreement_now"])
+    C._warn_short(C.check_labels(fit, t, reps=4, seed=1))
+    assert not any("nan" in str(w.message) for w in recwarn.list)
+
+
 def test_labels_needed_says_when_every_simulated_fit_failed() -> None:
     t = synthetic_table(33, 400)
     power = C.label_power(t, true_model(t), sizes=[1], reps=4, seed=1, penalty="none")

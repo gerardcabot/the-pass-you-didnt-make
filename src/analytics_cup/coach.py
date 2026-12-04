@@ -472,13 +472,14 @@ def check_labels(model: CoachModel, table: pd.DataFrame, *, reps: int | None = N
         cap = int(per_match.iloc[:model.n_matches].sum())
         where = dict(matches=model.n_matches)
     else:
-        cap = model.n_labels * _structured_cap(d, counts)
+        counts = _informative_counts(d, counts)
+        cap = sum(counts.values()) * _structured_cap(d, counts)
         where = dict(label_counts=counts)
-    n = model.n_labels
+    n = start = sum(counts.values()) if counts is not None else model.n_labels
     while n <= cap:
         row = label_power(table, model, [n], reps, seed=seed, **where).iloc[0]
         out["max_labels_tried"] = n
-        if n == model.n_labels:
+        if n == start:
             out |= dict(agreement_now=row["agreement"], agreement_hi_now=_agreement_hi(row),
                         agreement_same_now=row["agreement_same_matches"],
                         agreement_other_now=row["agreement_other_matches"],
@@ -487,7 +488,7 @@ def check_labels(model: CoachModel, table: pd.DataFrame, *, reps: int | None = N
                 out["labels_needed"] = ALL_FAILED
                 break
         if _stable(row):
-            out |= dict(labels_needed=n, more_labels=n - model.n_labels)
+            out |= dict(labels_needed=n, more_labels=n - start)
             break
         n *= 2
     return pd.DataFrame([out], columns=CHECK_COLUMNS)
@@ -535,6 +536,12 @@ def _structured(d: Design, counts: Mapping[int, int], factor: int, rng: np.rando
             raise ValueError(f"{c * factor} labels in match {m} but it has {len(pool)} passes with two or more options")
         parts.append(rng.choice(pool, size=c * factor, replace=False))
     return np.concatenate(parts)
+
+
+def _informative_counts(d: Design, counts: Mapping[int, int]) -> dict[int, int]:
+    per_match = pd.Series(d.match[d.mask.sum(1) >= 2]).value_counts()
+    capped = {m: min(c, int(per_match.get(m, 0))) for m, c in counts.items()}
+    return {m: c for m, c in capped.items() if c > 0}
 
 
 def _structured_cap(d: Design, counts: Mapping[int, int]) -> int:
