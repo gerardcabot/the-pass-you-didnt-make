@@ -2178,8 +2178,9 @@ WW3_EXCLUDED = Param((2013725,), "REGLA", "Figure 1 / video case, inspected by t
 WW3_B = Param(50, "NUMERIC", "match-bootstrap refits per fold (author decision 2026-12-03); checked on the exhaustive "
                              "subset against B = 25 (LCB-argmax identical >= 95 %, mean |dRef| < 2 % SD(R))")
 WW3_SEED = Param(20261203, "REGLA", "seed of the bootstrap multisets (seed + 1000 fold + replicate) and of the subsets")
-WW3_POOL_BOOT_SEED = Param(20261204, "REGLA", "seed of the pool resampling of the P_v2 map refit (seed + replicate): "
-                                              "a stream apart from the fold multisets of WW3_SEED")
+WW3_POOL_BOOT_SEED = Param(20361203, "REGLA", "seed of the pool resampling of the P_v2 map refit (seed + replicate): "
+                                              "a stream apart from the fold multisets of WW3_SEED (offset 100000, "
+                                              "above 1000 x folds + WW3_B)")
 WW3_ALPHA_GRID = Param((0.50, 0.45, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05, 0.025, 0.01), "NUMERIC",
                        "grid on which CITL(alpha) of the selected-and-played options is evaluated; the root is LEARNED "
                        "(WW3_LCB_ALPHA); a root at the grid edge is flagged")

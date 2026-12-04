@@ -163,3 +163,10 @@ def test_replicate_maps_resample_the_pool_and_keep_lomo():
     m3 = R.replicate_maps(d, mb)
     assert sorted(int(k) for k in m3["lomo"]) == sorted(k for k, v in mb.items() if v > 0)
     assert m3["frozen"]["beta"] != m0["frozen"]["beta"]
+
+
+def test_pool_map_seeds_never_collide_with_fold_replicate_seeds():
+    from analytics_cup import params as P
+    folds = {P.WW3_SEED.value + 1000 * k + b for k in range(5) for b in range(1, P.WW3_B.value + 1)}
+    pool = {P.WW3_POOL_BOOT_SEED.value + b for b in range(1, P.WW3_B.value + 1)}
+    assert not folds & pool
