@@ -15,6 +15,7 @@ import _paths  # noqa: F401  (sys.path: pipeline/, pipeline/lib/, src/)
 import argparse
 import json
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -57,6 +58,21 @@ DEVIATIONS = {
     "W4b": "possessions whose reduced-set winner was not scored are excluded (4d); the L_pair exactness filter of 4b "
            "is not applied",
 }
+
+
+def iter_res(work: Path, phase: str, matches: tuple[int, ...]) -> Iterator[tuple[int, str, dict]]:
+    """The assembled possessions in the order of ww3_run.all_res, loaded one at a time (the verdict keeps only summary
+    rows and the exhaustive subset arrays in memory)."""
+    for m in matches:
+        for f in sorted(R.mdir(work, phase, m).glob("b*/res/*.npz")):
+            with np.load(f, allow_pickle=False) as z:
+                arr = {k: z[k] for k in z.files}
+            yield m, f.stem, arr
+
+
+def report_header(n_possessions: int) -> str:
+    return (f"# WHEN + WHERE v3 verdict, AKM reference (alpha_AKM {P.WW3_AKM_ALPHA.value}, {n_possessions} possessions, "
+            f"{len(P.WW3_VALIDATION.value)} matches)")
 
 
 def akm_settings() -> C.AkmSettings:
@@ -181,7 +197,7 @@ def table(work: Path, fz: dict, oos: dict | None = None) -> tuple[dict[str, pd.D
     possessions whose AKM winner was not scored (a pruning-proof violation: a run problem)."""
     alpha = float(fz["alpha"])
     rows, subs, problems, outcomes = {r: [] for r in REFS}, [], [], {}
-    for m, pos, arr in R.all_res(work, "B", tuple(P.WW3_VALIDATION.value)):
+    for m, pos, arr in iter_res(work, "B", tuple(P.WW3_VALIDATION.value)):
         if m not in outcomes:
             outcomes[m] = R.outcomes(work, "B", m)
         oc = outcomes[m]
@@ -437,7 +453,7 @@ def rerun_check(work: Path, variant: str, subs: list, alpha: float, sd_r: float,
         return not_computed(f"{variant} re-run unfinished: {len(cov['missing'])} missing, e.g. {cov['missing'][:3]}")
     main = {(m, pos): argmax_and_r(arr, alpha, ref) for m, pos, arr in subs}
     rerun = {(m, pos): argmax_and_r(arr, alpha, ref)
-             for m, pos, arr in R.all_res(ws, "B", tuple(P.WW3_VALIDATION.value))}
+             for m, pos, arr in iter_res(ws, "B", tuple(P.WW3_VALIDATION.value))}
     same, d, only = C.paired(main, rerun)
     if not len(same):
         return not_computed(f"{variant} re-run: no possession in both runs")
@@ -644,8 +660,7 @@ def main() -> None:
                akm_run_problems=akm_problems, deviations=DEVIATIONS, lpair=dict(note="L_pair at alpha*: reported beside, not gating",
                                                          **res["lpair"]))
     R.write_json(a.work / "B" / "verdict.json", out)
-    lines = [f"# WHEN + WHERE v3 verdict, AKM reference (alpha_AKM {P.WW3_AKM_ALPHA.value}, {len(tables['akm'])} "
-             f"possessions, 11 matches)", ""]
+    lines = [report_header(len(tables["akm"])), ""]
     lines += [f"- {k}: {v['verdict']} {v.get('failing', v.get('not_computed', ''))}" for k, v in out["verdict"].items()
               if k in ("WHEN", "WHERE")]
     lines += [f"- L_pair at alpha* {alpha:.4f} (not gating), {k}: {v['verdict']} "

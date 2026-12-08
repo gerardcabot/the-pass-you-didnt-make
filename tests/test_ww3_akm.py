@@ -432,3 +432,24 @@ def test_tie_on_the_lower_side_has_no_median_and_keeps_the_projection_bound():
     assert a["winner"] == 1 and a["lo"] == pytest.approx(0.1) and a["hi"] > 0.1
     assert a["tie_lo"] and not a["tie"] and np.isnan(a["median"])
     assert a["hybrid"] <= 0.1 and a["hybrid"] == pytest.approx(a["proj"], abs=1e-12)
+
+
+def test_iter_res_streams_the_same_possessions_as_all_res(tmp_path):
+    rng = np.random.default_rng(18)
+    for m in (5, 6):
+        for i in range(3):
+            d = R.mdir(tmp_path, "B", m) / f"b{i % 2}" / "res"
+            d.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(d / f"9_{i}.npz", **_arr(rng))
+    eager = R.all_res(tmp_path, "B", (5, 6))
+    lazy = list(V.iter_res(tmp_path, "B", (5, 6)))
+    assert [(m, p) for m, p, _ in lazy] == [(m, p) for m, p, _ in eager]
+    assert all(np.array_equal(a["E"], b["E"]) for (_, _, a), (_, _, b) in zip(lazy, eager))
+    (R.mdir(tmp_path, "B", 6) / "b0" / "res" / "9_0.npz").write_bytes(b"broken")
+    it = V.iter_res(tmp_path, "B", (5, 6))
+    assert next(it)[:2] == (5, "9_0")
+
+
+def test_report_header_counts_the_validation_matches(monkeypatch):
+    monkeypatch.setattr(P, "WW3_VALIDATION", replace(P.WW3_VALIDATION, value=(1, 2, 3, 4)))
+    assert "4 matches" in V.report_header(1175) and "1175 possessions" in V.report_header(1175)
