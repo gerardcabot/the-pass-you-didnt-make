@@ -2249,6 +2249,29 @@ WW3_REFREEZE_FREE = Param(("pipeline/ww3_verdict.py", "pipeline/ww3_refreeze.py"
 WW3_REFREEZE_ADDITIVE = Param(("src/analytics_cup/params.py",), "REGLA",
                               "files a re-freeze may change only by adding new top-level assignments: every statement "
                               "of the phase A commit is kept, unchanged and in order")
+WW3_AKM_ALPHA = Param(0.05, "REGLA", "AKM reference (GATE_when_where_v3 4d step 3): level alpha_AKM of the hybrid lower "
+                                    "bound, the 95 % level of every other interval of the gate; beta = "
+                                    "WW3_AKM_BETA_SHARE x this, conditional level (alpha - beta) / (1 - beta)")
+WW3_AKM_TRUNC_TOL = Param(1e-12, "NUMERIC", "AKM truncation: an option with |1 - Sigma_kj / Sigma_jj| below this puts "
+                                            "no bound on the winner's estimate (its constraint does not involve it)")
+WW3_AKM_BISECT_ITERS = Param(200, "NUMERIC", "bisection steps of the hybrid lower bound on [g - c sigma, g + c sigma], "
+                                             "past the float64 resolution of the bracket")
+WW3_AKM_PRUNE_TOL = Param(1e-9, "REGLA", "N-prune-AKM (GATE 4d): the truncation bounds (lo, hi) of the pruned and the "
+                                         "exhaustive set are equal when they differ by at most this")
+WW3_AKM_MDE_POWER = Param(0.8, "REGLA", "reported MDE of H_T / H_W under AKM (GATE 4d): power, two-sided at "
+                                        "WW3_AKM_ALPHA, CR2 t(G - 1) (the section 1 form)")
+WW3_AKM_VERDICT_FREE = Param(("pipeline/ww3_verdict.py", "pipeline/lib/ww3_checks.py"), "REGLA",
+                             "GATE 4d verdict commit: the files the diff from the frozen commit may change freely; "
+                             "besides these only tests/, *.md and new WW3_AKM_* params of WW3_AKM_VERDICT_ADDITIVE")
+WW3_AKM_VERDICT_ADDITIVE = Param(("src/analytics_cup/params.py",), "REGLA",
+                                 "GATE 4d verdict commit: files that may change only by new top-level parameters named "
+                                 "WW3_AKM_VERDICT_PREFIX*, every statement of the frozen commit kept, unchanged and in "
+                                 "order")
+WW3_AKM_VERDICT_PREFIX = Param("WW3_AKM_", "REGLA", "GATE 4d verdict commit: name prefix of the only new parameters")
+WW3_AKM_VERDICT_MARKER = Param("VERDICT_APPROVED.txt", "REGLA",
+                               "GATE 4d: file under the work folder with the line verdict_commit=<sha>, written by the "
+                               "author after reviewing the verdict code; the verdict refuses without it or on another "
+                               "HEAD")
 
 if os.environ.get(WHEN_Q_NODES_ENV.value):
     STEP3_V9_Q_NODES = replace(STEP3_V9_Q_NODES, value=int(os.environ[WHEN_Q_NODES_ENV.value]),
