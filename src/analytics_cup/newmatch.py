@@ -33,8 +33,9 @@ import numpy as np
 import pandas as pd
 
 from . import params as P
+from .coach import CoachModel, coach_choice
 
-KEYS = ["match_id", "event_id"]
+KEYS =["match_id", "event_id"]
 OKEYS = KEYS + ["player_id"]
 COMPONENTS = ["p_success", "p_executable", "v_success", "v_loss", "v_not_executed", "pi_raw"]
 FOLD_MEAN_COLUMNS = ["p_success", "p_executable", "v_success", "v_loss", "v_not_executed", "pi", "ev", "ev_typical",
@@ -310,7 +311,7 @@ def build_components(match_dir: str | Path, bundle: Bundle, workdir: str | Path,
 
 
 def evaluate_new_match(match_dir: str | Path, bundle: Bundle, *, workdir: str | Path | None = None,
-                       priorities: str | Mapping[str, float] = "ev") -> pd.DataFrame:
+                       priorities: str | Mapping[str, float] | CoachModel = "ev") -> pd.DataFrame:
     """Option table of every pass of a raw match folder (<id>_match.json, <id>_tracking_extrapolated.jsonl,
     <id>_dynamic_events.csv) with the run's model bundle: the columns of analytics_cup.evaluate (BASE_COLUMNS, the
     dim_<name> columns, priority_score, is_best_priority, ev_cost, follows_priority, ev_cost_of_choice_vs_priority)
@@ -324,7 +325,8 @@ def evaluate_new_match(match_dir: str | Path, bundle: Bundle, *, workdir: str | 
     if workdir is None:
         with tempfile.TemporaryDirectory() as tmp:
             return evaluate_new_match(match_dir, bundle, workdir=tmp, priorities=priorities)
-    resolve_priorities(priorities)
+    if not isinstance(priorities, CoachModel):
+        resolve_priorities(priorities)
     mid = raw_match_id(match_dir)
     t = evaluate_components(bundle, mid, build_components(match_dir, bundle, workdir))
     roster = {int(p["id"]): (p["short_name"], int(p["number"])) for p in
@@ -344,12 +346,14 @@ def evaluate_new_match(match_dir: str | Path, bundle: Bundle, *, workdir: str | 
 
 
 def apply_priorities(table: pd.DataFrame, bundle: Bundle,
-                     priorities: str | Mapping[str, float] = "ev") -> pd.DataFrame:
+                     priorities: str | Mapping[str, float] | CoachModel = "ev") -> pd.DataFrame:
     """The dim_<name> and priority columns of a Mode 2 table (an evaluate_new_match result, or rows of one) under
-    `priorities`, with the bundle run's within-set scales, followed by MODE2_COLUMNS: what evaluate_new_match returns
-    for these priorities, without rebuilding the match."""
+    `priorities`, with the bundle run's within-set scales (a CoachModel: its own), followed by MODE2_COLUMNS: what
+    evaluate_new_match returns for these priorities, without rebuilding the match."""
     from .dimensions import add_dimension_columns, add_priority_columns, needs_scales, resolve_priorities
     from .evaluate import BASE_COLUMNS
+    if isinstance(priorities, CoachModel):
+        return coach_choice(add_dimension_columns(table[BASE_COLUMNS]), priorities).join(table[MODE2_COLUMNS])
     weights = resolve_priorities(priorities)
     scales = None
     if needs_scales(weights):

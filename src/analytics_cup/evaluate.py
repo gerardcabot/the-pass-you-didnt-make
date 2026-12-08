@@ -35,6 +35,7 @@ import numpy as np
 import pandas as pd
 
 from . import params as P
+from .coach import CoachModel, coach_choice
 from .dimensions import (OptionFunction, add_dimension_columns, add_priority_columns, dimension_scales, is_group_max,
                          needs_scales, receiver_pressure, registry_key, resolve_priorities, value_dimension,
                          weighted_dimensions)
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
 
 KEYS = ["match_id", "event_id"]
 OKEYS = KEYS + ["player_id"]
-Priorities = str | Mapping[str, float]
+Priorities = str | Mapping[str, float] | CoachModel
 
 PASS_COLUMNS = ["match_id", "event_id", "period", "frame", "minute", "team_id", "passer_id", "passer_name",
                 "pass_outcome", "ball_x", "ball_y", "goal_x", "d_pass", "ev_typical", "no_good_option",
@@ -98,6 +99,21 @@ def evaluate_pass(match_id: int, event_id: str | None = None, *, frame: int | No
     t = _match_table(cache, int(match_id))
     eid = _select_event(t, match_id, event_id, frame)
     return _finish(t[t["event_id"] == eid], priorities, opendata, cache)
+
+
+def option_table(match_id: int | None = None, *, priorities: Priorities = "ev", outputs: str | Path | None = None,
+                 opendata: str | Path | None = None) -> pd.DataFrame:
+    """Option table of every evaluated pass of one match, or of every match of the run (match_id None), in frame order
+    per match: the columns of evaluate_pass under `priorities` (a preset, weights or a CoachModel). The run's whole
+    table is what fit_coach_model / declare_coach_model take for their scales. A match without evaluated passes
+    raises ValueError."""
+    cache = _cache_dir(outputs)
+    if match_id is None:
+        ids = sorted(int(m) for m in _match_table(cache, None)["match_id"].unique())
+        return pd.concat([option_table(m, priorities=priorities, outputs=outputs, opendata=opendata) for m in ids],
+                         ignore_index=True)
+    t = _match_table(cache, int(match_id))
+    return _finish(t.sort_values(["frame", "event_id"], kind="stable"), priorities, opendata, cache)
 
 
 def evaluate_possession(match_id: int, possession: int | None = None, *, event_id: str | None = None,
@@ -496,13 +512,17 @@ def _select_event(t: pd.DataFrame, match_id: int, event_id: str | None, frame: i
 
 
 def _finish(sel: pd.DataFrame, priorities: Priorities, opendata: str | Path | None, cache: Path) -> pd.DataFrame:
-    weights = resolve_priorities(priorities)
-    scales = _dimension_scales(cache, weighted_dimensions(weights)) if needs_scales(weights) else None
+    model = priorities if isinstance(priorities, CoachModel) else None
+    weights = None if model is not None else resolve_priorities(priorities)
+    scales = (_dimension_scales(cache, weighted_dimensions(weights))
+              if weights is not None and needs_scales(weights) else None)
     t = sel.reset_index(drop=True).copy()
     roster = _roster(_opendata_dir(opendata), int(t["match_id"].iloc[0]))
     t["passer_name"] = pd.array([roster.get(int(p), (None, None))[0] for p in t["passer_id"]], dtype="string")
     t["receiver_name"] = pd.array([roster.get(int(p), (None, None))[0] for p in t["receiver_id"]], dtype="string")
     t["receiver_number"] = pd.array([roster.get(int(p), (None, None))[1] for p in t["receiver_id"]], dtype="Int64")
+    if model is not None:
+        return coach_choice(add_dimension_columns(t[BASE_COLUMNS]), model)
     return add_priority_columns(add_dimension_columns(t[BASE_COLUMNS]), weights, scales)
 
 

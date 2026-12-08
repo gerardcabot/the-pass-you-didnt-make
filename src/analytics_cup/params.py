@@ -1954,6 +1954,109 @@ API_POOLED_DIMENSIONS = Param(("ev", "receiver_pressure", "progression"), "REGLA
                               "intercept; usable pass = chosen option in the set, set size >= 2, every term finite. "
                               "Weight w_d = beta_d / beta_ev; CI = match bootstrap (STEP5_BOOT_B, STEP5_SEED) at "
                               "STEP5_CI_LEVEL, percentile, the scales held at the run's values")
+API_COACH_MODEL_FEATURES = Param({"p_success": "p_success",
+                                  "space": "def_dist_at_reception_cv",
+                                  "expected_progression": "p_success * dim_progression",
+                                  "expected_space": "p_success * def_dist_at_reception_cv",
+                                  "log_pi": "log pi"}, "REGLA",
+                                 "features a coach model (analytics_cup.coach) may weigh besides every registered "
+                                 "dimension with values (ev, receiver_pressure, progression): P(success) with turn time, "
+                                 "the space at reception (m, the distance pi' and receiver_pressure use), the two coach "
+                                 "objectives of API_COACH_OBJECTIVES and log pi' (the normal player's tendency, nats). "
+                                 "Option columns the API already reports; nothing new is estimated")
+API_COACH_MODEL_DEFAULT_FEATURES = Param(("ev", "p_success", "progression", "receiver_pressure"), "REGLA",
+                                         "features of fit_coach_model when none are given: the value of the option "
+                                         "(EV), its safety (P), the ground it gains and the pressure on the receiver, "
+                                         "the four things the owner listed (04-12-2026); a coach's labels decide their "
+                                         "weights. Space is left out by default because receiver_pressure is a "
+                                         "transform of the same distance")
+API_COACH_MODEL_GUARD = Param(False, "REGLA",
+                              "default choice set of a coach model's recommendations: every option (is_option). "
+                              "Owner's decision 04-12-2026: a coach's own model may value what EV does not see, so it "
+                              "is not held to the normal player's EV by default; what it gives up is always reported "
+                              "instead (ev_cost against the best by EV, ev_cost_vs_normal against the normal "
+                              "player's option). guard=True restricts the pick to the coach presets' feasible set "
+                              "API_COACH_FEASIBLE. The fit always learns over every option, so labels below the "
+                              "normal player's EV are accepted. The presets keep their own feasible set")
+API_COACH_MODEL_SCALE = Param("API_PRIORITY_SCALE of the table the model is built from", "REGLA",
+                              "a coach model's weights are per pooled within-option-set SD of each feature, computed "
+                              "over every option (is_option) of the table passed to fit_coach_model / "
+                              "declare_coach_model (give the run's whole table), and stored in the model, so a model "
+                              "scores any later table on the same scale; the reason of API_PRIORITY_SCALE")
+API_COACH_FIT_PENALTY = Param("firth", "REGLA",
+                              "estimator of fit_coach_model: conditional logit of the coach's pick over the choice set "
+                              "(the pi' / pooled-weights model, pipeline/step5_v7_battery.clogit), with Firth's "
+                              "Jeffreys-prior penalty 0.5 log det I(beta) (Firth 1993; for conditional logistic "
+                              "regression Heinze & Puhr 2010). Why: a coach who labels by a consistent rule gives few, "
+                              "often perfectly separable labels, where the maximum-likelihood weights go to infinity; "
+                              "Firth's estimate stays finite, removes the O(1/n) bias and has no tuning constant; with "
+                              "many labels it equals maximum likelihood (penalty='none' gives the unpenalised fit, "
+                              "equal to the battery's clogit). Coverage of the resulting intervals is checked by "
+                              "simulation (tools/coach_model_validation.py)")
+API_COACH_SE = Param("cluster-robust (CR1) sandwich by match, t with (matches - 1) df", "REGLA",
+                     "standard errors of a fitted coach model: H^-1 (sum over matches of the match score outer "
+                     "product) H^-1 x G / (G - 1), H = Fisher information of the fit, G = matches with labels; "
+                     "interval = weight +- t_{G-1} SE at STEP5_CI_LEVEL, the form STEP5_PROFILE_CI_FORM learned for "
+                     "match-clustered means. Passes of one match share the game state, so they are not independent "
+                     "labels. Missing with labels from one match (no between-match spread to estimate)")
+API_COACH_STABILITY = Param(0.9, "REGLA",
+                            "when a coach model's labels are enough (check_labels, fit_coach_model's warning, "
+                            "labels_needed): label sets of the same size simulated from the model (the fitted one after "
+                            "a fit) and refitted must recommend the model's own option on at least this share of "
+                            "held-out passes (those of the other matches when there are any), i.e. a new label set "
+                            "would change at most 1 recommendation in 10. How 0.9 was set: chosen to reproduce, on the "
+                            "validation coaches (tools/coach_model_validation.py, final run, labels over every match), "
+                            "the label counts of the earlier rule (every non-zero weight's interval excludes 0 in 80 % "
+                            "of fits): the refit agreement first reaches 0.9 at 50 labels for 'decisive' (0.913) and "
+                            "200 for 'progress_minded' (0.915; 0.877 at 100), where that rule gave 50 and 200. It is a "
+                            "calibration to the former rule, not derived from first principles. A target from the "
+                            "coach's own reproducibility (agreement at least as high as his own noisy pick's) was tried "
+                            "first and never warned, not even at 8 labels, so it was dropped. Sensitivity (validation "
+                            "CSV): at 0.85 the counts halve (100 and 25), at 0.95 they quadruple (800 and 200). The "
+                            "test is on the recommendations, not on each weight: a "
+                            "weight near 0 (a feature the coach ignores) barely moves the pick, while an interval "
+                            "excluding 0 for it needs unbounded labels, so the former rule warned every coach. Short "
+                            "only when the upper STEP5_CI_LEVEL bound of the simulated agreement is below the target "
+                            "(Monte Carlo error alone does not warn); per-weight interval half-widths stay in "
+                            "CoachModel.summary(). check_labels simulates the real labels' match structure (same "
+                            "matches, same counts per match) and reports the agreement on the same and on other "
+                            "matches; but the simulated coach has the same weights in every match, so the structure "
+                            "barely moves the agreement (validation, labels from 4 matches: same and other matches "
+                            "within 0.002, labels needed 200 and 50 as from 20 matches, where the earlier per-weight "
+                            "rule asked 400 and 200). Between-match variation of the coach himself is only seen by the "
+                            "weights' match-clustered intervals; labels from one match are not checked "
+                            "(NOT_IDENTIFIABLE)")
+API_COACH_CHECK_REPS = Param(100, "NUMERIC",
+                             "simulated label sets per size in check_labels (Monte Carlo SE of the mean agreement "
+                             "below 0.02; fewer than API_COACH_SIM_REPS because it runs after every fit)")
+API_COACH_SIM_SIZES = Param((25, 50, 100, 200, 400, 800, 1600), "NUMERIC",
+                            "label counts of label_power by default (doubling grid; labels_needed reports the first "
+                            "size of the grid that reaches API_COACH_STABILITY, so its resolution is a factor 2)")
+API_COACH_SIM_REPS = Param(200, "NUMERIC",
+                           "simulated label sets per size in label_power (Monte Carlo SE of a coverage near 0.95 is "
+                           "about 0.015, of a power near 0.8 about 0.028)")
+API_COACH_MAX_HALVINGS = Param(5, "NUMERIC",
+                               "step halvings of fit_coach_model's Fisher scoring while the (penalised) "
+                               "log-likelihood decreases, then the step is taken anyway (logistf's maxhs = 5). Firth "
+                               "scoring converges linearly and the last steps change the log-likelihood by round-off "
+                               "only, where an unbounded line search would stall; convergence is judged on the step "
+                               "(STEP5_V7_NEWTON_TOL), not on this")
+API_COACH_MAXIT = Param(200, "NUMERIC",
+                        "iterations of fit_coach_model's Fisher scoring before it raises: with Firth's penalty the "
+                        "scoring converges linearly (28 iterations to STEP5_V7_NEWTON_TOL on 25 perfectly separated "
+                        "labels in the tests, rate about 0.5 per iteration), so the battery's 50 Newton iterations "
+                        "(STEP5_V7_NEWTON_MAXIT) are too few; non-converged fits are counted in label_power")
+API_LABEL_MIN_LEAD_S = Param(1.0, "REGLA",
+                             "blind labelling (analytics_cup.labelling): the clip starts at the passer's reception "
+                             "(frame_start of the player possession) or this many seconds before the release, whichever "
+                             "is earlier, so a first-time pass still shows the ball arriving")
+API_LABEL_FREEZE_S = Param(3.0, "REGLA",
+                           "blind labelling: seconds the clip holds the release frame at its end (the coach picks on "
+                           "it; the PNG is that frame). Nothing after the release is ever read or drawn")
+API_LABEL_SEED = Param(20261204, "NUMERIC",
+                       "seed of the shuffled order of the passes in export_blind_labelling, so the coach does not "
+                       "label them in match order (one possession's passes in a row would anchor on each other)")
+API_COACH_MODEL_FORMAT = Param(1, "NUMERIC", "format version of the JSON a CoachModel is saved to")
 API_PLOT_STYLE = Param(dict(cmap="viridis", attacker="#0072B2", defender="#D55E00", chosen="#009E73", best="#E69F00",
                             pitch_line="#9a9a9a", figsize=(10.5, 7.4), marker_size=150, ring_alpha=0.6, zoom_pad_m=8.0,
                             label_offset_m=3.0),

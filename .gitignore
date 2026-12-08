@@ -39,6 +39,7 @@ outputs/figures/fig1_case_selection.csv
 !outputs/step5_ball_fault_sens.csv
 !outputs/typical_priorities.csv
 !outputs/priority_presets_summary.csv
+!outputs/coach_model_validation.csv
 !outputs/xpass_check_summary.csv
 !outputs/mode2_holdout_summary.csv
 !outputs/step3v9_leak_summary.csv
