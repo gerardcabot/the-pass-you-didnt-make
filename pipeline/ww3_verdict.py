@@ -41,11 +41,25 @@ WHEN_CHECKS_AKM = WHEN_CHECKS[:7] + ("N-prune-AKM",) + WHEN_CHECKS[7:]
 WHERE_CHECKS_AKM = WHERE_CHECKS[:9] + ("N-prune-AKM",) + WHERE_CHECKS[9:]
 CHECK_LISTS = {"akm": (WHEN_CHECKS_AKM, WHERE_CHECKS_AKM), "lpair": (WHEN_CHECKS, WHERE_CHECKS)}
 RERUNS = {"NW": "nw", "N1": "n1"}
+DEVIATIONS = {
+    "N-lattice": "computed on the point regret, not Ref_AKM: the every-node tables have no replicates",
+    "N-prune-AKM": "bounds-equal share and mean |d Ref_AKM| over the (possession, set) pairs where a version has "
+                   "truncation bounds (winner gap > 0, sigma > 0), as the pool emulation of 4d counted (22 of 24)",
+    "simulated_c": "the reported simulated constant uses the scored rows of the set only (no replicates elsewhere)",
+    "trunc_tol": "options with |1 - Sigma_kj / Sigma_jj| < WW3_AKM_TRUNC_TOL put no bound on the winner (dropped "
+                 "from the truncation)",
+    "tie_fallback": "a winner tied with the upper truncation bound (hi - g <= WW3_AKM_TIE_TOL) uses the projection "
+                    "bound g - c sigma (the conditional law is degenerate there); counted per set",
+    "unscored_winner": "an AKM winner (chosen or W2 placebo comparator) with a positive gap and no replicates is a run "
+                       "problem: both verdicts INCOMPLETE (the 4d pruning argument needs delta >= 0)",
+    "W4b": "possessions whose reduced-set winner was not scored are excluded (4d); the L_pair exactness filter of 4b "
+           "is not applied",
+}
 
 
 def akm_settings() -> C.AkmSettings:
     return C.AkmSettings(P.WW3_AKM_ALPHA.value, P.WW3_AKM_BETA_SHARE.value, P.WW3_AKM_TRUNC_TOL.value,
-                         P.WW3_AKM_BISECT_ITERS.value)
+                         P.WW3_AKM_BISECT_ITERS.value, P.WW3_AKM_TIE_TOL.value, P.WW3_AKM_MEDIAN_BRACKET_SD.value)
 
 
 def stats_of(arr: dict, ref: str, alpha: float) -> dict:
@@ -142,7 +156,8 @@ def akm_fields(m: int, pos: str, arr: dict, st: dict) -> dict:
     out = {}
     for k, v in st["sets"].items():
         out.update({f"changed_{k}": st[f"changed_{k}"], f"bounds_{k}": v["bounds"], f"sigma0_{k}": v["sigma"] == 0,
-                    f"K_{k}": v["K"], f"c_bonf_{k}": v["c"], f"c_sim_{k}": np.nan})
+                    f"K_{k}": v["K"], f"c_bonf_{k}": v["c"], f"c_sim_{k}": np.nan, f"tie_{k}": v["tie"],
+                    f"ref_{k}": st["refs"][k], f"med_{k}": np.nan if v["tie"] else max(0.0, v["median"]) if v["g"] > 0 else 0.0})
     used = [k for k, v in st["sets"].items() if v["bounds"]]
     if used:
         sc = np.asarray(arr["scored"], bool)
@@ -571,16 +586,22 @@ def checks_of(work: Path, t: pd.DataFrame, nul: pd.DataFrame, subs: list, fz: di
 
 
 def akm_extras(t: pd.DataFrame) -> dict:
-    """Reported (GATE 4d): per set, the possessions where the running maximum changed the value, those with truncation
-    bounds, with a zero-variance winner, and the Bonferroni constant against the simulated one."""
+    """Reported (GATE 4c / 4d): per set, the possessions where the running maximum changed the value, those with
+    truncation bounds, with a zero-variance winner, with the tie fallback to the projection bound, the Bonferroni
+    constant against the simulated one, and the mean Ref_AKM beside the mean median-unbiased estimate of Ref (the
+    winner's conditional median-unbiased estimate floored at 0, 0 when no candidate has a positive gap; NaN on a tie,
+    those possessions left out of that mean)."""
     out = {}
     for k in C.CHAINS:
         b = t[t[f"bounds_{k}"].astype(bool)]
         out[k] = dict(changed_by_running_max=int(t[f"changed_{k}"].sum()), with_bounds=len(b),
-                      sigma0_winner=int(t[f"sigma0_{k}"].sum()), K_median=float(t[f"K_{k}"].median()),
+                      sigma0_winner=int(t[f"sigma0_{k}"].sum()), projection_fallback_tie=int(t[f"tie_{k}"].sum()),
+                      K_median=float(t[f"K_{k}"].median()),
                       c_bonferroni_mean=float(b[f"c_bonf_{k}"].mean()) if len(b) else np.nan,
                       c_simulated_mean=float(b[f"c_sim_{k}"].mean()) if len(b) else np.nan,
-                      simulated_above_bonferroni=int((b[f"c_sim_{k}"] > b[f"c_bonf_{k}"]).sum()))
+                      simulated_above_bonferroni=int((b[f"c_sim_{k}"] > b[f"c_bonf_{k}"]).sum()),
+                      ref_akm_mean=float(t[f"ref_{k}"].mean()), median_unbiased_mean=float(t[f"med_{k}"].mean()),
+                      median_unbiased_n=int(t[f"med_{k}"].notna().sum()))
     return out
 
 
@@ -590,9 +611,8 @@ def main() -> None:
     a = ap.parse_args()
     R.guard("B", None, a.work)
     fz = json.loads((a.work / "frozen.json").read_text(encoding="utf-8"))
-    refused = C.verdict_commit_problems(REPO, fz["commit"], a.work / P.WW3_AKM_VERDICT_MARKER.value,
-                                        P.WW3_AKM_VERDICT_FREE.value, P.WW3_AKM_VERDICT_ADDITIVE.value,
-                                        P.WW3_AKM_VERDICT_PREFIX.value)
+    refused = C.verdict_commit_problems(REPO, fz["commit"], a.work / C.VERDICT_MARKER, C.VERDICT_FREE,
+                                        C.VERDICT_ADDITIVE, C.VERDICT_PREFIX)
     if refused:
         raise SystemExit("verdict refused (GATE 4d verdict commit): " + "; ".join(refused))
     cov = coverage(a.work)
@@ -617,7 +637,7 @@ def main() -> None:
     out = dict(reference="AKM hybrid lower bound (GATE 4d)", alpha_akm=P.WW3_AKM_ALPHA.value,
                beta_akm=akm_settings().beta, alpha=alpha, delta=delta, n_possessions=len(tables["akm"]),
                n_subset=len(subs), coverage=cov["by_match"], **res["akm"], akm_extras=akm_extras(tables["akm"]),
-               akm_run_problems=akm_problems, lpair=dict(note="L_pair at alpha*: reported beside, not gating",
+               akm_run_problems=akm_problems, deviations=DEVIATIONS, lpair=dict(note="L_pair at alpha*: reported beside, not gating",
                                                          **res["lpair"]))
     R.write_json(a.work / "B" / "verdict.json", out)
     lines = [f"# WHEN + WHERE v3 verdict, AKM reference (alpha_AKM {P.WW3_AKM_ALPHA.value}, {len(tables['akm'])} "
@@ -633,6 +653,7 @@ def main() -> None:
     lines += ["", "| check | pass (AKM) | pass (L_pair) |", "|---|---|---|"]
     lines += [f"| {k} | {v['pass_']} | {res['lpair']['checks'].get(k, {}).get('pass_', '-')} |"
               for k, v in out["checks"].items()]
+    lines += ["", "Deviations from the GATE text:"] + [f"- {k}: {v}" for k, v in DEVIATIONS.items()]
     (a.work / "B" / "verdict.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 

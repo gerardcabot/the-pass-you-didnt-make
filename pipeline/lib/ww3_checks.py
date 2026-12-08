@@ -249,6 +249,10 @@ def scoring_diff_problems(repo: Path, old: str, new: str, free: Sequence[str], a
 
 
 CHAINS = {"C": ("C",), "CW": ("C", "CW"), "CT": ("C", "CT"), "F": ("C", "CW", "CT", "F")}
+VERDICT_FREE = ("pipeline/ww3_verdict.py", "pipeline/lib/ww3_checks.py")
+VERDICT_ADDITIVE = ("src/analytics_cup/params.py",)
+VERDICT_PREFIX = "WW3_AKM_"
+VERDICT_MARKER = "VERDICT_APPROVED.txt"
 
 
 @dataclass(frozen=True)
@@ -257,6 +261,8 @@ class AkmSettings:
     beta_share: float
     trunc_tol: float
     iters: int
+    tie_tol: float
+    median_bracket_sd: float
 
     @property
     def beta(self) -> float:
@@ -303,6 +309,19 @@ def hybrid_lower(g: float, sd: float, lo: float, hi: float, c: float, level: flo
     return max((a + b) / 2, g - c * sd)
 
 
+def median_unbiased(g: float, sd: float, lo: float, hi: float, bracket_sd: float, iters: int) -> float:
+    """Conditional median-unbiased estimate of the winner's mean (Andrews, Kitagawa and McCloskey 2024): theta whose
+    truncated cdf at g on [lo, hi] is 0.5, by bisection on g +- bracket_sd sd."""
+    a, b = g - bracket_sd * sd, g + bracket_sd * sd
+    for _ in range(iters):
+        mid = (a + b) / 2
+        if truncated_cdf(g, mid, sd, lo, hi) > 0.5:
+            a = mid
+        else:
+            b = mid
+    return (a + b) / 2
+
+
 def akm_truncation(g: float, gaps: np.ndarray, cov_with_j: np.ndarray, var_j: float, tol: float
                    ) -> tuple[float, float]:
     """[lo, hi] of the winner's estimate implied by {g >= gap_k for every other option k} given
@@ -321,13 +340,15 @@ def akm_set(gap: np.ndarray, scored: np.ndarray, Dc: np.ndarray, member: np.ndar
     """Ref_AKM of one set (GATE 4d steps 1-6). gap: point gap of every option to the comparator; scored: options with
     replicates; Dc: replicate differences to the comparator of the scored rows (in order), centred per row. The
     comparator is not a candidate; the winner is the first largest gap; K counts every candidate with a point gap
-    (scored or not); the truncation uses the scored candidates only. A = NaN when the winner has a positive gap but no
+    (scored or not); the truncation uses the scored candidates only. A winner tied with the upper truncation bound
+    (hi - g <= tie_tol) uses the projection bound (tie True; its conditional law is degenerate). median: the
+    conditional median-unbiased estimate (reported; NaN on a tie, g when sigma = 0). A = NaN when the winner has a positive gap but no
     replicates (winner_scored False)."""
     gap = np.asarray(gap, float)
     cand = np.asarray(member, bool) & np.isfinite(gap)
     cand[chosen] = False
     out = dict(A=0.0, winner=-1, K=int(cand.sum()), g=np.nan, sigma=np.nan, lo=np.nan, hi=np.nan, c=np.nan,
-               proj=np.nan, hybrid=np.nan, winner_scored=True, bounds=False)
+               proj=np.nan, hybrid=np.nan, median=np.nan, winner_scored=True, bounds=False, tie=False)
     if not out["K"]:
         return out
     j = int(np.flatnonzero(cand)[np.argmax(gap[cand])])
@@ -341,16 +362,19 @@ def akm_set(gap: np.ndarray, scored: np.ndarray, Dc: np.ndarray, member: np.ndar
     row = np.cumsum(sc) - 1
     dj = Dc[row[j]]
     if np.ptp(dj) == 0:
-        out.update(A=float(gap[j]), sigma=0.0)
+        out.update(A=float(gap[j]), sigma=0.0, median=float(gap[j]))
         return out
     n_b = Dc.shape[1]
     others = cand & sc
     others[j] = False
     var_j = float(dj @ dj) / (n_b - 1)
     lo, hi = akm_truncation(float(gap[j]), gap[others], Dc[row[others]] @ dj / (n_b - 1), var_j, s.trunc_tol)
-    sd, c = float(np.sqrt(var_j)), s.bonferroni_c(out["K"])
-    hyb = hybrid_lower(float(gap[j]), sd, lo, hi, c, s.conditional_level, s.iters)
-    out.update(A=max(0.0, hyb), sigma=sd, lo=lo, hi=hi, c=c, proj=float(gap[j]) - c * sd, hybrid=hyb, bounds=True)
+    g, sd, c = float(gap[j]), float(np.sqrt(var_j)), s.bonferroni_c(out["K"])
+    tie = hi - g <= s.tie_tol
+    hyb = g - c * sd if tie else hybrid_lower(g, sd, lo, hi, c, s.conditional_level, s.iters)
+    med = np.nan if tie else median_unbiased(g, sd, lo, hi, s.median_bracket_sd, s.iters)
+    out.update(A=max(0.0, hyb), sigma=sd, lo=lo, hi=hi, c=c, proj=g - c * sd, hybrid=hyb, median=med, bounds=True,
+               tie=bool(tie))
     return out
 
 

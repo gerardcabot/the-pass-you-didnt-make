@@ -2260,18 +2260,12 @@ WW3_AKM_PRUNE_TOL = Param(1e-9, "REGLA", "N-prune-AKM (GATE 4d): the truncation 
                                          "exhaustive set are equal when they differ by at most this")
 WW3_AKM_MDE_POWER = Param(0.8, "REGLA", "reported MDE of H_T / H_W under AKM (GATE 4d): power, two-sided at "
                                         "WW3_AKM_ALPHA, CR2 t(G - 1) (the section 1 form)")
-WW3_AKM_VERDICT_FREE = Param(("pipeline/ww3_verdict.py", "pipeline/lib/ww3_checks.py"), "REGLA",
-                             "GATE 4d verdict commit: the files the diff from the frozen commit may change freely; "
-                             "besides these only tests/, *.md and new WW3_AKM_* params of WW3_AKM_VERDICT_ADDITIVE")
-WW3_AKM_VERDICT_ADDITIVE = Param(("src/analytics_cup/params.py",), "REGLA",
-                                 "GATE 4d verdict commit: files that may change only by new top-level parameters named "
-                                 "WW3_AKM_VERDICT_PREFIX*, every statement of the frozen commit kept, unchanged and in "
-                                 "order")
-WW3_AKM_VERDICT_PREFIX = Param("WW3_AKM_", "REGLA", "GATE 4d verdict commit: name prefix of the only new parameters")
-WW3_AKM_VERDICT_MARKER = Param("VERDICT_APPROVED.txt", "REGLA",
-                               "GATE 4d: file under the work folder with the line verdict_commit=<sha>, written by the "
-                               "author after reviewing the verdict code; the verdict refuses without it or on another "
-                               "HEAD")
+WW3_AKM_TIE_TOL = Param(1e-12, "NUMERIC", "AKM: a winner whose gap is within this of the upper truncation bound "
+                                          "(a tie on the binding side) has a degenerate conditional law; its set "
+                                          "uses the projection bound g - c sigma and its median-unbiased estimate is "
+                                          "not defined (counted, reported)")
+WW3_AKM_MEDIAN_BRACKET_SD = Param(50.0, "NUMERIC", "AKM median-unbiased estimate (GATE 4c, reported): bisection on "
+                                                   "g +- this many sigma (lcb.akm_winner)")
 
 if os.environ.get(WHEN_Q_NODES_ENV.value):
     STEP3_V9_Q_NODES = replace(STEP3_V9_Q_NODES, value=int(os.environ[WHEN_Q_NODES_ENV.value]),

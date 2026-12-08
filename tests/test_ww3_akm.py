@@ -1,4 +1,6 @@
 import json
+import os
+import re
 import subprocess
 import sys
 from dataclasses import replace
@@ -16,8 +18,10 @@ import ww3_verdict as V
 from analytics_cup import params as P
 
 ROOT = Path(__file__).resolve().parents[1]
-FROZEN_COMMIT = "e817612"
-SET = C.AkmSettings(0.05, 0.1, 1e-12, 200)
+HOME = Path(os.environ.get("HOME", ""))
+FROZEN_JSON = HOME / "Desktop/z_repos/ww3_run/frozen.json"
+GATE = HOME / "Desktop/z_repos/the-pass-you-didnt-make/football/when_where_2026-12-02/where_v2/GATE_when_where_v3.md"
+SET = C.AkmSettings(0.05, 0.1, 1e-12, 200, 1e-12, 50.0)
 
 
 def _arr(rng: np.random.Generator, noise: float = 0.01, nf: int = 4, nt: int = 4, na: int = 10, b: int = 50) -> dict:
@@ -274,8 +278,7 @@ def _repo(tmp_path: Path) -> tuple[Path, str]:
 
 
 def _guard(repo: Path, frozen: str, marker: Path) -> list[str]:
-    return C.verdict_commit_problems(repo, frozen, marker, P.WW3_AKM_VERDICT_FREE.value,
-                                     P.WW3_AKM_VERDICT_ADDITIVE.value, P.WW3_AKM_VERDICT_PREFIX.value)
+    return C.verdict_commit_problems(repo, frozen, marker, C.VERDICT_FREE, C.VERDICT_ADDITIVE, C.VERDICT_PREFIX)
 
 
 def _commit(repo: Path, changes: dict[str, str]) -> str:
@@ -326,19 +329,82 @@ def test_verdict_main_refuses_without_the_verdict_commit_rules(tmp_path, monkeyp
     monkeypatch.setattr(sys, "argv", ["ww3_verdict.py", "--work", str(work)])
     with pytest.raises(SystemExit, match="verdict refused .*missing"):
         V.main()
-    (work / P.WW3_AKM_VERDICT_MARKER.value).write_text(f"verdict_commit={frozen}\n")
+    (work / C.VERDICT_MARKER).write_text(f"verdict_commit={frozen}\n")
     monkeypatch.setattr(V, "coverage", lambda w: (_ for _ in ()).throw(RuntimeError("guard passed")))
     with pytest.raises(RuntimeError, match="guard passed"):
         V.main()
 
 
 def test_this_branch_passes_the_verdict_commit_allowlist():
+    if not FROZEN_JSON.exists():
+        pytest.skip("no frozen.json of the run")
+    frozen = json.loads(FROZEN_JSON.read_text(encoding="utf-8"))["commit"]
     try:
-        _git(ROOT, "cat-file", "-e", f"{FROZEN_COMMIT}^{{commit}}")
+        _git(ROOT, "cat-file", "-e", f"{frozen}^{{commit}}")
     except subprocess.CalledProcessError:
         pytest.skip("frozen commit not in this clone")
-    assert C.scoring_diff_problems(ROOT, FROZEN_COMMIT, "HEAD", P.WW3_AKM_VERDICT_FREE.value,
-                                   P.WW3_AKM_VERDICT_ADDITIVE.value, P.WW3_AKM_VERDICT_PREFIX.value) == []
+    assert C.scoring_diff_problems(ROOT, frozen, "HEAD", C.VERDICT_FREE, C.VERDICT_ADDITIVE, C.VERDICT_PREFIX) == []
+
+
+def test_verdict_allowlist_is_the_gate_text_and_not_a_param():
+    if not GATE.exists():
+        pytest.skip("GATE file absent")
+    text = GATE.read_text(encoding="utf-8")
+    sec = text[text.index("## 4d"):text.index("## 5. Verdict")]
+    span = sec[sec.index("the diff from the frozen commit to the verdict commit touches only"):
+               sec.index("(no existing value changed)")]
+    assert set(re.findall(r"`([^`]+)`", span)) == (set(C.VERDICT_FREE) | set(C.VERDICT_ADDITIVE)
+                                                   | {"tests/", "*.md", C.VERDICT_PREFIX + "*"})
+    assert f"$WORK/{C.VERDICT_MARKER}" in sec and "verdict_commit=<sha>" in sec
+    assert not [k for k in dir(P) if k.startswith("WW3_AKM_VERDICT")]
+
+
+def test_tie_on_the_binding_side_falls_back_to_the_projection_bound():
+    rng = np.random.default_rng(14)
+    x = rng.normal(0, 0.01, 50)
+    D = np.vstack([np.zeros(50), x, 2 * x + rng.normal(0, 0.001, 50)])
+    Dc = D - D.mean(1, keepdims=True)
+    a = C.akm_set(np.array([0.0, 0.1, 0.1]), np.ones(3, bool), Dc, np.ones(3, bool), 0, SET)
+    assert a["winner"] == 1 and a["hi"] == pytest.approx(0.1) and a["tie"]
+    assert a["hybrid"] <= 0.1 and a["hybrid"] == pytest.approx(a["proj"]) and a["A"] == max(0.0, a["proj"])
+    assert np.isnan(a["median"])
+
+
+def test_median_unbiased_matches_lcb_and_is_median_unbiased_by_simulation():
+    rng = np.random.default_rng(15)
+    y, D = rng.normal(0.5, 1, 8), rng.normal(0, 1, (8, 50))
+    gap, Dz = _with_chosen(y, D)
+    a = C.akm_set(gap, np.ones(9, bool), Dz - Dz.mean(1, keepdims=True), np.ones(9, bool), 0, SET)
+    assert a["median"] == pytest.approx(L.akm_winner(y, np.cov(D), 0.05, 0.1, 10, 1, 2 ** 20)["median_unbiased"], abs=1e-7)
+    k = 5
+    A = rng.normal(0, 1, (k, k))
+    cov = A @ A.T / k + 0.5 * np.eye(k)
+    theta = 10 + np.array([0.0, 0.3, 0.3, 0.8, 1.2])
+    Dk = np.vstack([np.zeros(50), _exact_cov_rows(cov, 50, rng)])
+    Dc = Dk - Dk.mean(1, keepdims=True)
+    above, n = 0, 3000
+    for _ in range(n):
+        yy = rng.multivariate_normal(theta, cov)
+        r = C.akm_set(np.r_[0.0, yy], np.ones(k + 1, bool), Dc, np.ones(k + 1, bool), 0, SET)
+        above += r["median"] > theta[r["winner"] - 1]
+    assert abs(above / n - 0.5) <= 3 * np.sqrt(0.25 / n)
+
+
+def test_reported_extras_count_ties_and_report_the_median_and_deviations():
+    rng = np.random.default_rng(16)
+    rows = []
+    for i in range(6):
+        a = _arr(rng)
+        a.update(edge=np.zeros(len(a["frame"]), bool), late=np.zeros(len(a["frame"])), offc=np.zeros(len(a["frame"])))
+        st = C.akm_stats(a, SET)
+        rows.append(dict(V.ref_fields(a, st), **V.akm_fields(0, f"9_{i}", a, st)))
+    import pandas as pd
+    ex = V.akm_extras(pd.DataFrame(rows))
+    for k in C.CHAINS:
+        assert {"projection_fallback_tie", "median_unbiased_mean", "ref_akm_mean"} <= set(ex[k])
+        assert ex[k]["ref_akm_mean"] >= 0
+    assert {"N-lattice", "N-prune-AKM", "simulated_c", "trunc_tol", "tie_fallback", "unscored_winner", "W4b"} \
+        <= set(V.DEVIATIONS)
 
 
 def test_phase_b_scored_keeps_both_comparators_refs_exact():
