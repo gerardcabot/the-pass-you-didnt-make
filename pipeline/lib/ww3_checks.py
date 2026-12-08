@@ -342,13 +342,14 @@ def akm_set(gap: np.ndarray, scored: np.ndarray, Dc: np.ndarray, member: np.ndar
     comparator is not a candidate; the winner is the first largest gap; K counts every candidate with a point gap
     (scored or not); the truncation uses the scored candidates only. A winner tied with the upper truncation bound
     (hi - g <= tie_tol) uses the projection bound (tie True; its conditional law is degenerate). median: the
-    conditional median-unbiased estimate (reported; NaN on a tie, g when sigma = 0). A = NaN when the winner has a positive gap but no
+    conditional median-unbiased estimate (reported; NaN on a tie with either truncation bound, tie_lo flags the
+    lower one, where the hybrid already equals the projection bound; g when sigma = 0). A = NaN when the winner has a positive gap but no
     replicates (winner_scored False)."""
     gap = np.asarray(gap, float)
     cand = np.asarray(member, bool) & np.isfinite(gap)
     cand[chosen] = False
     out = dict(A=0.0, winner=-1, K=int(cand.sum()), g=np.nan, sigma=np.nan, lo=np.nan, hi=np.nan, c=np.nan,
-               proj=np.nan, hybrid=np.nan, median=np.nan, winner_scored=True, bounds=False, tie=False)
+               proj=np.nan, hybrid=np.nan, median=np.nan, winner_scored=True, bounds=False, tie=False, tie_lo=False)
     if not out["K"]:
         return out
     j = int(np.flatnonzero(cand)[np.argmax(gap[cand])])
@@ -370,11 +371,11 @@ def akm_set(gap: np.ndarray, scored: np.ndarray, Dc: np.ndarray, member: np.ndar
     var_j = float(dj @ dj) / (n_b - 1)
     lo, hi = akm_truncation(float(gap[j]), gap[others], Dc[row[others]] @ dj / (n_b - 1), var_j, s.trunc_tol)
     g, sd, c = float(gap[j]), float(np.sqrt(var_j)), s.bonferroni_c(out["K"])
-    tie = hi - g <= s.tie_tol
+    tie, tie_lo = hi - g <= s.tie_tol, g - lo <= s.tie_tol
     hyb = g - c * sd if tie else hybrid_lower(g, sd, lo, hi, c, s.conditional_level, s.iters)
-    med = np.nan if tie else median_unbiased(g, sd, lo, hi, s.median_bracket_sd, s.iters)
+    med = np.nan if tie or tie_lo else median_unbiased(g, sd, lo, hi, s.median_bracket_sd, s.iters)
     out.update(A=max(0.0, hyb), sigma=sd, lo=lo, hi=hi, c=c, proj=g - c * sd, hybrid=hyb, median=med, bounds=True,
-               tie=bool(tie))
+               tie=bool(tie), tie_lo=bool(tie_lo))
     return out
 
 

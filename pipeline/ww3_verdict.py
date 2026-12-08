@@ -49,7 +49,9 @@ DEVIATIONS = {
     "trunc_tol": "options with |1 - Sigma_kj / Sigma_jj| < WW3_AKM_TRUNC_TOL put no bound on the winner (dropped "
                  "from the truncation)",
     "tie_fallback": "a winner tied with the upper truncation bound (hi - g <= WW3_AKM_TIE_TOL) uses the projection "
-                    "bound g - c sigma (the conditional law is degenerate there); counted per set",
+                    "bound g - c sigma (the conditional law is degenerate there); counted per set. A tie with the "
+                    "lower bound needs no change (the hybrid is the projection bound there); in both cases the "
+                    "reported median-unbiased estimate is undefined (NaN, counted)",
     "unscored_winner": "an AKM winner (chosen or W2 placebo comparator) with a positive gap and no replicates is a run "
                        "problem: both verdicts INCOMPLETE (the 4d pruning argument needs delta >= 0)",
     "W4b": "possessions whose reduced-set winner was not scored are excluded (4d); the L_pair exactness filter of 4b "
@@ -156,8 +158,8 @@ def akm_fields(m: int, pos: str, arr: dict, st: dict) -> dict:
     out = {}
     for k, v in st["sets"].items():
         out.update({f"changed_{k}": st[f"changed_{k}"], f"bounds_{k}": v["bounds"], f"sigma0_{k}": v["sigma"] == 0,
-                    f"K_{k}": v["K"], f"c_bonf_{k}": v["c"], f"c_sim_{k}": np.nan, f"tie_{k}": v["tie"],
-                    f"ref_{k}": st["refs"][k], f"med_{k}": np.nan if v["tie"] else max(0.0, v["median"]) if v["g"] > 0 else 0.0})
+                    f"K_{k}": v["K"], f"c_bonf_{k}": v["c"], f"c_sim_{k}": np.nan, f"tie_{k}": v["tie"], f"tie_lo_{k}": v["tie_lo"],
+                    f"ref_{k}": st["refs"][k], f"med_{k}": np.nan if v["tie"] or v["tie_lo"] else max(0.0, v["median"]) if v["g"] > 0 else 0.0})
     used = [k for k, v in st["sets"].items() if v["bounds"]]
     if used:
         sc = np.asarray(arr["scored"], bool)
@@ -589,13 +591,15 @@ def akm_extras(t: pd.DataFrame) -> dict:
     """Reported (GATE 4c / 4d): per set, the possessions where the running maximum changed the value, those with
     truncation bounds, with a zero-variance winner, with the tie fallback to the projection bound, the Bonferroni
     constant against the simulated one, and the mean Ref_AKM beside the mean median-unbiased estimate of Ref (the
-    winner's conditional median-unbiased estimate floored at 0, 0 when no candidate has a positive gap; NaN on a tie,
-    those possessions left out of that mean)."""
+    winner's conditional median-unbiased estimate floored at 0, 0 when no candidate has a positive gap; NaN on a tie
+    with either truncation bound, those possessions left out of that mean and counted)."""
     out = {}
     for k in C.CHAINS:
         b = t[t[f"bounds_{k}"].astype(bool)]
         out[k] = dict(changed_by_running_max=int(t[f"changed_{k}"].sum()), with_bounds=len(b),
                       sigma0_winner=int(t[f"sigma0_{k}"].sum()), projection_fallback_tie=int(t[f"tie_{k}"].sum()),
+                      tie_lower_bound=int(t[f"tie_lo_{k}"].sum()),
+                      median_undefined_tie=int((t[f"tie_{k}"] | t[f"tie_lo_{k}"]).sum()),
                       K_median=float(t[f"K_{k}"].median()),
                       c_bonferroni_mean=float(b[f"c_bonf_{k}"].mean()) if len(b) else np.nan,
                       c_simulated_mean=float(b[f"c_sim_{k}"].mean()) if len(b) else np.nan,

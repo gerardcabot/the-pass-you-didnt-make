@@ -401,7 +401,8 @@ def test_reported_extras_count_ties_and_report_the_median_and_deviations():
     import pandas as pd
     ex = V.akm_extras(pd.DataFrame(rows))
     for k in C.CHAINS:
-        assert {"projection_fallback_tie", "median_unbiased_mean", "ref_akm_mean"} <= set(ex[k])
+        assert {"projection_fallback_tie", "tie_lower_bound", "median_undefined_tie", "median_unbiased_mean",
+                "ref_akm_mean"} <= set(ex[k])
         assert ex[k]["ref_akm_mean"] >= 0
     assert {"N-lattice", "N-prune-AKM", "simulated_c", "trunc_tol", "tie_fallback", "unscored_winner", "W4b"} \
         <= set(V.DEVIATIONS)
@@ -420,3 +421,14 @@ def test_phase_b_scored_keeps_both_comparators_refs_exact():
             pr = X.set_refs(L.paired_lcb(E[both], int(np.flatnonzero(np.flatnonzero(both) == c)[0]), 0.05), lvc[both])
             assert pr == pytest.approx(full, abs=0)
         assert np.array_equal(V.phase_b_scored(dict(a, placebo=-1), 0.05, 0.01), V.pruned_scored(E, e, ch, lv, 0.05, 0.01))
+
+
+def test_tie_on_the_lower_side_has_no_median_and_keeps_the_projection_bound():
+    rng = np.random.default_rng(17)
+    x = rng.normal(0, 0.01, 50)
+    D = np.vstack([np.zeros(50), x, 0.5 * x + rng.normal(0, 0.001, 50)])
+    Dc = D - D.mean(1, keepdims=True)
+    a = C.akm_set(np.array([0.0, 0.1, 0.1]), np.ones(3, bool), Dc, np.ones(3, bool), 0, SET)
+    assert a["winner"] == 1 and a["lo"] == pytest.approx(0.1) and a["hi"] > 0.1
+    assert a["tie_lo"] and not a["tie"] and np.isnan(a["median"])
+    assert a["hybrid"] <= 0.1 and a["hybrid"] == pytest.approx(a["proj"], abs=1e-12)
