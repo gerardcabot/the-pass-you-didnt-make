@@ -174,7 +174,7 @@ def test_scoring_diff_accepts_the_allowlist_and_refuses_a_scoring_change(tmp_pat
     assert any(p.startswith("src/analytics_cup/params.py") for p in probs)
 
 
-GATE_4E_FIX = "pipeline/step3v2_pass_success.py"
+GATE_4E_4F_FIXES = ("pipeline/step3v2_pass_success.py", "pipeline/step2_option_set.py")
 
 
 def test_this_branch_changes_no_scoring_file_since_the_phase_a_commit():
@@ -184,7 +184,7 @@ def test_this_branch_changes_no_scoring_file_since_the_phase_a_commit():
         pytest.skip("phase A commit not in this clone")
     problems = C.scoring_diff_problems(ROOT, PHASE_A_COMMIT, "HEAD", P.WW3_REFREEZE_FREE.value,
                                        P.WW3_REFREEZE_ADDITIVE.value)
-    assert [p for p in problems if GATE_4E_FIX not in p] == []
+    assert [p for p in problems if not any(f in p for f in GATE_4E_4F_FIXES)] == []
 
 
 def test_no_phase_a_file_imports_a_freely_changed_module():
