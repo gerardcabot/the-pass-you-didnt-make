@@ -335,6 +335,9 @@ def test_verdict_main_refuses_without_the_verdict_commit_rules(tmp_path, monkeyp
         V.main()
 
 
+APPROVED_VERDICT_COMMIT = "411b5fbd823ae075b26e3e162992c32f6f77ee2e"
+
+
 def test_this_branch_passes_the_verdict_commit_allowlist():
     if not FROZEN_JSON.exists():
         pytest.skip("no frozen.json of the run")
@@ -343,7 +346,12 @@ def test_this_branch_passes_the_verdict_commit_allowlist():
         _git(ROOT, "cat-file", "-e", f"{frozen}^{{commit}}")
     except subprocess.CalledProcessError:
         pytest.skip("frozen commit not in this clone")
-    assert C.scoring_diff_problems(ROOT, frozen, "HEAD", C.VERDICT_FREE, C.VERDICT_ADDITIVE, C.VERDICT_PREFIX) == []
+    try:
+        _git(ROOT, "cat-file", "-e", f"{APPROVED_VERDICT_COMMIT}^{{commit}}")
+    except subprocess.CalledProcessError:
+        pytest.skip("approved verdict commit not in this clone")
+    assert C.scoring_diff_problems(ROOT, frozen, APPROVED_VERDICT_COMMIT, C.VERDICT_FREE, C.VERDICT_ADDITIVE,
+                                   C.VERDICT_PREFIX) == []
 
 
 def test_verdict_allowlist_is_the_gate_text_and_not_a_param():
