@@ -844,7 +844,7 @@ class GroupMax:
     def __init__(self, grp):
         self.order = np.argsort(grp, kind="stable")
         g = grp[self.order]
-        self.starts = np.r_[0, np.flatnonzero(np.diff(g)) + 1]
+        self.starts = np.r_[0, np.flatnonzero(np.diff(g)) + 1] if len(g) else np.zeros(0, np.int64)
         self.groups = g[self.starts]
         self.sizes = np.diff(np.r_[self.starts, len(g)])
         self.gid_sorted = np.repeat(np.arange(len(self.starts)), self.sizes)

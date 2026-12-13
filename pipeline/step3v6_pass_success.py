@@ -108,11 +108,12 @@ def sig(z):
 
 
 # ============================================================================================ static features
-def build_static(o, PA, passes):
+def build_static(o, PA, passes, anchor=None):
     """Per-option features at the contact frame (attacking frame already: no attack_sign). Definitions follow
     archive/step3v5_resdiag.py (checked): GK = deepest opponent (max x), goal-side = outfield opponent with larger x
     than the option receiver / the passer. Kernel inputs: opponent-passer distances (dp_*) and, for opponents whose
-    projection falls inside the ball->receiver segment, the perpendicular distance (dl_*; NaN otherwise)."""
+    projection falls inside the ball->receiver segment, the perpendicular distance (dl_*; NaN otherwise). anchor
+    (x, y per row) replaces the receiver position in the receiver-point features (aim options)."""
     pi_, col = o["pidx"].to_numpy(), o["col"].to_numpy()
     n = len(o)
     r = np.arange(n)
@@ -120,7 +121,7 @@ def build_static(o, PA, passes):
     VX, VY = np.nan_to_num(PA["vx"][pi_].astype(float)), np.nan_to_num(PA["vy"][pi_].astype(float))
     valid, att, isp = PA["valid"][pi_], PA["is_attacker"][pi_], PA["is_passer"][pi_]
     opp = valid & ~att
-    rx, ry = X[r, col], Y[r, col]
+    rx, ry = (X[r, col], Y[r, col]) if anchor is None else (np.asarray(anchor[0], float), np.asarray(anchor[1], float))
     kp = np.argmax(isp, 1)
     has_p = isp.any(1)
     px, py = np.where(has_p, X[r, kp], np.nan), np.where(has_p, Y[r, kp], np.nan)

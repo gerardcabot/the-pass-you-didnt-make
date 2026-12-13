@@ -412,9 +412,11 @@ def tail_nodes(rule):
     return gh_nodes(int(rule))
 
 
-def q_nodes(frame, qth, ballp, trajs, core=P.V4_Q_CORE_NODES.value, tail=P.V4_Q_TAIL_NODES.value):
+def q_nodes(frame, qth, ballp, trajs, core=P.V4_Q_CORE_NODES.value, tail=P.V4_Q_TAIL_NODES.value, centres=None,
+            q_scale=None):
     """Destination nodes per option and trajectory: dict of arrays (opt = position in frame, traj, tx, ty, T, w,
-    inside, comp, is_feet = False). Weights sum to 1 per option and trajectory."""
+    inside, comp, is_feet = False). Weights sum to 1 per option and trajectory. centres (trajectory -> (cx, cy, T) per
+    row) replaces the q centre and its flight time (aim options); q_scale multiplies the q scales per row."""
     F = q_inputs(frame)
     L, W = frame["pitch_L"].to_numpy(), frame["pitch_W"].to_numpy()
     ca, cb, cw = gh_nodes(core)
@@ -425,6 +427,11 @@ def q_nodes(frame, qth, ballp, trajs, core=P.V4_Q_CORE_NODES.value, tail=P.V4_Q_
         th = qth[tr]
         t0, vb = ballp["flight"][tr]
         cx, cy, T, ux, uy, sa, sp_, k, wt = q_geometry(th, F, (t0, vb))
+        if centres is not None:
+            cx, cy, T = centres[tr]
+            sa, sp_, k, wt = q_scales(th, T, np.hypot(F["vx"], F["vy"]), F["hdr"])
+        if q_scale is not None:
+            sa, sp_ = sa * q_scale, sp_ * q_scale
         for comp, (na, nb, nw, scale, wc) in enumerate([(ca, cb, cw, 1.0, 1 - wt), (ta, tb, tw, k, wt)]):
             m = len(na)
             opt = np.repeat(np.arange(n), m)
@@ -1400,8 +1407,9 @@ def phys_names(spec):
 
 
 # ============================================================================================ destinations per fit
-def node_table(frame, qth, ballp, trajs, core=P.V4_Q_CORE_NODES.value, tail=P.V4_Q_TAIL_NODES.value):
-    nd = q_nodes(frame, qth, ballp, trajs, core, tail)
+def node_table(frame, qth, ballp, trajs, core=P.V4_Q_CORE_NODES.value, tail=P.V4_Q_TAIL_NODES.value, centres=None,
+               q_scale=None):
+    nd = q_nodes(frame, qth, ballp, trajs, core, tail, centres, q_scale)
     a, b, _ = gh_nodes(core)
     centre_idx = int(np.flatnonzero((a == 0) & (b == 0))[0]) if core % 2 == 1 else -1
     m = len(a)

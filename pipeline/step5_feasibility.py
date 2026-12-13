@@ -338,11 +338,14 @@ def main():
 
 
 # ============================================================================ v5: calibrated execution probability
-def imm_label():
-    """Immediate failures re-derived with the step 4 v3 A.2 method (same code path: failed_passes + GMM by BIC)."""
+def imm_label(only: np.ndarray | None = None):
+    """Immediate failures re-derived with the step 4 v3 A.2 method (same code path: failed_passes + GMM by BIC);
+    `only` restricts the failed passes to these matches (development on burned matches)."""
     from sklearn.mixture import GaussianMixture
     import step4_value as S4
     F = S4.failed_passes()
+    if only is not None:
+        F = F[F["match_id"].isin(only)].reset_index(drop=True)
     x = np.log(F["t_loss_real"].to_numpy(float))[:, None]
     fits = {K: GaussianMixture(K, n_init=5, random_state=P.STEP4_SEED.value).fit(x) for K in P.STEP4_V3_IMM_GMM_K.value}
     Kb = min(fits, key=lambda k_: fits[k_].bic(x))
@@ -434,20 +437,18 @@ def feas_index(model: str, th: np.ndarray, Gs: np.ndarray, Z3: np.ndarray) -> np
     raise ValueError(f"unknown v5 execution model {model!r} (params.STEP5_V5_MODELS)")
 
 
-def main_v5():
-    t0 = time.perf_counter()
+def v5_inputs(only: np.ndarray | None = None) -> tuple[dict, dict, pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
+    """Data of the v5 execution models: D (load), the immediate-failure label (lab, imm), y_fail per pass, the
+    execution geometry G at the run's kernel bandwidths and Z3 = logit of the v3 f. `only` keeps the passes of these
+    matches (development on burned matches)."""
     D = load()
-    n, K, M, c, folds = D["n"], D["K"], D["M"], D["c"], D["fold"]
-    rr = np.arange(n)
-    lab, imm = imm_label()
-    log(f"v5 label: K_bic {lab['K_bic']}, t* {lab['t_star']:.3f} s, failed {lab['n_failed']}, immediate {lab['n_imm']}")
+    if only is not None:
+        D = restrict_passes(D, np.isin(D["match"], only))
+    n, K = D["n"], D["K"]
+    lab, imm = imm_label(only)
     pk = D["o"][KEYS].iloc[::K].reset_index(drop=True)
     imm["event_id"] = imm["event_id"].astype(pk["event_id"].dtype)
     yfail = pd.MultiIndex.from_frame(pk).isin(pd.MultiIndex.from_frame(imm)).astype(float)
-    ye = 1 - yfail
-    rows = D["fit_ok"]
-    log(f"immediate failures among step 5 passes {int(yfail.sum())} of {n} (fit rows {int(rows.sum())}, "
-        f"{int(yfail[rows].sum())} failures)")
     hp, hl = P.STEP5_V5_H.value
     G = kern(D, hp, hl)
     v3 = pd.read_parquet(CACHE / "step5v3_feas.parquet", columns=KEYS + ["player_id", "f_oof"])
@@ -456,22 +457,59 @@ def main_v5():
                                             validate="one_to_one")["f_oof"].to_numpy(float)
     zf = np.clip(zf, 1e-300, 1 - 1e-15)
     Z3 = (np.log(zf) - np.log1p(-zf)).reshape(n, K)
+    return D, lab, imm, yfail, G, Z3
+
+
+def restrict_passes(D: dict, keep: np.ndarray) -> dict:
+    """D (load) restricted to the passes flagged in keep (per-pass arrays and the option rows of those passes)."""
+    n, K = D["n"], D["K"]
+    out = dict(D, n=int(keep.sum()), o=D["o"].iloc[np.repeat(keep, K)].reset_index(drop=True))
+    for k, v in D.items():
+        if isinstance(v, np.ndarray) and v.ndim >= 1 and len(v) == n and k != "o":
+            out[k] = v[keep]
+    return out
+
+
+def v5_fold_models(G: np.ndarray, M: np.ndarray, c: np.ndarray, ye: np.ndarray, EV: np.ndarray, Z3: np.ndarray,
+                   tr: np.ndarray) -> tuple[dict, np.ndarray, tuple[bool, bool, bool]]:
+    """The three v5 execution models of one fold fitted on the training passes tr (boolean mask, or pass indices with
+    repeats for a match bootstrap): in-fold standardisation, sdE, M1 / M2 / M3. Returns (fold record, standardised G of
+    every pass, convergence flags)."""
+    mu, sd = standardise(G, M, tr)
+    Gs = (G - mu) / sd
+    sdE = np.nanstd(EV[tr][M[tr]])
+    EVs = EV / sdE
+    Gt, ct, yt = Gs[tr], c[tr], ye[tr]
+    rt = np.arange(len(ct))
+    gc_tr = Gt[rt, ct]
+    th1, ok1 = _logit_fit(gc_tr, yt, [BD["a"]] + [BD["b"]] * gc_tr.shape[1])
+    th2, ok2 = _joint_fit(Gt, EVs[tr], M[tr], ct, yt, sdE, np.concatenate([th1, [0.0]]))
+    th3, ok3 = _logit_fit(Z3[tr][rt, ct][:, None], yt, [BD["a"], BD["b"]])
+    rec = {"mu": mu, "sd": sd, "sdE": float(sdE), "M1_direct": th1, "M2_joint": th2, "M3_calmap": th3}
+    return rec, Gs, (ok1, ok2, ok3)
+
+
+def main_v5():
+    t0 = time.perf_counter()
+    D, lab, _, yfail, G, Z3 = v5_inputs()
+    n, K, M, c, folds = D["n"], D["K"], D["M"], D["c"], D["fold"]
+    rr = np.arange(n)
+    log(f"v5 label: K_bic {lab['K_bic']}, t* {lab['t_star']:.3f} s, failed {lab['n_failed']}, immediate {lab['n_imm']}")
+    pk = D["o"][KEYS].iloc[::K].reset_index(drop=True)
+    ye = 1 - yfail
+    rows = D["fit_ok"]
+    log(f"immediate failures among step 5 passes {int(yfail.sum())} of {n} (fit rows {int(rows.sum())}, "
+        f"{int(yfail[rows].sum())} failures)")
+    hp, hl = P.STEP5_V5_H.value
     names = list(P.STEP5_V5_MODELS.value)
     LIN = {m_: np.full((n, K), np.nan) for m_ in names}
     prow = []
     fold_models = {}
     for k in np.unique(folds):
         tr, te = rows & (folds != k), folds == k
-        mu, sd = standardise(G, M, tr)
-        Gs = (G - mu) / sd
-        sdE = np.nanstd(D["EV"][tr][M[tr]])
-        EVs = D["EV"] / sdE
-        gc_tr = Gs[tr][np.arange(tr.sum()), c[tr]]
-        th1, ok1 = _logit_fit(gc_tr, ye[tr], [BD["a"]] + [BD["b"]] * gc_tr.shape[1])
-        th2, ok2 = _joint_fit(Gs[tr], EVs[tr], M[tr], c[tr], ye[tr], sdE, np.concatenate([th1, [0.0]]))
-        th3, ok3 = _logit_fit(Z3[tr][np.arange(tr.sum()), c[tr]][:, None], ye[tr], [BD["a"], BD["b"]])
-        fold_models[int(k)] = {"mu": mu, "sd": sd, "sdE": float(sdE), "M1_direct": th1, "M2_joint": th2,
-                               "M3_calmap": th3}
+        fold_models[int(k)], Gs, (ok1, ok2, ok3) = v5_fold_models(G, M, c, ye, D["EV"], Z3, tr)
+        th1, th2, th3 = (fold_models[int(k)][m_] for m_ in ("M1_direct", "M2_joint", "M3_calmap"))
+        sdE = fold_models[int(k)]["sdE"]
         for m_ in names:
             LIN[m_][te] = feas_index(m_, fold_models[int(k)][m_], Gs[te], Z3[te])
         for m_, th_, ok_, pn in (("M1_direct", th1, ok1, ["a"] + GN), ("M2_joint", th2, ok2, ["a"] + GN + ["beta_s"]),

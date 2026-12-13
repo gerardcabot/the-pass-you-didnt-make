@@ -245,12 +245,13 @@ def raw_match_id(match_dir: str | Path) -> int:
     return int(mid)
 
 
-def scratch_run(match_dir: str | Path, bundle: Bundle, workdir: str | Path) -> tuple[int, dict[str, str]]:
+def scratch_run(match_dir: str | Path, bundle: Bundle, workdir: str | Path,
+                extra_env: Mapping[str, str] | None = None) -> tuple[int, dict[str, str]]:
     """Scratch run folder for one raw match (design section 4): <workdir>/opendata (matches.json with the match only,
     matches/<id> linked to match_dir, copied where symlinks are not allowed) and <workdir>/outputs pre-seeded with the
     bundle's run-level files. Returns the match id and the environment of the chain's commands (OUTPUT_DIR, CACHE_DIR,
     OPENDATA_DIR, POSE_DERIVED_DIR inside the scratch folder; AC_FAST as in the bundle's run; contact-rule variants
-    removed)."""
+    removed); extra_env is added after that removal (WHEN pretest: the contact rule of hypothetical releases)."""
     mid = raw_match_id(match_dir)
     w = Path(workdir).resolve()
     od, out = w / "opendata", w / "outputs"
@@ -278,18 +279,20 @@ def scratch_run(match_dir: str | Path, bundle: Bundle, workdir: str | Path) -> t
         env[P.FAST_ENV.value] = "1"
     else:
         env.pop(P.FAST_ENV.value, None)
+    env.update(extra_env or {})
     return mid, env
 
 
 def build_components(match_dir: str | Path, bundle: Bundle, workdir: str | Path, folds: list[int] | None = None,
-                     ref_nodes: str | Path | None = None) -> dict[int, pd.DataFrame]:
+                     ref_nodes: str | Path | None = None,
+                     extra_env: Mapping[str, str] | None = None) -> dict[int, pd.DataFrame]:
     """Per-fold component tables (fold -> table for fold_table) of the passes of a raw match folder, built on a scratch
     run folder in workdir by the chain's own per-match code with the bundle's models: params.API_NEWMATCH_COMMANDS,
     then params.API_NEWMATCH_DRIVER (pipeline/newmatch_inputs.py). folds defaults to model_folds(bundle, match id).
     ref_nodes (diagnostic): a step3v9 nodes file whose nodes give the extra column p_success_ref_nodes. The commands'
     output goes to <workdir>/logs; a failing command raises RuntimeError naming its log."""
     _pipeline()
-    mid, env = scratch_run(match_dir, bundle, workdir)
+    mid, env = scratch_run(match_dir, bundle, workdir, extra_env)
     out, logs = Path(env["OUTPUT_DIR"]), Path(workdir).resolve() / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     folds = model_folds(bundle, mid) if folds is None else [int(k) for k in folds]

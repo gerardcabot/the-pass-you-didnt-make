@@ -242,10 +242,14 @@ def option_table():
     return op.merge(pc, on=["match_id", "event_id"], how="left")
 
 
+def base_event_id(event_id: str) -> str:
+    return str(event_id).split(P.WHEN_CLONE_SEP.value)[0]
+
+
 def option_seed(seed: int, match_id: int, event_id: str, player_id: int) -> list[int]:
     """Entropy of the orientation draws of one option (params.STEP3_V9_SEED): the same draws for the option alone, in
     its match, in a full run or in API Mode 2."""
-    return [int(seed), int(match_id), zlib.crc32(str(event_id).encode("utf-8")), int(player_id)]
+    return [int(seed), int(match_id), zlib.crc32(base_event_id(event_id).encode("utf-8")), int(player_id)]
 
 
 def orientation_draws(op: pd.DataFrame, rows: np.ndarray, seed: int, m_draws: int, w: np.ndarray, k1: np.ndarray,
@@ -413,11 +417,12 @@ def _wrap_predict_chunk():
     v4._predict4 = chunk
 
 
-def opt_predict(r, frame, ctx, theta, platt, row_nodes):
+def opt_predict(r, frame, ctx, theta, platt, row_nodes, dest=None):
     """option P exactly as step3v4 fit_job4 preds['o_te']: v4.predict4 (= v6 predict6) then Platt on p_raw; the
-    delay nodes enter through CUR (one chunk so that R['opt'] is the frame row)."""
+    delay nodes enter through CUR (one chunk so that R['opt'] is the frame row). dest: destination nodes of the fit
+    record (default) or another destination object of the same record (aim options)."""
     v4, v3 = _qc.v4, _qc.v3
-    dest = v4.dest_of_fit(r, ctx)
+    dest = v4.dest_of_fit(r, ctx) if dest is None else dest
     _wrap_predict_chunk()
     frame = frame.reset_index(drop=True)
     CUR["nodes"], CUR["calls"] = row_nodes, 0

@@ -626,6 +626,49 @@ V8_SURF_N_PASS = Param(250, "REGLA", "pre-test sample: executed passes, equal pe
 V8_SURF_N_GRID = Param(20, "REGLA", "passes of the grid-stability subset")
 V8_SURF_SEED = Param(20261019, "REGLA", "sample seed")
 V8_SURF_BOOT_B = Param(1000, "NUMERIC", "match-bootstrap replicates")
+WHERE_EPS_P = Param(1e-4, "NUMERIC", "aim feasibility: receiver raw control probability >= this (checked at half, GATE N1)")
+WHERE_Q_LATE = Param(0.99, "REGLA", "aim feasibility: receiver lateness (P's arrival minus ball arrival) <= this quantile of "
+                                    "the lateness at real completed receptions, leave-one-match-out (GATE amendment 1); "
+                                    "sensitivity 0.95 / 0.995 / none")
+WHERE_Q_LATE_SENS = Param((0.95, 0.995), "REGLA", "sensitivity levels of WHERE_Q_LATE")
+WHERE_KERNEL_RHO = Param({"lo": 0.5, "mid": 0.7071067811865476, "up": 1.0}, "REGLA",
+                         "execution kernel of an aim option = the v1.0 destination kernel q (core and tail) centred on "
+                         "the aim with its scales x rho; sigma not identified (pretest 3), bracket lo / mid / up; up = "
+                         "the v1.0 q; scoring kernel mid; the teammate reference is scored at the same rho")
+WHERE_SCORING_KERNEL = Param("mid", "REGLA", "kernel of the reported where-term")
+WHERE_BATCH_AIMS = Param(1000, "NUMERIC", "max aim option rows per scoring chunk (memory bound: < 3 GB per process)")
+WHERE_AIM_H_M = Param(2.0, "NUMERIC", "aim lattice spacing (m) of the feasibility screen and of the fine aims; GATE "
+                                      "sensitivity h vs h/2")
+WHERE_AIM_COARSE_STEP = Param(2, "NUMERIC", "coarse aims = every 2nd fine lattice node per axis, all fully scored")
+WHERE_AIM_REFINE_TOP = Param(5, "NUMERIC", "coarse best aims per kernel and feasibility variant whose fine neighbours "
+                                           "(within one coarse step) are fully scored; argmax over coarse + fine")
+WHERE_AIM_RECEIVER = Param("best_placed", "REGLA", "receiver of an aim point: the eligible teammate (non-offside or "
+                                                   "chosen) with the largest raw physical control probability at the "
+                                                   "point (fold physics, no turn delay, point destination); the pretest-3 "
+                                                   "zone rule")
+WHERE_AIM_V_RULE = Param("full", "REGLA", "V states of an aim option from the full record's expected destination, "
+                                          "flight time and trajectory class, the v1.0 rule of every non-chosen option")
+WHERE_SEED = Param(20261202, "REGLA", "bootstrap / null seed")
+WHERE_K1_MATCH_TOL_M = Param(5.0, "REGLA", "K1' placebo state (GATE amendment 3): matched frame within this distance in "
+                                           "ball x (attacking direction) and in |ball y|")
+WHERE_K1_MATCH_TOL_SENS = Param((3.0, 8.0), "REGLA", "K1' match tolerance sensitivity (reported)")
+WHERE_PRETEST_MATCHES = Param((1925299, 2007721, 2015213, 1874553), "REGLA",
+                              "seeded pretest matches of the WHEN + WHERE GATE (section 2)")
+WHERE_V2_DRAW_SEED = Param(20261203, "REGLA", "WHERE v2 match draw: rng.choice(sorted candidates, 4, replace=False); "
+                                             "candidates = 20 matches minus the 4 burned pretest matches, minus the 4 "
+                                             "WHEN v2 matches (1996435, 1899585, 2006229, 2010085), minus 2013725")
+WHERE_V2_MATCHES = Param((2006363, 2007448, 2011166, 2016236), "REGLA", "WHERE v2 pretest matches (WHERE_V2_DRAW_SEED)")
+WHERE_V2_FIT_POOL = Param((1874553, 1925299, 2007721, 2013725, 2015213), "REGLA",
+                          "matches whose intended destinations fit the WHERE v2 recalibration map: the 4 burned pretest "
+                          "matches and 2013725 (Figure 1 case, already inspected); no WHERE v2 match, no WHEN v2 match and "
+                          "none of the 7 untouched matches. Pool matches get a leave-one-match-out map, others the frozen "
+                          "map of the whole pool")
+WHERE_V2_RECAL_SPEC = Param(("lp",), "REGLA", "WHERE v2 recalibration features (where_v2.recal_design): logit P_v2 = "
+                                              "b0 + b1 logit P; chosen by leave-one-match-out log-loss on the fit pool "
+                                              "(development); sensitivity: + lpraw, late_pos, offc, margin")
+WHERE_V2_SUPPORT_Q = Param(0.01, "REGLA", "WHERE v2 support box: an aim needs praw >= the q-quantile and late, offc <= "
+                                          "the (1 - q)-quantiles of the played intended destinations of the fit pool; "
+                                          "sensitivity 0.005 / 0.02 / none")
 V8_SURF_SPACE_CUTS = Param((5.0, 10.0), "REGLA", "descriptive cut points (m) of s3 distances")
 V8_SURF_GRID_TOL = Param((0.10, 0.02), "REGLA", "grid stability: mean |dEV_best| < 10 % of mean |EV_surf - EV_C7|; "
                                                 "mean |dp| < 0.02")
@@ -2189,7 +2232,186 @@ API_NEWMATCH_DRIVER = Param("newmatch_inputs.py", "REGLA",
 API_NEWMATCH_COMPONENTS = Param("newmatch_components_f{fold}.parquet", "REGLA",
                                 "component table of the scratch match for one fold's models, written by "
                                 "API_NEWMATCH_DRIVER under <scratch OUTPUT_DIR>/cache")
+API_NEWMATCH_F_INPUTS = Param("newmatch_f_inputs.parquet", "REGLA",
+                              "per-option inputs of f (step5_feasibility.kern columns) of the scratch match, written by "
+                              "API_NEWMATCH_DRIVER under <scratch OUTPUT_DIR>/cache (diagnostic; the WHEN pretest's W4b)")
 API_BUNDLE_CUT_KEY = Param("traj_cut", "REGLA",
                            "entry of the bundle's step-3 context holding the run's trajectory cut (m, the GMM cut of "
                            "step3v2 classify_trajectories on every pass of the run), used by step3v2 ball_physics when "
                            "FROZEN is set to label the trajectories of a new match")
+
+# ============================================================================================ WHEN pretest (timing regret)
+# Pre-registered in football/when_where_2026-12-02/GATE.md (section 1 definitions, section 3 criteria).
+WHEN_CLONE_SEP = Param("~", "NUMERIC", "separator in the event_id of a hypothetical release (<possession event_id>~<frame>); "
+                                      "step3v9_turn.option_seed keys the orientation draws on the part before it, so the "
+                                      "releases of one possession share their random numbers")
+WHEN_CONTACT_RULE = Param("event_frame", "REGLA", "step1c contact rule (AC_CONTACT_RULE) of the hypothetical releases: the "
+                                                 "contact frame is read from the events file column WHEN_CONTACT_COLUMN, "
+                                                 "no search around frame_end")
+WHEN_CONTACT_COLUMN = Param("when_contact_frame", "NUMERIC", "events-file column holding the release frame of a "
+                                                            "hypothetical release")
+WHEN_Q_CTRL = Param(0.95, "REGLA", "quantile of passer-ball distance and of ball height at the real contact frames that "
+                                  "bounds a controlled frame; sensitivity 0.90 / 0.99; the value applied to a match is "
+                                  "taken from the other matches (leave-one-match-out)")
+WHEN_Q_CTRL_SENSITIVITY = Param((0.90, 0.99), "REGLA", "GATE section 6 sensitivity values of WHEN_Q_CTRL")
+WHEN_K_FRAMES = Param(4, "REGLA", "release tolerance k (frames, 0.4 s): tracking is smoothed non-causally by +-300-400 ms "
+                                  "(skillcorner_data_timing_facts), so the release frame is blurred by up to 4 frames")
+WHEN_K_GRID = Param((0, 1, 2, 3, 4), "REGLA", "k values of the R_T(k) curve (W3)")
+WHEN_SHIFTS = Param((-4, -3, -2, -1, 0, 1, 2, 3, 4), "REGLA", "release-frame shifts s of the time-shift placebo (W3), frames")
+WHEN_NULL_DRAWS = Param(200, "NUMERIC", "noise-null draws per possession (W1)")
+WHEN_NULL_SCALES = Param((1.0, 2.0), "REGLA", "residual-scale bracket of the noise null: x1 primary, x2 because the smoother "
+                                              "absorbs part of the noise")
+WHEN_SMOOTH_BANDWIDTHS = Param((0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0), "NUMERIC",
+                               "candidate Gaussian-kernel bandwidths (frames) of the EV_best(t) smoother; the value is "
+                               "LEARNED by leave-one-frame-out CV on the other matches")
+WHEN_MIN_SMOOTH_FRAMES = Param(3, "NUMERIC", "fewest frames of a possession whose path is smoothed (leave-one-frame-out "
+                                             "needs two others)")
+WHEN_ACF_MAX_LAG = Param(12, "NUMERIC", "largest lag (frames) searched for the first lag whose residual ACF interval "
+                                       "contains 0 (block length of the null)")
+WHEN_BOOT_B = Param(2000, "REGLA", "cluster bootstrap replicates (GATE section 2)")
+WHEN_BOOT_SEED = Param(20261202, "REGLA", "seed of every bootstrap and null draw of the WHEN pretest (GATE section 2)")
+WHEN_CI_LEVEL = Param(0.95, "REGLA", "interval level of the pretest (GATE section 2)")
+WHEN_HOLD_STRATA = Param(5, "REGLA", "quantile strata (quintiles) of the hold time tR - t0 in W4a; cut points LEARNED from "
+                                     "the real releases")
+WHEN_SUPPORT_Q = Param((0.005, 0.995), "REGLA", "per-feature support of f at contact frames (W4b), LEARNED quantiles of "
+                                              "the other matches' contact frames")
+WHEN_MIN_PASSERS = Param(30, "REGLA", "W6: fewest passers with enough possessions for the reliability to be estimable")
+WHEN_MIN_POSS_PER_PASSER = Param(6, "REGLA", "W6: fewest possessions with more than one candidate frame per passer")
+WHEN_SPLITS = Param(200, "NUMERIC", "W6: random half-splits averaged inside the split-half reliability")
+WHEN_NW_FRAME_STEP = Param(2, "REGLA", "NW: every 2nd candidate frame against every frame")
+WHEN_NW_Q_NODES = Param(14, "REGLA", "NW: STEP3_V9_Q_NODES = 14 against 28")
+WHEN_NW_ARGMAX_SHARE = Param(0.95, "REGLA", "NW: share of possessions whose argmax frame is identical (GATE section 3)")
+WHEN_NW_FRAME_TOLERANCE = Param(1, "REGLA", "NW frame step: argmax frames within this many frames count as matched; with every 2nd frame dropped an identical argmax is impossible when the full-resolution argmax is a dropped frame, and 1 frame is the coarse grid resolution (GATE amendment 2, 2026-12-02); the Q-node check keeps 0")
+WHEN_NW_DR_SD_SHARE = Param(0.02, "REGLA", "NW: mean |d R_T| as a share of SD(R_T) (GATE section 3)")
+WHEN_NW_SUBSET = Param(300, "NUMERIC", "NW: possessions of the first pretest match re-scored with Q = 14")
+WHEN_CHUNK_RELEASES = Param(1000, "NUMERIC", "hypothetical releases scored per Mode 2 batch (peak memory: measured, see "
+                                             "football/when_where_2026-12-02/when_pretest_command.md)")
+WHEN_PRETEST_MATCHES = Param((1925299, 2007721, 2015213, 1874553), "REGLA", "seeded pretest matches (GATE section 2)")
+WHEN_POSE_MATCH = Param(1925299, "REGLA", "pretest match with pose ground truth (W5)")
+WHEN_Q_NODES_ENV = Param("AC_WHEN_Q_NODES", "NUMERIC", "environment variable that overrides STEP3_V9_Q_NODES in a process "
+                                                      "(NW only)")
+
+# ===================================================================================== WHEN pretest v2 (GATE_v2, 2026-12-03)
+# Pre-registered in football/when_where_2026-12-02/when_v2/GATE_v2.md; reasons in when_v2/diagnosis.md.
+WHEN_NULL_LOO_RESIDUALS = Param(True, "REGLA", "noise null (W1) built from leave-one-frame-out residuals of EV_best(t): "
+                                               "at the learned bandwidth (0.5-0.75 frames on the v1 pretest) the in-sample "
+                                               "smooth nearly interpolates the path, so in-sample residuals were ~5x too "
+                                               "small and the v1 null mean was 1e-5 against R_T 1.6e-3; sensitivity False "
+                                               "(v1 null) reported")
+WHEN_W4A_SIMS = Param(1000, "NUMERIC", "W4a v2: outcome draws from the pooled recalibrated P that give the null "
+                                       "distribution of the hold-stratum likelihood-ratio statistic")
+WHEN_W5_BLOCK_FRAMES = Param(3000, "REGLA", "W5 v2: cluster = (period, 5-min block of the release frame, 10 fps) for the "
+                                            "bootstrap inside the one pose match; the v1 (match, period) clusters gave 2 "
+                                            "clusters, whose bootstrap interval is the range of the two period means")
+WHEN_W5_BLOCK_SENSITIVITY = Param((1200, 6000), "REGLA", "W5 v2: 2-min and 10-min blocks, reported")
+WHEN_V2_SEED = Param(20261203, "REGLA", "seed of the v2 match draw (GATE_v2 section 2)")
+WHEN_V2_PRETEST_MATCHES = Param((1996435, 1899585, 2006229, 2010085), "REGLA",
+                                "v2 pretest matches drawn with WHEN_V2_SEED from the 15 matches not in the v1 pretest and "
+                                "not 2013725 (GATE_v2 section 2)")
+WHEN_V2_POSE_MATCH = Param(1996435, "REGLA", "v2 pretest match with pose ground truth (W5); the only pose match left")
+
+# ============================================================== WHEN + WHERE v3 (LCB reference, GATE_when_where_v3.md)
+# Design: football/when_where_2026-12-02/where_v2/design_lcb.md (author decisions of 2026-12-03).
+WW3_POOL = Param((1925299, 2007721, 2015213, 1874553, 1996435, 1899585, 2006229, 2010085), "REGLA",
+                 "burned matches (WHEN v1 + WHERE v1 pretest, WHEN v2 pretest): development, the alpha root, the P_v2 map, "
+                 "the support box and R_max; LOMO inside the pool")
+WW3_VALIDATION = Param((2006363, 2007448, 2011166, 2016236, 1886347, 1927964, 1953632, 1959846, 1986691, 1996436, 2017461),
+                       "REGLA", "the 11 matches with no WHEN or WHERE outcome computed (4 WHERE v2 reserved + 7 untouched); "
+                                "read only in phase B, after the GATE is approved")
+WW3_EXCLUDED = Param((2013725,), "REGLA", "Figure 1 / video case, inspected by the author: no evaluation, no pool layer "
+                                          "(still training data inside the v1.0 folds and the bootstrap multisets)")
+WW3_B = Param(50, "NUMERIC", "match-bootstrap refits per fold (author decision 2026-12-03); checked on the exhaustive "
+                             "subset against B = 25 (LCB-argmax identical >= 95 %, mean |dRef| < 2 % SD(R))")
+WW3_SEED = Param(20261203, "REGLA", "seed of the bootstrap multisets (seed + 1000 fold + replicate) and of the subsets")
+WW3_POOL_BOOT_SEED = Param(20361203, "REGLA", "seed of the pool resampling of the P_v2 map refit (seed + replicate): "
+                                              "a stream apart from the fold multisets of WW3_SEED (offset 100000, "
+                                              "above 1000 x folds + WW3_B)")
+WW3_ALPHA_GRID = Param((0.50, 0.45, 0.40, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05, 0.025, 0.01), "NUMERIC",
+                       "grid on which CITL(alpha) of the selected-and-played options is evaluated; the root is LEARNED "
+                       "(WW3_LCB_ALPHA); a root at the grid edge is flagged")
+WW3_LCB_ALPHA = Param(None, "LEARNED", "quantile level of the bootstrap distribution of EV_b(o) - EV_b(chosen): the root "
+                                       "of CITL(alpha) = 0 over the selected-and-played options of the pool (stage alpha); "
+                                       "sensitivity: its match-bootstrap 2.5 / 97.5 % quantiles. None until phase A")
+WW3_PRUNE_DELTA = Param(None, "LEARNED", "upper bound of L_pair(o) - (EV(o) - EV(chosen)) over fully scored options of "
+                                         "the pool, used to stop replicate scoring; checked by N-prune. None until phase A")
+WW3_SUBSET_N = Param(3, "NUMERIC", "seeded possessions per match scored exhaustively (every option of the full space-time "
+                                   "product under every replicate): delta (pool), N-prune, N-B, N-lattice, K1b and the "
+                                   "null of H_T / H_W. 3 = cost (pilot A0: 44 CPU-min per exhaustive possession; 57 "
+                                   "possessions = 42 CPU-h); GATE draft 3")
+WW3_COARSE_STEP = Param(2, "NUMERIC", "coarse-to-fine lattice of every candidate frame: coarse aims on every 2nd node of "
+                                      "the h = 2 m lattice (WHERE_AIM_COARSE_STEP), fine neighbours of the best coarse "
+                                      "aims; accepted only by N-lattice (refine vs every node, NW criterion) on the "
+                                      "exhaustive subset, else every node is scored")
+WW3_FRAME_STEP_CANDIDATES = Param((2, 3), "NUMERIC", "frame steps tried by the frame-step NW check (every k-th candidate "
+                                                     "frame counted back from the release, release kept)")
+WW3_FRAME_STEP = Param(1, "LEARNED", "largest k of WW3_FRAME_STEP_CANDIDATES whose per-possession argmax frame is "
+                                        "within WHEN_NW_FRAME_TOLERANCE of the every-frame argmax in >= "
+                                        "WHEN_NW_ARGMAX_SHARE of the burned pilot possessions and mean |d Ref| <= "
+                                        "WHEN_NW_DR_SD_SHARE SD(Ref); 1 (every frame) if none passes. Pilot A0: k = 2 "
+                                        "gave 0.917 < 0.95, so 1")
+WW3_PILOT_EXHAUSTIVE = Param(5, "NUMERIC", "pilot A0: possessions scored on every feasible node under every pilot "
+                                           "replicate (learned delta, share of options scored after pruning)")
+WW3_TAIL_Q = Param(0.05, "REGLA", "K3-tail: tail mass of the real (played) distribution against which the selected "
+                                  "options are compared; sensitivity 0.01 / 0.10")
+WW3_HOLD_BINS = Param(5, "REGLA", "K3-tail hold-time PIT: window-length bins at these many quantiles (bin edges LEARNED "
+                                  "on the pool)")
+WW3_HOLM_FWER = Param(0.05, "REGLA", "family-wise error of the claims family (H_T, H_W, K1*-T, K1*-W, W2), Holm")
+WW3_AKM_BETA_SHARE = Param(0.1, "REGLA", "AKM hybrid: projection level beta = this share of alpha (the paper's default)")
+WW3_AKM_SIMS = Param(10000, "NUMERIC", "draws of max_j |xi_j| / sigma_j for the AKM projection critical value")
+WW3_AKM_MAX_FLOATS = Param(2 ** 24, "NUMERIC", "AKM projection: draws are made in chunks of at most this many floats "
+                                               "(chunk x K, 128 MB); the K x K eigendecomposition is not chunked, so K "
+                                               "must be the pruned candidate set (a few thousand at most)")
+WW3_WORKERS = Param(10, "NUMERIC", "parallel processes of phases A and B (author decision 2026-12-04: 14 cores, 36 "
+                                   "GB; pilot A0 peak 1.7-2.7 GB per process)")
+WW3_POOL_N = Param(300, "NUMERIC", "seeded executed-pass possessions per pool match scored in phase A (alpha and delta "
+                                   "learning; author decision 2026-12-04, sampling_vs_full_power.md)")
+WW3_ROUND1_SHARE = Param(0.02, "NUMERIC", "replicate round 1 scores the C options, the comparators and this share of the "
+                                          "largest gaps; round 2 every option the exact bound does not exclude. Cost "
+                                          "only: the Refs are exact for any value (lib/ww3.py, tested); pilot A0 "
+                                          "exhaustive data: 2-66 % of options scored per possession")
+WW3_TIME_K = Param(4, "REGLA", "time level of the selected-and-played sample: argmax over F within this many frames of "
+                              "the release, same receiver (design_lcb.md section 3)")
+WW3_PILOT_FOLD = Param(4, "REGLA", "pilot A0: refits of this fold (pool test matches 1874553, 1996435)")
+WW3_PILOT_MATCH = Param(1874553, "REGLA", "pilot A0: scored match (burned pool)")
+WW3_PILOT_REPS = Param(20, "NUMERIC", "pilot A0: bootstrap replicates of WW3_PILOT_FOLD (plus the identity replicate 0)")
+WW3_PILOT_POSSESSIONS = Param(50, "NUMERIC", "pilot A0: seeded possessions of WW3_PILOT_MATCH")
+WW3_IDENTITY_TOL = Param(0.02, "NUMERIC", "pilot A0 reproduction check: identity replicate (every training match once) vs "
+                                          "the v1.0 fold record, max relative |d par| (Nelder-Mead tolerance)")
+WW3_A1_DRAWS = Param(20, "NUMERIC", "K1b-A1: seeded Boltzmann choices of the EV-tilted agent per exhaustive subset "
+                                    "possession, over the full space-time product (each draw is one point of the "
+                                    "estimated-on-true regression)")
+WW3_HOLD_TAIL = Param("lower", "REGLA", "K3-tail-hold: tail of the pool's real release-hold distribution in which the "
+                                        "hold of o*_F is compared with the possession's own real hold (lower = earlier "
+                                        "after the reception, where P and f are off their release frames; the upper "
+                                        "tail is vacuous since the hold of o*_F <= the real hold, reported)")
+WW3_N1_EPS_FACTOR = Param(0.5, "REGLA", "N1: the subset re-run scores the aims with WHERE_EPS_P times this factor "
+                                        "(GATE_when_where_v3 4b: EPS_P vs EPS_P / 2)")
+WW3_REFREEZE_FREE = Param(("pipeline/ww3_verdict.py", "pipeline/ww3_refreeze.py", "pipeline/ww3_sens.py",
+                           "pipeline/lib/ww3_checks.py"), "REGLA",
+                          "files a re-freeze after phase A may change freely (verdict, re-freeze and re-run drivers, "
+                          "their helpers: no phase A stage imports them); besides these only tests/, *.md and new "
+                          "params of WW3_REFREEZE_ADDITIVE may change, else the re-freeze is refused")
+WW3_REFREEZE_ADDITIVE = Param(("src/analytics_cup/params.py",), "REGLA",
+                              "files a re-freeze may change only by adding new top-level assignments: every statement "
+                              "of the phase A commit is kept, unchanged and in order")
+WW3_AKM_ALPHA = Param(0.05, "REGLA", "AKM reference (GATE_when_where_v3 4d step 3): level alpha_AKM of the hybrid lower "
+                                    "bound, the 95 % level of every other interval of the gate; beta = "
+                                    "WW3_AKM_BETA_SHARE x this, conditional level (alpha - beta) / (1 - beta)")
+WW3_AKM_TRUNC_TOL = Param(1e-12, "NUMERIC", "AKM truncation: an option with |1 - Sigma_kj / Sigma_jj| below this puts "
+                                            "no bound on the winner's estimate (its constraint does not involve it)")
+WW3_AKM_BISECT_ITERS = Param(200, "NUMERIC", "bisection steps of the hybrid lower bound on [g - c sigma, g + c sigma], "
+                                             "past the float64 resolution of the bracket")
+WW3_AKM_PRUNE_TOL = Param(1e-9, "REGLA", "N-prune-AKM (GATE 4d): the truncation bounds (lo, hi) of the pruned and the "
+                                         "exhaustive set are equal when they differ by at most this")
+WW3_AKM_MDE_POWER = Param(0.8, "REGLA", "reported MDE of H_T / H_W under AKM (GATE 4d): power, two-sided at "
+                                        "WW3_AKM_ALPHA, CR2 t(G - 1) (the section 1 form)")
+WW3_AKM_TIE_TOL = Param(1e-12, "NUMERIC", "AKM: a winner whose gap is within this of the upper truncation bound "
+                                          "(a tie on the binding side) has a degenerate conditional law; its set "
+                                          "uses the projection bound g - c sigma and its median-unbiased estimate is "
+                                          "not defined (counted, reported)")
+WW3_AKM_MEDIAN_BRACKET_SD = Param(50.0, "NUMERIC", "AKM median-unbiased estimate (GATE 4c, reported): bisection on "
+                                                   "g +- this many sigma (lcb.akm_winner)")
+
+if os.environ.get(WHEN_Q_NODES_ENV.value):
+    STEP3_V9_Q_NODES = replace(STEP3_V9_Q_NODES, value=int(os.environ[WHEN_Q_NODES_ENV.value]),
+                               why=STEP3_V9_Q_NODES.why + " [WHEN NW override]")

@@ -132,6 +132,9 @@ def feasibility(bundle: N.Bundle, k: int, o5: pd.DataFrame, avail: pd.DataFrame)
     padded, real = pad_passes(g)
     K = int(g.groupby(KEYS).size().max())
     G = F.kern(F.geometry(padded, len(padded) // K, K), *P.STEP5_V5_H.value)
+    inputs = pd.DataFrame(G.reshape(-1, G.shape[-1])[real], columns=list(F.GN))
+    inputs[OKEYS] = g[OKEYS].to_numpy()
+    inputs.to_parquet(CC / P.API_NEWMATCH_F_INPUTS.value, index=False)
     return N.predict_f(bundle, k, G).ravel()[real]
 
 
