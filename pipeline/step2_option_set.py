@@ -55,6 +55,8 @@ MAX_REC_LAG_FRAMES = P.STEP2_MAX_REC_LAG_FRAMES.value  # [REGLA] reception = nex
 SC_SCORE = P.STEP2_SC_OPTION_SCORE.value  # SkillCorner predicted_passing_option threshold (comparison only)
 MARGIN_M = P.STEP2_TABLE_MARGIN_M.value
 DISP_M = P.STEP2_TABLE_DISPLACEMENT_M.value
+REC_COLS = ["rec_frame", "rec_lag_frames", "rec_start_type", "rec_detected",
+            *[f"{a}_trk_{k}" for k in OFFSETS for a in "xy"]]
 
 
 def per_match(mid: int):
@@ -86,6 +88,13 @@ def per_match(mid: int):
                 row[f"y_trk_{k}"] = s * ta.xy[f, j, 1] if ok else np.nan
         rows.append(row)
     return po, pd.DataFrame(rows)
+
+
+def add_missing_rec_cols(rc: pd.DataFrame) -> pd.DataFrame:
+    for c in REC_COLS:
+        if c not in rc:
+            rc[c] = np.nan
+    return rc
 
 
 def base_passes() -> pd.DataFrame:
@@ -356,6 +365,7 @@ def main():
         res = list(ex.map(per_match, match_ids()))
     po = pd.concat([r[0] for r in res], ignore_index=True)
     rc = pd.concat([r[1] for r in res], ignore_index=True)
+    rc = add_missing_rec_cols(rc)
     rc = rc.merge(p[["match_id", "event_id"]], on=["match_id", "event_id"])  # completed base passes only
     if FRAME == "contact":  # reception lag from the decision (contact) frame, not from the event frame_end
         rc = rc.merge(p[["match_id", "event_id", "frame"]], on=["match_id", "event_id"])
