@@ -436,7 +436,7 @@ def _render(src: _Source, plan: pd.DataFrame, out: Path, fps: float, coach: bool
 
     pause = ("\n\nAt the moment of the pass the clip\npauses to show every pass he could\nhave made, and the best one "
              "under\neach priority.")
-    info = {"before": f"Real play, from the tracking data\n(SkillCorner, {P.TRACKING_FPS.value} frames a second)."
+    info = {"before": f"Real play, from the tracking data\n(SkillCorner, {P.TRACKING_FPS.value} frames per second)."
                       + (pause if coach else ""),
             "after": "The real pass: the ball travels\nto the teammate he chose."}
     info["decision"], info["hold"] = info["before"], info["after"]
