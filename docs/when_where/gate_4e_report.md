@@ -32,8 +32,8 @@ rho = `mid` = 0.7071, P centres = fold record q) for which every node of one tra
 `inside_only` (rule `truncate`) leaves that trajectory empty and its exp_x/exp_y become 0.
 
 Exact count, geometry only. One process per batch, run one after another, on a copy of the batch scratch, with the b0 (point-estimate)
-bundle of the match's fold. Peak 0.6 GB, < 4 s per batch, 167 batches. Script:
-`/private/tmp/claude-503/s/524461224645/scratchpad/offpitch_batch.py`.
+bundle of the match's fold. Peak 0.6 GB, < 4 s per batch, 167 batches. One-off script, not in the
+repository.
 
 | phase | batches | clones | release clones | limit hit: any clone | ground | lofted | release clones hit | receiver outside touchline/goal line: clones / release clones |
 |---|---|---|---|---|---|---|---|---|

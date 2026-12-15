@@ -335,7 +335,7 @@ def test_verdict_main_refuses_without_the_verdict_commit_rules(tmp_path, monkeyp
         V.main()
 
 
-APPROVED_VERDICT_COMMIT = "411b5fbd823ae075b26e3e162992c32f6f77ee2e"
+APPROVED_VERDICT_COMMIT = "4c48877a6ef2e47a782908dc146dca7ffef0adc3"
 
 
 def test_this_branch_passes_the_verdict_commit_allowlist():

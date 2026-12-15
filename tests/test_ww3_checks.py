@@ -182,7 +182,7 @@ def test_this_branch_changes_no_scoring_file_since_the_phase_a_commit():
         _git(ROOT, "cat-file", "-e", f"{PHASE_A_COMMIT}^{{commit}}")
     except subprocess.CalledProcessError:
         pytest.skip("phase A commit not in this clone")
-    problems = C.scoring_diff_problems(ROOT, PHASE_A_COMMIT, "411b5fbd823ae075b26e3e162992c32f6f77ee2e",
+    problems = C.scoring_diff_problems(ROOT, PHASE_A_COMMIT, "4c48877a6ef2e47a782908dc146dca7ffef0adc3",
                                        P.WW3_REFREEZE_FREE.value, P.WW3_REFREEZE_ADDITIVE.value)
     assert [p for p in problems if not any(f in p for f in GATE_4E_4F_FIXES)] == []
 
