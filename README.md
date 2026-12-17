@@ -1,97 +1,52 @@
 # The Pass You Didn't Make
 
-*Did the player on the ball pick the right pass among all he could have made?*
+*Did the player on the ball pick the right pass among all the passes available?*
+
+Video (3 min): [youtu.be/T1Arj7kcxyA](https://youtu.be/T1Arj7kcxyA). Code: [github.com/gerardcabot/the-pass-you-didnt-make](https://github.com/gerardcabot/the-pass-you-didnt-make).
 
 ![Figure 1](outputs/figures/fig1_case.png)
 
-*Figure 1 (illustrative, chosen by the authors). Best by EV ★ #19 (0.100), also coach progress; normal player #77; chosen ◆ #32, coach free receiver: cost 0.063.*
+*Figure 1. An example I chose. Each arrow is a possible pass, coloured by expected value (EV). The best by EV goes to #19 (0.100), also best for a coach who wants progress. An average passer would most likely play to #77. The pass played, to #32, is best for a coach who wants a free receiver, at an EV cost of 0.063.*
 
 ## Question
 
-Pass models grade the pass made; we grade the **choice**. At every open-play pass we rebuild the pass to
-all ten teammates, estimate its chance of arriving and worth, and compare the chosen
-one with them.
+Pass models grade the pass made. I wanted to grade the choice, so at every open-play pass I rebuild the pass to each teammate, estimate its chance of arriving and its worth, and compare the chosen pass with them.
 
 ## Data
 
-SkillCorner open data, A-League 2024/25 ([github.com/SkillCorner/opendata](https://github.com/SkillCorner/opendata),
-commit `4340d27`): broadcast tracking (10 fps, off-screen players extrapolated), dynamic events and phases for 20
-matches, plus body pose for 2 of them
-([SkillCorner/opendata-bodypose](https://huggingface.co/datasets/SkillCorner/opendata-bodypose), revision `a62e1ec`).
-Without set pieces, offside targets and restarts: 15 572 open-play passes. SkillCorner's xPass and EPV (expected
-possession value) are inputs and benchmarks.
+I only use SkillCorner open data, A-League 2024/25: tracking at 10 fps, dynamic events and phases for 20 matches ([SkillCorner/opendata](https://github.com/SkillCorner/opendata), commit `4340d27`), and body pose for 2 of them ([SkillCorner/opendata-bodypose](https://huggingface.co/datasets/SkillCorner/opendata-bodypose), revision `a62e1ec`). Off-camera positions are SkillCorner estimates. The data come from SkillCorner's public GitHub and Hugging Face at these pinned versions, are checked with SHA-256 and are never stored in this repository. The full chain reads them many times, so I download them once. Without set pieces, offside targets and restarts, there are 15 572 open-play passes. SkillCorner's xPass and EPV (expected possession value) are inputs and benchmarks.
 
 ## Method
 
-**1. Physical P(success).** Ball-flight and player-arrival simulation per option, learned and calibrated.
-Out-of-match AUC 0.905 on the 14 730 passes SkillCorner's xPass scores, equal to xPass, with per-pass log-loss and
-Brier indistinguishable from it (Δ −0.0003 [−0.0042; 0.0039], −0.0011 [−0.0024; 0.0003]); 0.901 on all passes.
-The passer's turn time delays options that need him to turn: out-of-match fit unchanged (Δ log-loss
-−0.0007 [−0.0018; 0.0006]), best option changed in 9.2 % of passes.
+First, I need the chance that each pass arrives, P. I simulate the ball flight and how fast each player reaches it, then learn and calibrate it. Out of match, its AUC is 0.905 on the 14 730 passes xPass scores, equal to xPass. I add the passer's turn time, because a pass that needs a turn takes longer. The fit does not change, but the best option changes in 9.2 % of passes.
 
-**2. State value V(s).** Value of game state s, distilled from SkillCorner's EPV and queried in hypothetical
-states (players advanced to the ball's arrival). A lost ball is worth the opponent's V in the same state; valuing it
-at the interception point was rejected (MAE gap 0.0010 [0.0008; 0.0012]).
+Second, I need each outcome's worth. I distil EPV into a state value V that I can query in hypothetical states, with players moved to the ball's arrival. A lost ball is worth the opponent's V in the same state.
 
-**3. Expected value (EV).** EV = f·[P·V(success) + (1 − P)·V(loss)] + (1 − f)·V(not executed), f = probability
-of execution.
+Each option's expected value is then EV = f·[P·V(success) + (1 − P)·V(loss)] + (1 − f)·V(not executed), where f is the probability the pass is executed.
 
-**4. Decision score.** D = EV of the chosen option minus the average EV a typical player would get in the same
-situation (options weighted by a learned choice model, out of fold). D credits risk (in the synthetic battery it
-tracks risk appetite: bias 0.59 [0.38; 0.98], placebo 0.16); whether outcomes support that premium is undetermined.
-Also a **risk-neutral score** (against equally likely passes; Spearman with D 0.98) and **risk taking**.
+The decision score D is the EV of the chosen option minus the average EV a typical player would get, with options weighted by a choice model learned out of fold. Synthetic players with known skill and risk taste show that D also rewards risk (bias 0.59 [0.38; 0.98], placebo 0.16). I can't tell whether real outcomes justify that premium, so I also report a risk-neutral score.
 
-**5. Normal player vs coach.** *Normal player* (descriptive): an average passer's likeliest pass: differs from the best by EV in 88 %, played in 50 % (best by EV 15 %). *Coach* (prescriptive): most
-expected ground (*progress*) or reception space (*free receiver*), P × metres, without losing EV against the normal
-player (the receiver's next pass is in V). They change the best in 38 % / 75 % (EV cost 0.002 / 0.008),
-followed in 16 % / 38 % (`outputs/priority_presets_summary.csv`).
+The best pass also depends on what the team wants. The normal player is the pass an average passer would most likely make: it differs from the best by EV in 88 % of passes and is played in 50 %. A coach wants the most expected ground (progress) or reception space (free receiver), without losing EV against the normal player. These priorities change the best pass in 38 % and 75 % of passes, at an EV cost of 0.002 and 0.008.
 
-## Related work
-
-D is from Bajons & Harringer (2026); un-xPass (2023) compared with typical passes; more in
-`docs/README_sources.md`. New: physics P with turn time, option profiles, coach priorities with an EV cost.
+D comes from Bajons & Harringer (2026). What I add is the physical P with turn time and coach priorities with their EV cost.
 
 ## Validation
 
-Decision is separated from **execution** (outcome minus the chosen option's EV) and **support** (options teammates offered). Tests were
-pre-registered; amendments in `outputs/step5_gate.md`. Chosen after results: turn time, D as headline, receiver
-pressure in the choice model, the ball-fault rule.
-- **Synthetic battery** (agents with known skill and risk taste): turn time keeps D's risk bias
-  (−0.010 [−0.079; 0.044]).
-- **Reliability**: split-half by period 0.55 [0.45; 0.70] (111 passers), indistinguishable from D
-  without turn time (−0.03 [−0.07; 0.00]).
-- **Blind review** of 24 animations where D and the risk-neutral score disagreed: the author preferred the latter in
-  11, D in 6 (sign test p = 0.166). Power 0.23: not confirmed, not refuted.
+I wrote the tests before seeing results; amendments, and the choices made after results, are in `outputs/step5_gate.md`. Splitting each passer's matches by period, the two halves correlate 0.55 [0.45; 0.70] (111 passers).
+
+I also tested which receiver, where and when to pass, against a confidence bound with an AKM winner's-curse correction. I added that correction after a pool-only run, before any validation number. I ran it once, on 11 validation matches. All five claims passed Holm, yet WHEN and WHERE are NO-GO: the recalibrated success model is overconfident on the passes it recommends, 25 and 50 bootstrap replicates disagree, and results move with technical settings (`docs/when_where/verdict.md`). It stays illustrative.
 
 ## Player profiles
 
 ![Figure 2](outputs/figures/fig2_profiles.png)
 
-*Figure 2. F. De Vries and S. Souprayen (two teams' most-passing eligible players). Dot = estimate, bar = 95 % interval, grey = all passers, dotted = population median.*
+*Figure 2. Decision score D of the 100 profiled passers, sorted, with 95 % cluster-robust intervals. Dashed line: population mean; in blue, the 18 intervals that exclude it. I circled F. De Vries and S. Souprayen, the most-passing eligible players of two teams.*
 
-Every value has a 95 % interval over matches (cluster-robust t) and a rank interval. Profiled: 100 passers with 2+ matches and 21+ passes per half. 18 of
-100 intervals exclude the population mean (about 5 expected by chance);
-none survives Benjamini–Hochberg; the median rank interval spans 76 % of the table.
+I profile the 100 passers with 2+ matches and 21+ passes per half. 18 intervals exclude the mean, about 5 would by chance, and none survives Benjamini–Hochberg. Twenty matches are not enough to rank players, so I show intervals and never a ranking.
 
 ## Limitations
 
-- **Pose for 2 of 20 matches.** In the other 18 (13 834 passes) orientation is predicted from movement by a model
-  trained on those 2 (out-of-match error 16.9° median); turn time, P and D depend on it.
-- **Risk premium.** The EPV test is underpowered (80 % power detects 0.0011; model premium
-  0.0006); shot-based tests are inconclusive.
-- **No per-player predictive validity.** Too little reliable per-player variance in real pass value over 20 matches;
-  execution has none: shown, not ranked.
-- **Perception, 2 matches.** The chosen option was in the passer's ±60° head-pose view in 93.9 % of 1 433
-  passes, others in 72.4 %: proof of concept.
-- **Tracking.** Off-screen extrapolation has unknown accuracy; positions are smoothed
-  non-causally; with player states taken 0.4 s earlier, D correlates 0.992 (2 pose matches).
-- **Goalkeeper.** Treated as a defender, often extrapolated; keeper-specific terms fitted no better than on a
-  random defender.
-- **Ball-track faults.** 139 passes (0.89 %) have a ball path turning with no player within 5 m; excluding them
-  changes nothing.
-- **Pressed receivers.** V over-values passes to pressed receivers (−0.005 [−0.008; −0.003]).
-  Where P and xPass disagree most, completion lies between them both ways (selection effect);
-  P stays calibrated across pressure.
+Pose exists for 2 of 20 matches. In the other 18 I predict orientation from movement (median error 16.9°), and turn time, P and D depend on it. The risk premium test is underpowered: with 80 % power it detects 0.0011, and the model premium is 0.0006. Off-camera estimates have unknown accuracy.
 
 ## Reproduce
 
@@ -104,6 +59,6 @@ uv venv --python 3.11 .venv && uv pip install -e ".[test]"
 .venv/bin/python run_all.py --fast     # 4 matches
 .venv/bin/python run_all.py            # ~4 h, OMP_NUM_THREADS=3
 ```
-`--fast` only proves the code runs. The API (`docs/api.md`) scores new matches and reproduces the run on all 20 held-out
+`--fast` only proves the code runs. The API (`docs/api.md`) scores new matches and reproduces the run on all 20
 matches to 4.4e-16 (`outputs/mode2_holdout_summary.csv`). Constants: `src/analytics_cup/params.py`.
-Licence: MIT; data: cite SkillCorner.
+Licence: MIT; data: cite SkillCorner. I use numpy, pandas, scipy, scikit-learn, statsmodels, matplotlib and mplsoccer (BSD, MIT and the matplotlib licence); pyproject.toml pins every dependency.
