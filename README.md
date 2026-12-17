@@ -2,7 +2,7 @@
 
 *Did the player on the ball pick the right pass among all the passes available?*
 
-Video (3 min): [youtu.be/T1Arj7kcxyA](https://youtu.be/T1Arj7kcxyA). Code: [github.com/gerardcabot/the-pass-you-didnt-make](https://github.com/gerardcabot/the-pass-you-didnt-make).
+[Video (3 min)](https://youtu.be/T1Arj7kcxyA) · [Code](https://github.com/gerardcabot/the-pass-you-didnt-make)
 
 ![Figure 1](outputs/figures/fig1_case.png)
 
