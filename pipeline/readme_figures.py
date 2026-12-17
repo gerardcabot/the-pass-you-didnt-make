@@ -453,7 +453,7 @@ def render(s_, png, gif, note: str = ""):
                      f"Every pass that could have been made (P = chance it arrives, EV = expected value) and the best "
                      f"pass under each priority", fontsize=11)
         ax.text(0.5, -0.01, "★ best by EV   ◆ chosen pass   black arrow: estimated passer orientation   hollow "
-                "marker: extrapolated position", transform=ax.transAxes, fontsize=8, va="top", ha="center")
+                "marker: position estimated by SkillCorner (off camera)", transform=ax.transAxes, fontsize=8, va="top", ha="center")
         fig.text(0.45, 0.02, summary, fontsize=8.5, va="center", ha="center")
         cax = fig.add_axes([0.895, 0.14, 0.015, 0.68])
         fig.colorbar(cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax).set_label("EV (with turn time)", fontsize=8)
@@ -544,7 +544,8 @@ def _ranked():
 def stage_fig1(a):
     s_ = pd.read_csv(CHOICE, dtype={"event_id": str}).iloc[0] if a.rank is None else _ranked().loc[a.rank]
     label = P.README_FIG1_CASE_LABEL.value
-    render(s_, FDIR / "fig1_case.png", FDIR / "fig1_case.gif", label if s_.get("selected_by") == label else "")
+    shown = P.README_FIG1_CASE_TITLE.value if s_.get("selected_by") == label else ""
+    render(s_, FDIR / "fig1_case.png", FDIR / "fig1_case.gif", shown)
 
 
 def stage_candidates(_a):

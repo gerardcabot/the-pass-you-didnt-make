@@ -1740,6 +1740,8 @@ README_FIG1_CASE = Param((2013725, "8_380"), "REGLA",
                          "by the coach output (rank 1: 1996435 8_337); rule v6 (01-12-2026) makes the candidates")
 README_FIG1_CASE_LABEL = Param("illustrative example chosen by the authors", "TABLE_ONLY",
                                "selected_by of fig1_case_choice.csv and the FIGURE_1 title note for README_FIG1_CASE")
+README_FIG1_CASE_TITLE = Param("illustrative example chosen by the author", "TABLE_ONLY",
+                                "title note of Figure 1 when the README case is shown")
 README_FIG1_NOISE_SCALE = Param(0.00876271, "LEARNED",
                                 "rule v3 only (superseded by rule v5; kept for tools/fig1_regret_noise.py): SD of "
                                 "the change of the turn-time regret between two runs = SCALE * m ** POWER (one "
