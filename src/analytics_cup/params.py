@@ -1772,7 +1772,7 @@ README_FIG1_WEAK_DEF_DIST_M = Param(7.3460, "REGLA",
                                     "FIGURE_1 rule v6 weak zone: the nearest-defender distance at reception "
                                     "(def_dist_at_reception_cv, m) bound; same rule and tool as README_FIG1_WEAK_LENGTH_M "
                                     "(gap 0.303; median weak 4.3 m vs all 6.9 m)")
-README_FIG1_SIZE = Param((12.0, 8.6), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
+README_FIG1_SIZE = Param((12.0, 7.7), "TABLE_ONLY", "FIGURE_1 size in inches (display only)")
 README_FIG1_PRESETS = Param(("typical", "progress", "free_receiver"), "TABLE_ONLY",
                             "priority presets whose best option and EV cost FIGURE_1 shows next to the best by EV "
                             "(display rule v4, docs/notes/fig1_selection_rule.md)")
