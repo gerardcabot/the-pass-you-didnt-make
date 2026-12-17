@@ -63,8 +63,8 @@ The draft this was taken from is in git history (`docs/README_draft.md`, commit 
     ................................................. outputs/profiles/profiles_Dturn_sens_agreement.csv (build_profiles.py; 0.9751 [0.9599; 0.9846])
   100 profiled; 18 CIs exclude the mean;
     rank width median 0.76 ......................... outputs/profiles/profiles_Dturn.csv (dec_ci_lo / dec_ci_hi vs the
-    unweighted mean of dec_mean, 0.002239; median of dec_rank_hi - dec_rank_lo). Figure 2's dotted line is the
-    population median (0.002119), which 16 intervals exclude. Multiplicity (recomputed 30-11-2026 from the same file):
+    unweighted mean of dec_mean, 0.002239; median of dec_rank_hi - dec_rank_lo). Figure 2 (one panel, readme_figures.py
+    --stage fig2) draws that mean as the dashed line and the 18 intervals that exclude it in colour. Multiplicity (recomputed 30-11-2026 from the same file):
     se = (dec_ci_hi - dec_ci_lo) / (2 t_{m-1, 0.975}), m = n_matches; p = 2 t_{m-1} sf(|dec_mean - mean| / se);
     18 with p < 0.05, 0.05 x 100 = 5 expected under the global null; Benjamini-Hochberg at q = 0.05: 0 (smallest
     p 0.0013); Bonferroni: 0

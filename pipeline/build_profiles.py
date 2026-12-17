@@ -8,7 +8,7 @@ Components (owner decision 22-10-2026)
   sensitivity O5turn (O5 recomputed on the v9 world): risk-neutral version of the same decision score
   risk        (a) risk taken = E_pi[logit P] - logit P_chosen with the v9 P (positive = riskier than the typical
               choice), player mean + CI; (b) O3 b2 appetite (std) +- z*se from outputs/step5_v74_o3_appetite.csv (v5 P)
-  support     support v2 (good2_ev_q{STEP5_SUPPORT_Q_MAIN}) of the v9 option file, off-ball unit: share of his
+  support     support v2 (good2_ev_q{STEP5_SUPPORT_Q_MAIN}) of the v9 option file, off-ball unit: share of their
               option rows whose EV is >= the OOF conditional (1 - q) quantile
   execution   exec_turn (real - EV of the chosen option). Shown, not interpreted: no reliable per-player
               signal (split-half reliability fails)
@@ -154,7 +154,7 @@ COMPS = [  # key, title, active (ranked)
     ("dec", "Decision quality: decision score D", True),
     ("sens", "Sensitivity check: risk-neutral decision score", False),
     ("risk", "Risk taken: typical minus chosen log-odds of success", False),
-    ("sup", f"Off-ball support: share of his options in the top {P.STEP5_SUPPORT_Q_MAIN.value:.0%} for the situation",
+    ("sup", f"Off-ball support: share of their options in the top {P.STEP5_SUPPORT_Q_MAIN.value:.0%} for the situation",
      False),
     ("exe", "Execution: realised minus expected value (EV) of the chosen pass", False),
 ]

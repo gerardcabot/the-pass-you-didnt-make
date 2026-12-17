@@ -29,10 +29,12 @@ Stages
   fig1   : still frame at the decision frame (PNG) + short GIF of the FIGURE_1 case of fig1_case_choice.csv (or of
            rank --rank of the v2 table, for the owner's review) -> outputs/figures/fig1_case.png/.gif. Display rule v4
            (docs/notes/fig1_selection_rule.md): every option with P and EV (turn time), ◆ chosen, ★ best by EV, the
-           best under each preset of README_FIG1_PRESETS (public API evaluate_pass) and a table of their EV cost; the
-           best option without turn time is one line under the table
+           best under each preset of README_FIG1_PRESETS (public API evaluate_pass) as a label on its option; the
+           best option without turn time is one line under the pitch. One panel, no table (Analytics Cup README rule)
   candidates : PNG + GIF of the top README_FIG1_N_CANDIDATES -> outputs/figures/fig1_candidates/
-  fig2   : the two pre-chosen profile figures side by side -> outputs/figures/fig2_profiles.png
+  fig2   : one panel: decision score D of every profiled passer with its interval (outputs/profiles), sorted, the
+           population mean, the intervals that exclude it and the README_PROFILE_IDS passers labelled
+           -> outputs/figures/fig2_profiles.png
 
 Reads only cached outputs (no model is fitted); reuses the tracking loader, pass context and palette of step5_animate.
 """
@@ -395,9 +397,8 @@ def render(s_, png, gif, note: str = ""):
     presets = coach_bests(mid, eid, oi, best)
     turn_changes = best0 != best
     label = P.ANIM_PRIORITY_LABELS.value
-    rows = ([("★ best by EV", best)] + [(label.get(name, name.replace("_", " ")), pid) for name, pid in presets.items()]
-            + [("◆ chosen", rec)] + ([("best without turn time", best0)] if turn_changes else []))
-    marks = {pid: [lab for lab, q in rows[1:len(presets) + 1] if q == pid] for pid in oi.index}
+    marks = {pid: [label.get(name, name.replace("_", " ")) for name, q in presets.items() if q == pid]
+             for pid in oi.index}
     summary = (f"Turn time: without it the best pass would be #{num.get(best0, '?')} (P {oi.at[best0, 'p_step3_v5']:.2f}, "
                f"EV {oi.at[best0, 'EV_noturn']:+.3f}); the passer must turn, so its P falls to "
                f"{oi.at[best0, 'p_turn']:.2f} (EV {oi.at[best0, 'EV']:+.3f})." if turn_changes else "")
@@ -446,31 +447,15 @@ def render(s_, png, gif, note: str = ""):
                       pitch_color="white", line_color="#9a9a9a", line_zorder=1)
         fig, ax = pitch.draw(figsize=P.README_FIG1_SIZE.value)
         fig.set_layout_engine("none")
-        ax.set_position([0.02, 0.255, 0.85, 0.655])
+        ax.set_position([0.02, 0.075, 0.85, 0.815])
         fig.suptitle(f"{home} vs {away}, min {int(ctx.get('minute_start', s_['minute_start']))}: passer "
                      f"#{num.get(passer, '?')} (attacking left to right){f' · {note}' if note else ''}\n"
-                     f"Every pass he could have made (P = chance it arrives, EV = expected value) and the best pass "
-                     f"under each priority", fontsize=11)
+                     f"Every pass that could have been made (P = chance it arrives, EV = expected value) and the best "
+                     f"pass under each priority", fontsize=11)
         ax.text(0.5, -0.01, "★ best by EV   ◆ chosen pass   black arrow: estimated passer orientation   hollow "
                 "marker: extrapolated position", transform=ax.transAxes, fontsize=8, va="top", ha="center")
-        tax = fig.add_axes([0.17, 0.055, 0.62, 0.155])
-        tax.axis("off")
-        cells = [[lab, f"#{num.get(pid, '?')}", f"{oi.at[pid, 'p_turn']:.2f}", f"{oi.at[pid, 'EV']:+.3f}",
-                  f"{oi.at[best, 'EV'] - oi.at[pid, 'EV']:.3f}"] for lab, pid in rows]
-        tb = tax.table(cellText=cells, colLabels=["", "pass to", "P", "EV", "EV cost vs best by EV"],
-                       cellLoc="center", colLoc="center", loc="center", colWidths=[0.30, 0.13, 0.11, 0.13, 0.33])
-        tb.auto_set_font_size(False)
-        tb.set_fontsize(8.5)
-        for (r_, c_), cell in tb.get_celld().items():
-            cell.set_edgecolor("#bbbbbb")
-            if r_ == 0:
-                cell.set_text_props(fontweight="bold")
-            elif cells[r_ - 1][0].startswith("◆"):
-                cell.set_facecolor("#eaf6f1")
-            elif r_ <= len(presets) + 1:
-                cell.set_facecolor("#fdf3e1")
-        fig.text(0.48, 0.022, summary, fontsize=8.5, va="center", ha="center")
-        cax = fig.add_axes([0.895, 0.28, 0.015, 0.6])
+        fig.text(0.45, 0.02, summary, fontsize=8.5, va="center", ha="center")
+        cax = fig.add_axes([0.895, 0.14, 0.015, 0.68])
         fig.colorbar(cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax).set_label("EV (with turn time)", fontsize=8)
         return fig, ax
 
@@ -576,19 +561,78 @@ def stage_presets(_a):
     print(s.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
 
 
-def stage_fig2(_a):
+def profile_tests(tab: pd.DataFrame, level: float) -> pd.DataFrame:
+    """Decision score D of the profiled passers against the unweighted population mean of their means: whether the
+    t_cluster interval excludes it, the two-sided t_{m-1} p-value implied by that interval and the Benjamini-Hochberg
+    verdict at q = 1 - level (docs/README_sources.md, profiles)."""
+    from scipy.stats import false_discovery_control
+    from scipy.stats import t as tdist
+    if set(tab["ci_form"]) != {"t_cluster"}:
+        raise ValueError(f"profile intervals must be t_cluster, got {sorted(set(tab['ci_form']))}")
+    mu = float(tab["dec_mean"].mean())
+    m = tab["n_matches"].to_numpy(float)
+    se = (tab["dec_ci_hi"] - tab["dec_ci_lo"]).to_numpy(float) / (2 * tdist.ppf(0.5 + level / 2, m - 1))
+    p = 2 * tdist.sf(np.abs(tab["dec_mean"].to_numpy(float) - mu) / se, m - 1)
+    return tab.assign(pop_mean=mu, excludes_mean=(tab["dec_ci_lo"] > mu) | (tab["dec_ci_hi"] < mu), p_vs_mean=p,
+                      bh_reject=false_discovery_control(p) <= 1 - level)
+
+
+def render_profiles(t: pd.DataFrame, highlight: tuple[int, ...], level: float, png: Path) -> None:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from PIL import Image
-    ims = [Image.open(OUT / "profiles" / "figures" / f"profile_{p}.png").convert("RGB") for p in PROFILE_IDS]
-    fig, axs = plt.subplots(1, 2, figsize=(16, 16 * max(i.height / i.width for i in ims) / 2))
-    for ax, im in zip(axs, ims):
-        ax.imshow(im)
-        ax.axis("off")
-    fig.subplots_adjust(left=0, right=1, top=1, bottom=0, wspace=0.02)
-    fig.savefig(FDIR / "fig2_profiles.png", dpi=150)
+    from matplotlib.lines import Line2D
+    ink, muted, accent, grid = "#1f2328", "#6e7781", "#2f6db5", "#c4cbd3"
+    t = t.sort_values("dec_mean", ascending=False).reset_index(drop=True)
+    x = np.arange(1, len(t) + 1)
+    mu = float(t["pop_mean"].iloc[0])
+    fig, ax = plt.subplots(figsize=(10.0, 5.2))
+    for flag, col in ((False, grid), (True, accent)):
+        s = t["excludes_mean"].to_numpy() == flag
+        ax.vlines(x[s], t.loc[s, "dec_ci_lo"], t.loc[s, "dec_ci_hi"], color=col, lw=1.6, zorder=2)
+        ax.scatter(x[s], t.loc[s, "dec_mean"], s=16, color=col if flag else muted, zorder=3, linewidths=0)
+    ax.axhline(mu, color=ink, lw=1.0, ls="--", zorder=1)
+    for pid in highlight:
+        i = int(np.flatnonzero(t["passer_id"].to_numpy() == pid)[0])
+        r = t.iloc[i]
+        ax.scatter([x[i]], [r["dec_mean"]], s=70, facecolor="white", edgecolor=ink, linewidths=1.8, zorder=4)
+        name = r["short_name"] if isinstance(r["short_name"], str) else str(pid)
+        up = r["dec_mean"] < mu
+        ax.annotate(f"{name}\n{int(r['n_passes'])} passes, {int(r['n_matches'])} matches",
+                    xy=(x[i], r["dec_ci_hi"] if up else r["dec_ci_lo"]),
+                    xytext=(0, 34 if up else -24), textcoords="offset points", ha="right" if x[i] > len(t) / 2 else "left",
+                    va="bottom" if up else "top", fontsize=9, color=ink, zorder=5,
+                    bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.9),
+                    arrowprops=dict(arrowstyle="-", color=ink, lw=0.8))
+    n_ex, n_bh = int(t["excludes_mean"].sum()), int(t["bh_reject"].sum())
+    ax.set_xlim(0, len(t) + 1)
+    ax.set_xlabel(f"profiled passers, sorted by decision score (n = {len(t)})", color=ink, fontsize=10)
+    ax.set_ylabel("decision score D (EV per pass)", color=ink, fontsize=10)
+    for s_ in ("top", "right"):
+        ax.spines[s_].set_visible(False)
+    ax.tick_params(colors=muted, labelsize=8.5)
+    ax.grid(axis="y", color="#eaeef2", lw=0.8, zorder=0)
+    ax.set_axisbelow(True)
+    ax.legend(handles=[Line2D([], [], color=accent, lw=1.6, marker="o", ms=4,
+                              label=f"interval excludes the mean ({n_ex}; Benjamini-Hochberg: {n_bh})"),
+                       Line2D([], [], color=grid, lw=1.6, marker="o", ms=4, mfc=muted, mec=muted,
+                              label="interval includes the mean"),
+                       Line2D([], [], color=ink, lw=1.0, ls="--", label=f"population mean ({mu:.4f})")],
+              loc="upper right", fontsize=8.5, frameon=False)
+    ax.set_title(f"Decision score D of every profiled passer: estimate and {level * 100:.0f} % interval over matches "
+                 "(cluster-robust t)", loc="left", fontsize=11, color=ink)
+    fig.tight_layout()
+    fig.savefig(png, dpi=150)
     plt.close(fig)
+
+
+def stage_fig2(_a):
+    level = P.STEP5_CI_LEVEL.value
+    t = profile_tests(pd.read_csv(OUT / "profiles" / f"profiles_{P.STEP5_PROFILE_SCORE_COL.value}.csv"), level)
+    render_profiles(t, PROFILE_IDS, level, FDIR / "fig2_profiles.png")
+    print(f"fig2: {len(t)} passers; population mean {t['pop_mean'].iloc[0]:.6f}; intervals excluding it "
+          f"{int(t['excludes_mean'].sum())}; p < {1 - level:g}: {int((t['p_vs_mean'] < 1 - level).sum())}; "
+          f"Benjamini-Hochberg: {int(t['bh_reject'].sum())}")
     shutil.copyfile(OUT / "profiles" / "figures" / f"profile_{PROFILE_IDS[0]}.png", FDIR / f"profile_{PROFILE_IDS[0]}.png")
 
 
