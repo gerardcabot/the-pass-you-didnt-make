@@ -268,10 +268,10 @@ def _plan(src: _Source, before: float, after: float, fps: float, coach: bool) ->
     add(segment_frames(before, fps), "play", "before", lambda j, n: dec + (j - n) * tr / fps,
         f"The play: #{num.get(passer, '?')} on the ball")
     add(segment_frames(P.ANIM_PAUSE_S.value, fps), "play", "decision", still(dec),
-        "The moment he passes" + (": every teammate is a possible pass" if coach else ""))
+        "The moment of the pass" + (": every teammate is a possible pass" if coach else ""))
     if coach:
         add(segment_frames(P.ANIM_OPTIONS_S.value, fps), "coach", "options", still(dec),
-            "Every pass he could make", "P = chance the pass arrives   ·   EV = expected value of the move after it")
+            "Every pass that could be made", "P = chance the pass arrives   ·   EV = expected value of the move after it")
         move = segment_frames(P.ANIM_STAR_MOVE_S.value, fps)
         prev: tuple[float, float] | None = None
         for label, note, t in src.tables:
@@ -285,7 +285,7 @@ def _plan(src: _Source, before: float, after: float, fps: float, coach: bool) ->
                 start=prev, end=to, move=move, ev_cost=cost)
             prev = to
     rec = int(chosen["receiver_id"])
-    done = f"What he did: pass to #{num.get(rec, '?')}" + (f" (EV {float(chosen['ev']):+.3f})" if coach else "")
+    done = f"What was played: pass to #{num.get(rec, '?')}" + (f" (EV {float(chosen['ev']):+.3f})" if coach else "")
     add(segment_frames(after, fps), "play", "after", lambda j, n: dec + (j + 1) * tr / fps, done)
     add(segment_frames(P.ANIM_HOLD_S.value, fps), "play", "hold", still(rows[-1]["tracking_frame"] if rows else dec),
         done)
@@ -406,7 +406,7 @@ def _render(src: _Source, plan: pd.DataFrame, out: Path, fps: float, coach: bool
     own = np.array([team_of.get(int(p)) == team for p in ids])
     dots = ax.scatter(np.zeros(len(ids)), np.zeros(len(ids)), s=st["marker_size"], zorder=8)
     labels = [ax.text(0, 0, str(num.get(int(p), "")), fontsize=st["font_number"], ha="center", va="center",
-                      fontweight="bold", zorder=9) for p in ids]
+                      fontweight="bold", zorder=9, clip_on=True) for p in ids]
     ball_dot = ax.scatter([np.nan], [np.nan], s=st["marker_size"] * 0.33, color="#FFD400", edgecolor="black", lw=1.2,
                           zorder=8.5)
     trail, = ax.plot([], [], color="#B8860B", lw=2.0, alpha=0.7, zorder=7)
@@ -434,11 +434,11 @@ def _render(src: _Source, plan: pd.DataFrame, out: Path, fps: float, coach: bool
                loc="center", bbox_to_anchor=(rect[0] + rect[2] / 2, 0.128), ncol=5, fontsize=st["font_legend"],
                frameon=False)
 
-    pause = ("\n\nAt the moment of the pass the clip\npauses to show every pass he could\nhave made, and the best one "
+    pause = ("\n\nAt the moment of the pass the clip\npauses to show every pass that\ncould have been made, and the best one "
              "under\neach priority.")
     info = {"before": f"Real play, from the tracking data\n(SkillCorner, {P.TRACKING_FPS.value} frames per second)."
                       + (pause if coach else ""),
-            "after": "The real pass: the ball travels\nto the teammate he chose."}
+            "after": "The real pass: the ball travels\nto the teammate who was chosen."}
     info["decision"], info["hold"] = info["before"], info["after"]
     info_text = fig.text(0.715, 0.86, "", fontsize=st["font_legend"] + 3, va="top", ha="left", color="#333333",
                          linespacing=1.5)
@@ -477,7 +477,7 @@ def _render(src: _Source, plan: pd.DataFrame, out: Path, fps: float, coach: bool
     cax.set_title("arrow colour = EV", fontsize=st["font_legend"], loc="left")
     coach_arts.append(fig.legend(handles=[
         Line2D([], [], marker="*", ls="", ms=22, color=st["best"], mec="black", label="best pass under the priority"),
-        Line2D([], [], marker="D", ls="", ms=12, color=st["chosen"], mec="black", label="the pass he made"),
+        Line2D([], [], marker="D", ls="", ms=12, color=st["chosen"], mec="black", label="the pass made"),
         Line2D([], [], ls="--", lw=1.6, color=st["defender"], label="ring = space to the nearest\ndefender on arrival"),
         Line2D([], [], ls="", label="EV cost = EV given up against\nthe best pass by EV")],
         loc="upper left", bbox_to_anchor=(0.71, y_next - 0.075), fontsize=st["font_legend"], frameon=False,
