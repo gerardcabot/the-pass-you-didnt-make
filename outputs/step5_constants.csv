@@ -24,7 +24,7 @@ STEP5_G1_CV,REGLA,5,KFold over players for the out-of-fold R2 of the decision sc
 STEP5_BOOT_B,NUMERIC,1000,match-bootstrap resamples
 STEP5_CI_LEVEL,REGLA,0.95,confidence level of every CI
 STEP5_SEED,NUMERIC,20261019,"seed of bootstrap, KFold, case sampling"
-STEP5_CASES_PER_STRATUM,TABLE_ONLY,8,cases listed per stratum for video review (G4)
+STEP5_CASES_PER_STRATUM,TABLE_ONLY,8,cases listed per stratum for case review (G4)
 STEP5_LEARNED_NMIN_passer_period_q0.25,LEARNED,11.0,"quantile 0.25 of per-player min(half count), 211 players in both halves"
 STEP5_LEARNED_NMIN_passer_period_q0.5,LEARNED,21.0,"quantile 0.5 of per-player min(half count), 211 players in both halves"
 STEP5_LEARNED_NMIN_passer_period_q0.75,LEARNED,39.0,"quantile 0.75 of per-player min(half count), 211 players in both halves"

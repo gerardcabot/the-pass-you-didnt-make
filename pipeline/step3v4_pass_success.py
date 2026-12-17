@@ -868,7 +868,7 @@ def diag_stage(args):
        f"t_play = time the descending ball crosses z = {z_play:.2f} m):\n\n" + tbl(desc.T, 3)
        + "\n\n**B4. Who touches first in failed lofted passes, second balls** (events; next possession after the "
        "pass):\n\n" + tbl(first, 3) + "\n\nProximity cross-check (nearest player to the ball at the tracked descent "
-       "point; broadcast tracking, noisy):\n\n" + tbl(prox, 0)
+       "point; tracking data, noisy):\n\n" + tbl(prox, 0)
        + "\n\n**B5. Contact heights, headers vs feet** (`step3v4_diag_contact_z.csv`, `step3v4_playability.csv`; "
        "tracked ball z at the start of the next possession of lofted passes, split by whether that player headed "
        "the ball, events):\n\n" + tbl(ztab.set_index("contact"), 2) + "\n\nSurvival tables used for playability:\n\n"

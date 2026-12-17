@@ -3,7 +3,7 @@
 Usage:
     python pipeline/make_video.py                 # -> outputs/figures/video_1min.mp4 + video_frames/scene*.png
 
-Material: only the project's own figures and tracking animations (no broadcast video):
+Material: only the project's own figures and tracking animations:
     outputs/figures/fig1_case.gif / fig1_case.png   (pipeline/readme_figures.py --stage fig1)
     outputs/step5_v8_examples/cases.csv -> its first row with STEP5_V8_VIDEO_CASE_COLUMN True (v8 perception example,
                                     head-pose view cone)

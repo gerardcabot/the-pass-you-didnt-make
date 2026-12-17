@@ -11,7 +11,6 @@ _EXPORTS = {"evaluate_pass": "evaluate", "evaluate_possession": "evaluate", "plo
             "label_view": "labelling", "label_plan": "labelling", "export_blind_labelling": "labelling",
             "read_blind_labels": "labelling",
             "animate_pass": "animate", "animation_plan": "animate",
-            "review_pass": "review", "sample_review_cases": "review",
             "BASE_COLUMNS": "evaluate", "PASS_COLUMNS": "evaluate", "OPTION_COLUMNS": "evaluate",
             "DIMENSIONS": "dimensions", "Dimension": "dimensions",
             "register_dimension": "dimensions", "dimension_table": "dimensions",

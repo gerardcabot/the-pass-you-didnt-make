@@ -28,7 +28,7 @@ class Param:
 TAGS = ("LEARNED", "REGLA", "GEOMETRY", "TABLE_ONLY", "NUMERIC")
 
 # ============================================================================================ geometry
-TRACKING_FPS = Param(10, "GEOMETRY", "SkillCorner broadcast tracking is 10 fps (also in config.TRACKING_FPS)")
+TRACKING_FPS = Param(10, "GEOMETRY", "SkillCorner tracking is 10 fps (also in config.TRACKING_FPS)")
 PITCH_THIRD_FRACTION = Param(1 / 3, "GEOMETRY", "pitch thirds are L/3 of each match's real pitch_length")
 TRACKING_COORD_STEP = Param(None, "LEARNED",
                             "quantisation step of the tracking coordinates (SkillCorner writes 2 decimals: 0.01 m), "
@@ -842,7 +842,7 @@ STEP5_G1_CV = Param(5, "REGLA", "KFold over players for the out-of-fold R2 of th
 STEP5_BOOT_B = Param(1000, "NUMERIC", "match-bootstrap resamples")
 STEP5_CI_LEVEL = Param(0.95, "REGLA", "confidence level of every CI")
 STEP5_SEED = Param(20261019, "NUMERIC", "seed of bootstrap, KFold, case sampling")
-STEP5_CASES_PER_STRATUM = Param(8, "TABLE_ONLY", "cases listed per stratum for video review (G4)")
+STEP5_CASES_PER_STRATUM = Param(8, "TABLE_ONLY", "cases listed per stratum for case review (G4)")
 
 # ---------------------------------------------------------------------------------------- step 5 v2 (pre-registered 19-10)
 STEP5_V2_CHOICE_COL = Param("p_avail_oof", "REGLA",
@@ -2145,48 +2145,6 @@ ANIM_PRIORITY_NOTES = Param({"ev": "the pass with the highest expected value",
                                               "losing EV against the normal player"},
                             "TABLE_ONLY", "animate_pass: one plain line under the caption per priority preset "
                                           "(API_PRIORITY_PRESETS, API_COACH_PRESETS)")
-REVIEW_SECONDS_AFTER = Param(2.0, "REGLA", "review_pass: seconds of play shown after the release (decision) frame, "
-                                            "enough for the ball to travel most of the way to the receiver (README "
-                                            "FIGURE_1 case: 1.9 s from decision to reception), never past the end of "
-                                            "the period")
-REVIEW_MIN_SECONDS_BEFORE = Param(3.0, "REGLA", "review_pass: the clip starts at the passer's possession start, or this "
-                                                "many seconds before the release if the possession is shorter, so the "
-                                                "turn before the release is always visible (T(a) delays are of the "
-                                                "order of a second)")
-REVIEW_VIDEO_FPS = Param(5, "REGLA", "review_pass video frame rate: every video frame is one 10 fps tracking frame (no "
-                                     "interpolation, so the frame number shown is exact) played at half real time, so "
-                                     "the author can follow it against the broadcast")
-REVIEW_HOLD_S = Param(1.5, "REGLA", "review_pass: seconds the clip stays on the release frame so the option table can "
-                                    "be read")
-REVIEW_PRIORITIES = Param(("typical", "progress", "free_receiver"), "REGLA",
-                          "review_pass: the priorities whose best option is marked (normal player = N, coach progress "
-                          "= K, coach free receiver = F); the chosen pass is always marked C")
-REVIEW_ARROW_M = Param(3.0, "TABLE_ONLY", "review_pass: length (m) of the facing arrows drawn at the passer")
-REVIEW_ORIENT_MODEL_FILE = Param("orient_model.pkl", "REGLA", "review_pass: the fitted orientation model (cache file), "
-                                                              "applied per frame without refitting")
-REVIEW_POSE_DIR = Param("pose_derived", "REGLA", "review_pass: folder under <outputs>/cache with the compact pose files "
-                                                 "(pipeline/pose_extract.py), pose matches only")
-REVIEW_POSE_FILE = Param("orient_gt_{match_id}.parquet", "REGLA", "review_pass: per-frame pose torso facing (torso_n, "
-                                                                  "attacking frame) of a pose match")
-REVIEW_ARRIVAL_FILE = Param("step3v7_option_psuccess", "REGLA", "review_pass: arrival times at the expected destination "
-                                                                "of the receiver and of the best defender "
-                                                                "(tau_receiver_full, tau_best_def_full, C7 physics)")
-REVIEW_MODELS = Param(("all", "orient_pose", "flight_lofted", "flight_ground", "turn_long", "arrival_contested",
-                       "normal_differs"), "REGLA",
-                      "sample_review_cases by_model: all = every evaluated pass; orient_pose = passes of the pose "
-                      "matches (orientation vs pose can be checked); flight_lofted / flight_ground = the chosen "
-                      "option's trajectory class (ball-flight model); turn_long = chosen release delay at or above the "
-                      "median of the run (turn model); arrival_contested = defender-minus-receiver arrival margin of "
-                      "the chosen option at or below the median of the run (arrival model); normal_differs = the "
-                      "chosen option is not the normal player's (argmax pi) pick")
-REVIEW_STYLE = Param(dict(width_px=1760, height_px=984, dpi=100, marker_size=330, font_header=22, font_clock=24,
-                          font_number=10, font_table=14, font_label=12, font_note=11, predicted="#111111",
-                          pose="#CC79A7", ball_pred="#56B4E9", turn="#7B3294", release="#009E73", ball="#FFD400"),
-                     "TABLE_ONLY", "review_pass layout and palette (colours otherwise from API_PLOT_STYLE)")
-REVIEW_SAMPLE_COLUMNS = Param(("match_id", "pass_id", "period", "clock", "minute", "frame", "home_team", "away_team",
-                               "date_utc", "team", "passer_number", "passer_name", "by_model"), "TABLE_ONLY",
-                              "sample_review_cases: columns of the CSV the author uses to find the moment on the "
-                              "broadcast (clock = match clock of the release frame, as on the broadcast)")
 API_BUNDLE_DIR = Param("model_bundle", "REGLA", "folder under <OUTPUT_DIR>/cache that pipeline/model_bundle.py writes: "
                                                 "everything API Mode 2 reads (docs/notes/api_mode2.md section 3)")
 API_BUNDLE_CACHE_FILES = Param(("step3v8_v7slim.pkl", "step3v9_state{fold}.json", "step3v9_tmodel.pkl",

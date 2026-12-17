@@ -566,7 +566,7 @@ def stage_report():
                           "execution": r[f"exec_{MAIN}"], "sc_pass_epv_total": r["pass_epv_total"],
                           "sc_xpass": r["xpass"]})
     cases = pd.DataFrame(cases)
-    cases.to_csv(OUT / "step5_cases_for_video.csv", index=False)
+    cases.to_csv(OUT / "step5_cases_for_review.csv", index=False)
     # support attribution (descriptive): every off-ball candidate of every main-verdict pass
     vk = ps.loc[ps[f"verdict_{MAIN}_q{QMAIN:g}"] == 1, KEYS + ["passer_id", "period", "minute_start", "frame",
                                                                f"ahogado_{MAIN}_q{QMAIN:g}",
@@ -593,7 +593,7 @@ def stage_report():
         g2 = {k.replace("G2 rel ", ""): bool(v) for k, v in g.items() if k.startswith("G2 rel")}
         g3 = bool(g[[k for k in g.index if k.startswith("G3 d")]].all())
         if g1 and all(g2.values()) and g3:
-            vd = "CONTINUE (pending G4 video review)"
+            vd = "CONTINUE (pending G4 case review)"
         elif any(g2.values()):
             vd = "REORIENT"
         else:
@@ -636,8 +636,8 @@ def stage_report():
            "Player level (Spearman of full-sample player scores, main split's valid players):\n",
            md(gpick("corr player")[["variant", "criterion", "value", "lo", "hi"]]),
            "\nPass level (Spearman; CI only for the main variant):\n", md(pcorr),
-           "\n## 6. G4 case list for video review\n",
-           "`outputs/step5_cases_for_video.csv` (stratified; `frame_contact` = decision frame of step 1c). "
+           "\n## 6. G4 case list for review\n",
+           "`outputs/step5_cases_for_review.csv` (stratified; `frame_contact` = decision frame of step 1c). "
            "Support attribution for every main-verdict pass (all off-ball candidates with distance, p, EV, viable): "
            "`outputs/step5_support_attribution.csv`.\n", md(cases[["stratum", "match_id", "event_id", "period", "minute",
                                                                   "frame_contact", "decision_pct", "execution",

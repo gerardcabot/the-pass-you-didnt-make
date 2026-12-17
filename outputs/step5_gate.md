@@ -35,7 +35,7 @@ Criteria, evaluated for the main variant (ii) and reported for (iii), (i) and th
   "the rank correlation is below its split-half ceiling" with cross-half estimation, so shared within-half noise cannot
   inflate it. Also reported against the xPass score (player mean `succ_minus_xpass`).
 - **G4, sanity (not pass/fail).** A stratified case list (top and bottom decision percentiles, top and bottom execution,
-  ahogado and yermo verdicts) with match_id, event_id and frame, for the user to review on video.
+  ahogado and yermo verdicts) with match_id, event_id and frame, for the user to review.
 
 Pre-registered verdict (main variant ii):
 - **CONTINUE** if G1 (a and b), G2 (all three outputs) and G3 pass, pending the user's G4 review.
@@ -546,9 +546,9 @@ Pass level (Spearman; CI only for the main variant):
 | ii2 vs zone | decision pct | (same output, other V) | 0.8138 |  |  | 15572 |
 | ii2 vs zone | execution | (same output, other V) | 0.8338 |  |  | 15572 |
 
-## 6. G4 case list for video review
+## 6. G4 case list for review
 
-`outputs/step5_cases_for_video.csv` (stratified; `frame_contact` = decision frame of step 1c). Support attribution for every main-verdict pass (all off-ball candidates with distance, p, EV, viable): `outputs/step5_support_attribution.csv`.
+`outputs/step5_cases_for_review.csv` (stratified; `frame_contact` = decision frame of step 1c). Support attribution for every main-verdict pass (all off-ball candidates with distance, p, EV, viable): `outputs/step5_support_attribution.csv`.
 
 *(48 per-pass rows removed from the published copy of this log on 30-11-2026: row-level model output of passes the README does not show; the stage that wrote this section regenerates them locally.)*
 
@@ -567,7 +567,7 @@ _Report stage runtime 72 s._
 
 **Verdict under the pre-registered rule: REORIENT, for (ii) and identically for (iii), (i) and the zone-baseline V.**
 G1 passes, G2 passes for decision and support but fails for execution, and G3 fails. Before the verdict is acted on,
-the user's G4 video review is still pending, and so are the problems listed below.
+the user's G4 case review is still pending, and so are the problems listed below.
 
 - **G3 fails for lack of power, not because the rankings coincide.** Our split-half ρ is 0.79. SkillCorner's player
   EPV-added score (mean `pass_epv_total`) has split-half ρ of only 0.18 [−0.08; 0.29]. The cross-half ρ between the two
@@ -4585,7 +4585,7 @@ First look (raw tracking `opendata/data/matches/<id>/<id>_tracking_extrapolated.
 
 ### 4. Owner feedback and status
 
-- The owner needs the **real video** of each case (he is looking for it) and **where the passer is looking**
+- The owner needs to review each case and **where the passer is looking**
   (orientation of the body and the head). Tracking dots alone do not let him judge the perception or the profile.
 - **D vs O5 vs another option: OPEN.** v7.4 (no new score), v7.5 (O5 has a smaller V1b risk bias) and this review
   (D stays, low power, decision and execution mixed up in the material) do not settle it. Next steps are written up
@@ -5645,7 +5645,7 @@ risky player: the real risk premium is undetermined (v11.2).
 
 - **The risk premium is undetermined.** v11.2 is NO CONCLOENT: the EPV test is unpowered, the placebo excludes 0, and
   the shots test does not decide. Whether D's preference for risk is real value or bias is not known.
-- **The video review can reopen the choice.** It must separate the decision from the execution (the v7.7 caveat) and use
+- **The G4 case review (not done) could have reopened the choice.** It must separate the decision from the execution (the v7.7 caveat) and use
   new cases. Its rule must be pre-registered before it is run.
 - The v9 sensitivity world (truths rebuilt with p_turn) returned exactly 0 in every statistic (`step5_v9_summary.log`,
   `step5_v9_crit3c_v4.csv`), so it is uninformative. The main world decides.
@@ -5666,7 +5666,7 @@ risky player: the real risk premium is undetermined (v11.2).
 | v11 does risk pay? | NO CONCLOENT in every configuration: neither confirms nor removes the premium | v11.2 |
 
 **FROZEN 22-10-2026.** The decision score is D with the turn-time P (v9). Any change needs a new section with a reason
-from new evidence (the video review or a new pre-registered test).
+from new evidence (the G4 case review, not done, or a new pre-registered test).
 
 
 ## v12.1 Addendum: v9 "sens" world after the bug fix (22-10-2026)
